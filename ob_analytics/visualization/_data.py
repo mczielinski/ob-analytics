@@ -1811,9 +1811,8 @@ def prepare_spread_data(
             spread_max=windowed["spread_max"].to_numpy(),
             window=step,
             notice=(
-                f"Each point is the mean spread over {_duration_text(step)}, "
-                "weighted by time; the band runs from the smallest to the "
-                "largest spread."
+                f"Mean per {_duration_text(step)}, weighted by time. "
+                "The band is its range."
             ),
         )
     highest = payload["spread_max"]

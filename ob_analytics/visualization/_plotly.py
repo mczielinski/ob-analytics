@@ -1917,7 +1917,7 @@ def plotly_spread(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
         )
     )
     fig.update_xaxes(title_text="Time")
-    fig.update_yaxes(title_text="Spread (quote currency)", tickformat=_PLAIN_TICKS)
+    fig.update_yaxes(title_text="Spread (quote currency)")
     _apply_y_range(fig, data.get("y_range"))
     return fig
 
@@ -2101,11 +2101,6 @@ def plotly_book_signals(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     return fig
 
 
-#: Plain tick labels for a Plotly axis: digits in full with thousands
-#: separators, never an SI suffix such as ``k`` or ``µ``.
-_PLAIN_TICKS = ",~f"
-
-
 def _too_few_figure(go: Any, theme: PlotTheme, title: str, text: str) -> Any:
     """A figure with *title* and the reason the face has too little data."""
     fig = _base_figure(go, theme, title=title)
@@ -2199,10 +2194,9 @@ def plotly_volume_profile(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> An
         )
     fig.update_xaxes(
         title_text="Volume traded",
-        tickformat=_PLAIN_TICKS,
         range=[0, float(profile["volume"].max()) * 1.05],
     )
-    fig.update_yaxes(title_text="Price", tickformat=_PLAIN_TICKS)
+    fig.update_yaxes(title_text="Price")
     _apply_y_range(fig, data.get("y_range"))
     fig.update_layout(barmode="stack", bargap=0, hovermode="closest")
     return fig
@@ -2248,9 +2242,7 @@ def plotly_cumulative_signed_volume(
     )
     fig.add_hline(y=0, line_color=pal.rule, line_width=1)
     fig.update_xaxes(title_text="Time")
-    fig.update_yaxes(
-        title_text="Signed volume (buys minus sells)", tickformat=_PLAIN_TICKS
-    )
+    fig.update_yaxes(title_text="Signed volume (buys minus sells)")
     _apply_y_range(fig, data.get("y_range"))
     return fig
 
