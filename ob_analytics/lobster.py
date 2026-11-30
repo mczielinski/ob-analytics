@@ -825,7 +825,7 @@ class LobsterWriter:
         # order of the files, the depth table's own order kept within one
         # event: the order the depth summary replays.
         try:
-            levels = book_levels(events, depth, num_levels)
+            levels = book_levels(events, depth, num_levels=num_levels)
         except ConfigError as exc:
             raise ConfigError(f"LobsterWriter: {exc}") from None
 

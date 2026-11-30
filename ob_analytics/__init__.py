@@ -75,7 +75,7 @@ from ob_analytics.bars import (
 # Importing the source modules fires their register_source(...) self-registration
 # at import time; the Source classes are also the public per-venue entry points.
 from ob_analytics.bitstamp import BitstampSource
-from ob_analytics.book import order_book, order_lifecycles
+from ob_analytics.book import BookSnapshot, order_book, order_lifecycles
 from ob_analytics.config import (
     Credential,
     InstrumentGrid,
@@ -110,6 +110,7 @@ from ob_analytics.datasets import (
     toy_trades,
 )
 from ob_analytics.depth_csv import DepthCsvSettings, DepthCsvSource
+from ob_analytics.display import display_result
 from ob_analytics.exceptions import ConfigError, ObAnalyticsError, UnknownNameError
 from ob_analytics.features import (
     features,
@@ -247,6 +248,7 @@ __all__ = [
     "BarRule",
     "BitstampSource",
     "BookDifference",
+    "BookSnapshot",
     "Clocks",
     "ConfigError",
     "CostSummary",
@@ -303,6 +305,7 @@ __all__ = [
     "detect_icebergs",
     "detect_sequence_gaps",
     "detect_stale_orders",
+    "display_result",
     "features",
     "get_bar_rule",
     "get_feature",

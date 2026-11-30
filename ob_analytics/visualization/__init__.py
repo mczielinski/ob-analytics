@@ -40,7 +40,6 @@ from typing import Any
 from matplotlib.axes import Axes
 
 from ob_analytics._utils import _UNSET
-from ob_analytics.display import display_result
 from ob_analytics.exceptions import ConfigError
 from ob_analytics.protocols import Level
 from ob_analytics.visualization import _concepts, _data as _viz_data
@@ -229,8 +228,6 @@ __all__ = [
     "RendererRegistry",
     "available_concepts",
     "busiest_window",
-    # Ticks and lots to display units, from ob_analytics.display
-    "display_result",
     "focus_window",
     "format_time_axis",
     # Helpers users actually call

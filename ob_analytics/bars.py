@@ -28,8 +28,8 @@ Usage::
     from ob_analytics import Pipeline, bars, sample_csv_path
 
     result = Pipeline().run(sample_csv_path())
-    ohlcv = bars(result.trades, "time", "1min")
-    vol_bars = bars(result.trades, "volume", 0.5)  # every 0.5 BTC
+    ohlcv = bars(result.trades, rule="time", threshold="1min")
+    vol_bars = bars(result.trades, rule="volume", threshold=0.5)  # every 0.5 BTC
 
 A rule of your own registers with :func:`register_bar_rule` and is then usable
 by name, with no edit to this module.
@@ -366,9 +366,9 @@ for _rule in (
 
 def bars(
     trades: pd.DataFrame,
+    *,
     rule: str = "time",
     threshold: Any = None,
-    *,
     target_bars: int = 50,
     sign_method: str | None = None,
     quotes: pd.DataFrame | None = None,
@@ -466,7 +466,7 @@ def bars(
     --------
     >>> from ob_analytics import Pipeline, bars, sample_csv_path
     >>> result = Pipeline().run(sample_csv_path())  # doctest: +SKIP
-    >>> bars(result.trades, "volume", 0.5)[  # doctest: +SKIP
+    >>> bars(result.trades, rule="volume", threshold=0.5)[  # doctest: +SKIP
     ...     ["timestamp_end", "open", "close", "vwap", "signed_volume"]
     ... ]
     """
@@ -499,6 +499,10 @@ def bars(
     # type, so a caller can report exactly what cut the bars.
     out.attrs["bar_rule"] = bar_rule.name
     out.attrs["bar_threshold"] = threshold
+    # The bars keep the units of the trades, so they keep the steps too.
+    for step in ("tick_size", "lot_size"):
+        if step in trades.attrs:
+            out.attrs[step] = trades.attrs[step]
     return out
 
 
@@ -534,7 +538,9 @@ def _normalize(
     and ``sign`` (``+1`` buyer-initiated / ``-1`` seller-initiated).
     """
     ordered = trades.sort_values("timestamp", kind="stable")
-    ordered = resolve_direction(ordered, sign_method, quotes, "bars")
+    ordered = resolve_direction(
+        ordered, sign_method=sign_method, quotes=quotes, context="bars"
+    )
     sign = np.where(np.asarray(ordered["direction"]) == "buy", 1, -1).astype(np.int8)
     price = ordered["price"].to_numpy()
     volume = ordered["volume"].to_numpy()

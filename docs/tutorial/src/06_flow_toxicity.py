@@ -249,8 +249,7 @@ fig = plot("kyle_lambda", **prepare.kyle_lambda(kyle))
 # since chapter 3, all 284 of its trades:
 
 # %%
-from ob_analytics import Pipeline, sample_csv_path
-from ob_analytics.visualization import display_result
+from ob_analytics import Pipeline, display_result, sample_csv_path
 
 result = Pipeline().run(sample_csv_path())
 # Canonical prices are integer ticks (issue #155); show quote currency.
@@ -334,8 +333,10 @@ for reason in vpin_real.diagnostics:
 # Everything above called the functions directly on a trades table. From
 # a pipeline result, the same measurements are also *registered metrics*:
 # each has a name, runs over the result, and draws as a plot.
-# `result.metric(name)` returns the table and `result.plot(name)` draws
-# it, with the function's defaults unless you pass a setting:
+# `result.metric(name)` returns what the function returns (a table, or a
+# result object such as the `KyleLambdaResult` above) and
+# `result.plot(name)` draws it, with the function's defaults unless you pass
+# a setting:
 
 # %%
 fig = result.plot("kyle_lambda")  # the same fit as kyle_real above

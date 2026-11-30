@@ -667,10 +667,21 @@ class DataWriter(Protocol):
 class Metric(Protocol):
     """Structural contract for a measurement taken from a finished run.
 
-    A metric reads a run's tables and returns one table of its own, then says
-    how to turn that table into a renderer payload.  There is **no base class
-    to inherit**: any object providing these members satisfies the contract
-    (structural typing), and registering it in
+    A metric reads a run's tables and returns its result, then says how to
+    turn that result into a renderer payload.
+
+    The result has the shape the measuring function returns, so
+    ``result.metric(name)`` and the bare function give the same type.  A
+    metric whose function returns only a table returns that table.  A metric
+    whose function also returns side results (a fitted value, a chosen
+    setting, diagnostics) returns the function's result object: ``"vpin"``
+    returns a :class:`~ob_analytics.flow_toxicity.VpinResult` and
+    ``"kyle_lambda"`` a :class:`~ob_analytics.flow_toxicity.KyleLambdaResult`.
+    Do not keep a side result only in the table's ``attrs``: a merge, a concat
+    or a groupby drops them.
+
+    There is **no base class to inherit**: any object providing these members
+    satisfies the contract (structural typing), and registering it in
     :data:`~ob_analytics.metrics.METRICS` is what makes it run and plot.
 
     :attr:`name` is both the registry key and the level-less plot concept the
@@ -685,7 +696,7 @@ class Metric(Protocol):
     given to the method that names it, so the two must not share a name.
 
     A size setting is in the instrument's own units (BTC, shares, contracts)
-    and a price setting in the quote currency, and so is the table
+    and a price setting in the quote currency, and so is the result
     :meth:`compute` returns.  :meth:`compute` is handed the pipeline result as
     stored, its tables holding integer lots and ticks, by
     ``result.metric(...)``, ``result.plot(...)`` and the gallery alike.  Pass
@@ -717,12 +728,16 @@ class Metric(Protocol):
     levels: tuple[Level, ...]
     needs: tuple[str, ...]
 
-    def compute(self, result: Any) -> pd.DataFrame:
-        """Return this metric's table for *result* (a ``PipelineResult``)."""
+    def compute(self, result: Any) -> Any:
+        """Return this metric's result for *result* (a ``PipelineResult``).
+
+        A table, or the measuring function's result object when it has side
+        results.
+        """
         ...
 
-    def prepare(self, frame: pd.DataFrame) -> dict[str, Any]:
-        """Turn :meth:`compute`'s table into the payload the renderer takes."""
+    def prepare(self, computed: Any, /) -> dict[str, Any]:
+        """Turn :meth:`compute`'s result into the payload the renderer takes."""
         ...
 
 

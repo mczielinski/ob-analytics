@@ -82,10 +82,12 @@ BARE: dict[str, Callable[[PipelineResult], pd.DataFrame]] = {
 
 
 def _metric_table(bundled_sample_result: PipelineResult, name: str) -> pd.DataFrame:
-    frame = bundled_sample_result.metric(name)
+    computed = bundled_sample_result.metric(name)
     if name == "kyle_lambda":
-        frame = frame.assign(lambda_=frame.attrs["lambda_"])
-    return frame
+        return computed.table.assign(lambda_=computed.lambda_)
+    if name == "vpin":
+        return computed.table
+    return computed
 
 
 def _common(frame: pd.DataFrame, other: pd.DataFrame) -> pd.DataFrame:

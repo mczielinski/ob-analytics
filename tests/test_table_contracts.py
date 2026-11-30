@@ -12,12 +12,14 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from ob_analytics import BookSnapshot, PipelineConfig, display_result
 from ob_analytics.cost import transaction_costs
-from ob_analytics.display import display_result
+from ob_analytics.exceptions import ConfigError, UnknownNameError
 from ob_analytics.schemas import (
     PRICE,
     SIZE,
     TABLES,
+    TURNOVER,
     DepthBin,
     depth_bin_name,
     depth_bins,
@@ -35,7 +37,7 @@ def tables(bundled_sample_result) -> dict[str, pd.DataFrame]:
         "depth_summary": result.depth_summary,
         "lifecycles": result.lifecycles(),
         "queue": result.queue(),
-        "book": result.book(at).bids,
+        "book": result.book(at=at).bids,
         "bars": result.bars(),
         "costs": transaction_costs(result.trades, result.depth_summary),
     }
@@ -116,3 +118,141 @@ def test_display_result_is_idempotent(bundled_sample_result) -> None:
 def test_display_result_refuses_a_plain_object() -> None:
     with pytest.raises(TypeError, match="pipeline result"):
         display_result(object())
+
+
+# ── One table at a time (#577) ───────────────────────────────────────
+
+
+def _assert_converted(name: str, before: pd.DataFrame, after: pd.DataFrame, config):
+    """Each price and size column of *before* scaled by its step in *after*."""
+    table = TABLES[name]
+    in_steps = {
+        kind: any(
+            pd.api.types.is_integer_dtype(before[c])
+            for c in table.columns_of(before.columns, kind)
+        )
+        for kind in (PRICE, SIZE)
+    }
+    steps = {PRICE: config.tick_size, SIZE: config.lot_size}
+    for kind, step in steps.items():
+        for column in table.columns_of(before.columns, kind):
+            assert after[column].dtype == np.float64, f"{name}.{column}"
+            scale = step if in_steps[kind] else 1.0
+            np.testing.assert_allclose(
+                after[column].to_numpy(dtype=float),
+                before[column].to_numpy(dtype=float) * scale,
+                err_msg=f"{name}.{column}",
+            )
+    turnover = 1.0
+    for kind, step in steps.items():
+        turnover *= step if in_steps[kind] else 1.0
+    for column in table.columns_of(before.columns, TURNOVER):
+        np.testing.assert_allclose(
+            after[column].to_numpy(), before[column].to_numpy() * turnover
+        )
+    tagged = {
+        c
+        for kind in (PRICE, SIZE, TURNOVER)
+        for c in table.columns_of(before.columns, kind)
+    }
+    others = [c for c in before.columns if c not in tagged]
+    pd.testing.assert_frame_equal(after[others], before[others])
+
+
+@pytest.mark.parametrize("name", ["lifecycles", "queue", "bars", "costs"])
+def test_display_result_converts_a_table_by_its_contract(
+    tables, bundled_sample_result, name: str
+) -> None:
+    config = bundled_sample_result.config
+    before = tables[name]
+    after = display_result(before, table=name, config=config)
+    _assert_converted(name, before, after, config)
+
+
+def test_display_result_converts_the_vwap_of_bars_in_ticks(
+    tables, bundled_sample_result
+) -> None:
+    # vwap is a float, but a float number of ticks while open and close are
+    # integer ticks; it must move with them.
+    config = bundled_sample_result.config
+    bars = tables["bars"]
+    assert bars["vwap"].dtype == np.float64
+    shown = display_result(bars, table="bars", config=config)
+    assert (shown["vwap"] >= shown["low"]).all()
+    assert (shown["vwap"] <= shown["high"]).all()
+    # turnover is a price times a size, so it moves with both steps.
+    np.testing.assert_allclose(shown["turnover"] / shown["volume"], shown["vwap"])
+    # The fraction of a tick in vwap survives the display rounding.
+    np.testing.assert_allclose(
+        shown["vwap"], bars["vwap"] * config.tick_size, rtol=1e-12
+    )
+
+
+def test_display_result_keeps_the_fraction_of_a_tick_in_vwap() -> None:
+    # A low-priced instrument: rounding vwap to two decimals would be a large
+    # relative error here.
+    bars = pd.DataFrame(
+        {"open": [100], "close": [101], "vwap": [100.37], "volume": [3]}
+    )
+    config = PipelineConfig(tick_size=0.01, lot_size=1.0)
+    assert config.price_decimals == 2
+    shown = display_result(bars, table="bars", config=config)
+    assert shown["close"].iloc[0] == 1.01
+    assert shown["vwap"].iloc[0] == pytest.approx(1.0037)
+
+
+def test_bars_carry_the_steps_of_their_trades(tables) -> None:
+    bars = tables["bars"]
+    assert display_result(bars, table="bars")["close"].dtype == np.float64
+
+
+def test_display_result_leaves_the_costs_unchanged(tables, bundled_sample_result):
+    # The transaction costs are always in display units.
+    costs = tables["costs"]
+    shown = display_result(costs, table="costs", config=bundled_sample_result.config)
+    assert shown is costs
+
+
+def test_display_result_converts_a_book_snapshot(bundled_sample_result) -> None:
+    result = bundled_sample_result
+    at = result.events["timestamp"].iloc[len(result.events) // 2]
+    book = result.book(at=at)
+    shown = display_result(book, config=result.config)
+    assert isinstance(shown, BookSnapshot)
+    assert shown.timestamp == book.timestamp
+    _assert_converted("book", book.bids, shown.bids, result.config)
+    _assert_converted("book", book.asks, shown.asks, result.config)
+
+
+def test_display_result_reads_the_steps_off_the_attrs() -> None:
+    frame = pd.DataFrame({"price": [101, 102], "ahead_volume": [3, 4]})
+    frame.attrs.update(tick_size=0.5, lot_size=0.25)
+    shown = display_result(frame, table="queue")
+    assert shown["price"].tolist() == [50.5, 51.0]
+    assert shown["ahead_volume"].tolist() == [0.75, 1.0]
+
+
+def test_display_result_needs_a_step_for_integer_columns() -> None:
+    frame = pd.DataFrame({"price": [101, 102]})
+    with pytest.raises(ConfigError, match="tick_size"):
+        display_result(frame, table="queue")
+
+
+def test_display_result_needs_the_table_name_for_a_frame() -> None:
+    with pytest.raises(TypeError, match="table="):
+        display_result(pd.DataFrame({"price": [1]}))
+    with pytest.raises(UnknownNameError):
+        display_result(pd.DataFrame({"price": [1]}), table="lifecycle")
+
+
+def test_display_result_takes_no_table_name_for_a_result(bundled_sample_result):
+    with pytest.raises(TypeError, match="table="):
+        display_result(bundled_sample_result, table="events")
+
+
+def test_result_display_is_display_result(bundled_sample_result) -> None:
+    shown = bundled_sample_result.display()
+    pd.testing.assert_frame_equal(
+        shown.trades, display_result(bundled_sample_result).trades
+    )
+    assert bundled_sample_result.display() is shown

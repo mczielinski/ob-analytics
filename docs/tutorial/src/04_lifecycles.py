@@ -169,8 +169,7 @@ fig = plot_lifecycle_story(events, toy_trades(), at_s=[6, 40, 46, 57])
 # — ~314,000 events, one pipeline run, and one `type` per order:
 
 # %%
-from ob_analytics import Pipeline, sample_csv_path
-from ob_analytics.visualization import display_result
+from ob_analytics import Pipeline, display_result, sample_csv_path
 
 result = Pipeline().run(sample_csv_path())
 # Canonical prices are integer ticks (issue #155); show quote currency.

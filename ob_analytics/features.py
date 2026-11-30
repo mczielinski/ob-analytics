@@ -29,9 +29,11 @@ Usage::
     from ob_analytics import Pipeline, features, sample_csv_path
 
     result = Pipeline().run(sample_csv_path())
-    table = features(result.trades, result.depth_summary, "volume", 0.5)
+    table = features(
+        result.trades, result.depth_summary, rule="volume", threshold=0.5
+    )
 
-Without a quotes frame the book features drop out and the table holds the
+Without a depth summary the book features drop out and the table holds the
 trade features alone.
 """
 
@@ -295,14 +297,14 @@ class FlowFeature:
 # ── Book features ────────────────────────────────────────────────────
 #
 # These read the book as it stood at the bar's close, joined on from the
-# quotes frame.  Without quotes they are skipped.
+# depth summary.  Without one they are skipped.
 
 
 class SpreadFeature:
     """What it cost to cross the book at the bar's close.
 
     ``spread``
-        Best ask price minus best bid price, in the units of the quotes frame.
+        Best ask price minus best bid price, in the units of the depth summary.
     ``spread_bps``
         The same as a share of the mid-price, in basis points.
     """
@@ -372,7 +374,7 @@ class ImbalanceFeature:
     ``obi_depth``
         The same measured over :attr:`levels`, so it reads the pressure
         behind the touch as well as on it.  The level count is clamped to the
-        depth bins the quotes frame actually carries, so a summary with fewer
+        depth bins the depth summary actually carries, so a summary with fewer
         bins gives a shallower reading rather than an error.
 
     Attributes
@@ -405,8 +407,8 @@ class DepthFeature:
     ``best_bid_vol`` / ``best_ask_vol``
         Size at the touch on each side.
     ``bid_depth`` / ``ask_depth``
-        Size within every depth bin the quotes frame carries — the innermost
-        bin already includes the touch.  A quotes frame with no depth bins
+        Size within every depth bin the depth summary carries — the innermost
+        bin already includes the touch.  A depth summary with no depth bins
         reports the touch size, which is all the depth it knows about.
     """
 
@@ -585,15 +587,15 @@ for _feature in (
 
 def features(
     trades: pd.DataFrame,
-    quotes: pd.DataFrame | None = None,
+    depth_summary: pd.DataFrame | None = None,
+    *,
     rule: str = "time",
     threshold: Any = None,
-    *,
     target_bars: int = 50,
     include: Sequence[str] | None = None,
     sign_method: str | None = None,
 ) -> pd.DataFrame:
-    """Build a feature table from *trades* and the book in *quotes*.
+    """Build a feature table from *trades* and the book in *depth_summary*.
 
     The trades are cut into bars by *rule* and *threshold* — the same cut
     :func:`~ob_analytics.bars.bars` makes from the same arguments — and each
@@ -608,12 +610,13 @@ def features(
         ``direction`` column (``"buy"`` / ``"sell"``, the taker's side) is used
         when present; otherwise the aggressor side is classified — see
         *sign_method*.
-    quotes : pandas.DataFrame, optional
-        Book snapshots supplying the book columns: ``timestamp`` plus the
+    depth_summary : pandas.DataFrame, optional
+        The depth summary supplying the book columns: ``timestamp`` plus the
         touch (``best_bid_price``, ``best_bid_vol``, ``best_ask_price``,
-        ``best_ask_vol``) and any depth bins.  A pipeline ``depth_summary``
-        satisfies this.  ``None`` (the default) leaves the book features out
-        and measures the trades alone.
+        ``best_ask_vol``) and the depth bins, which the ``depth`` and
+        ``imbalance`` features read.  A frame with the touch alone works too:
+        those two features then measure the touch.  ``None`` (the default)
+        leaves the book features out and measures the trades alone.
     rule : str, optional
         Registered bar rule deciding where the rows fall: ``"time"`` (the
         default), ``"tick"``, ``"volume"``, ``"dollar"`` or ``"imbalance"``.
@@ -699,7 +702,7 @@ def features(
     >>> from ob_analytics import Pipeline, features, sample_csv_path
     >>> result = Pipeline().run(sample_csv_path())  # doctest: +SKIP
     >>> table = features(  # doctest: +SKIP
-    ...     result.trades, result.depth_summary, "volume", 0.5
+    ...     result.trades, result.depth_summary, rule="volume", threshold=0.5
     ... )
     >>> table[["timestamp", "close", "spread_bps", "obi", "vpin"]]  # doctest: +SKIP
     """
@@ -708,15 +711,15 @@ def features(
     names = _selected_names(include)
     bar_table = bars(
         trades,
-        rule,
-        threshold,
+        rule=rule,
+        threshold=threshold,
         target_bars=target_bars,
         sign_method=sign_method,
-        quotes=quotes,
+        quotes=depth_summary,
     )
     frame = bar_table.rename(columns={"timestamp_end": "timestamp"})
-    if quotes is not None:
-        frame = _join_book(frame, quotes)
+    if depth_summary is not None:
+        frame = _join_book(frame, depth_summary)
 
     table = frame[list(INDEX_COLUMNS)].copy()
     measured: list[str] = []
@@ -732,7 +735,7 @@ def features(
             if include is not None:
                 raise ConfigError(
                     f"features: {name!r} reads {sorted(missing)}, which the "
-                    f"inputs do not carry. Pass a quotes frame, or leave "
+                    f"inputs do not carry. Pass a depth summary, or leave "
                     f"{name!r} out of include."
                 )
             skipped.append(name)
@@ -818,7 +821,7 @@ def _measure(feature: Feature, frame: pd.DataFrame) -> dict[str, np.ndarray]:
     return out
 
 
-def _join_book(frame: pd.DataFrame, quotes: pd.DataFrame) -> pd.DataFrame:
+def _join_book(frame: pd.DataFrame, depth_summary: pd.DataFrame) -> pd.DataFrame:
     """Attach the book as it stood at each bar's close.
 
     A backward as-of join: each bar takes the last *readable* quote published
@@ -831,15 +834,15 @@ def _join_book(frame: pd.DataFrame, quotes: pd.DataFrame) -> pd.DataFrame:
     ``NaN``, so "nothing to read yet" stays distinguishable from a real
     reading.
     """
-    validate_columns(quotes, {"timestamp"}, "features(quotes)")
+    validate_columns(depth_summary, {"timestamp"}, "features(depth_summary)")
     # A bar column and a quote column of the same name would collide in the
     # join; the bar's own is the one the features were written against.
     keep = ["timestamp"] + [
         column
-        for column in quotes.columns
+        for column in depth_summary.columns
         if column != "timestamp" and column not in frame.columns
     ]
-    book = readable_quotes(quotes)[keep].sort_values("timestamp", kind="stable")
+    book = readable_quotes(depth_summary)[keep].sort_values("timestamp", kind="stable")
     # An unmatched row takes NaN, and a whole-number price column is widened
     # to hold it rather than filled with a zero that would read as a price.
     return pd.merge_asof(

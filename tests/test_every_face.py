@@ -101,7 +101,7 @@ def _time_series(display: PipelineResult) -> PlotSpec:
 _EXTRA_SPECS: dict[str, Callable[[PipelineResult], PlotSpec]] = {
     "hidden_executions": _hidden_executions,
     "time_series": _time_series,
-    "bars": lambda d: bars_card(bars(d.trades, "time")),
+    "bars": lambda d: bars_card(bars(d.trades, rule="time")),
     "trading_halts": lambda d: trading_halts_card(
         d.trades, pd.DataFrame({"timestamp": pd.Series(dtype="datetime64[ns, UTC]")})
     ),

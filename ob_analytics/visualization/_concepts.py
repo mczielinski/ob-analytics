@@ -124,7 +124,7 @@ class Scene:
         """The book at ``zoom_end`` from the depth table, or ``None``."""
         if self.depth.empty:
             return None
-        return price_level_snapshots(self.depth, [self.zoom_end])[0]
+        return price_level_snapshots(self.depth, times=[self.zoom_end])[0]
 
     @cached_property
     def per_order_book(self) -> Any:

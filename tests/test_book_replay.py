@@ -16,10 +16,10 @@ import pytest
 
 go = pytest.importorskip("plotly.graph_objects", reason="plotly not installed")
 
+from ob_analytics import display_result
 from ob_analytics.exceptions import ConfigError, UnknownNameError
 from ob_analytics.visualization import (
     Level,
-    display_result,
     plot,
     plot_result,
     prepare,

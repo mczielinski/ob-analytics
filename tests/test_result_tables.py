@@ -67,8 +67,8 @@ class TestAccessorsBuildOnce:
     def test_book_per_instant(self, fresh, monkeypatch) -> None:
         counter = _count(monkeypatch, engine, "order_book")
         at = fresh.events["timestamp"].iloc[len(fresh.events) // 2]
-        book = fresh.book(at)
-        assert fresh.book(at) is book
+        book = fresh.book(at=at)
+        assert fresh.book(at=at) is book
         assert counter.calls == 1
         assert fresh.book() is not book
         assert counter.calls == 2
@@ -77,18 +77,18 @@ class TestAccessorsBuildOnce:
         bars_module = importlib.import_module("ob_analytics.bars")
 
         counter = _count(monkeypatch, bars_module, "bars")
-        first = fresh.bars("tick", 5)
-        assert fresh.bars("tick", 5) is first
+        first = fresh.bars(rule="tick", threshold=5)
+        assert fresh.bars(rule="tick", threshold=5) is first
         assert counter.calls == 1
-        fresh.bars("tick", 10)
+        fresh.bars(rule="tick", threshold=10)
         assert counter.calls == 2
 
     def test_features(self, fresh, monkeypatch) -> None:
         features_module = importlib.import_module("ob_analytics.features")
 
         counter = _count(monkeypatch, features_module, "features")
-        first = fresh.features("tick", 5, include=["spread"])
-        assert fresh.features("tick", 5, include=("spread",)) is first
+        first = fresh.features(rule="tick", threshold=5, include=["spread"])
+        assert fresh.features(rule="tick", threshold=5, include=("spread",)) is first
         assert counter.calls == 1
         assert list(first.attrs["features"]) == ["spread"]
 
@@ -102,7 +102,8 @@ class TestAccessorsBuildOnce:
         pd.testing.assert_frame_equal(fresh.queue(), queue_positions(fresh.events))
         pd.testing.assert_frame_equal(fresh.book().bids, order_book(fresh.events).bids)
         pd.testing.assert_frame_equal(
-            fresh.bars("tick", 5), bars(fresh.trades, "tick", 5)
+            fresh.bars(rule="tick", threshold=5),
+            bars(fresh.trades, rule="tick", threshold=5),
         )
 
     def test_unhashable_setting_is_built_each_time(self, fresh, monkeypatch) -> None:
@@ -111,7 +112,7 @@ class TestAccessorsBuildOnce:
         counter = _count(monkeypatch, bars_module, "bars")
         threshold = pd.Series([5]).tolist()  # a list cannot be a key
         with pytest.raises(ConfigError):
-            fresh.bars("tick", threshold)
+            fresh.bars(rule="tick", threshold=threshold)
         assert counter.calls == 1
 
     def test_a_replaced_result_keeps_nothing(self, fresh) -> None:

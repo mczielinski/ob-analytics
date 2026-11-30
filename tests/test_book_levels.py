@@ -28,7 +28,7 @@ def _crossed_run():
 
 def test_one_row_per_event_best_first_padded_with_zeros():
     events, depth = _crossed_run()
-    levels = book_levels(events, depth, 3, quoted=False)
+    levels = book_levels(events, depth, num_levels=3, quoted=False)
 
     assert levels.bid_prices.shape == (3, 3)
     assert levels.bid_prices[0].tolist() == [100, 0, 0]
@@ -41,8 +41,8 @@ def test_one_row_per_event_best_first_padded_with_zeros():
 
 def test_quoted_levels_leave_out_the_crossed_touch():
     events, depth = _crossed_run()
-    every = book_levels(events, depth, 3, quoted=False)
-    quoted = book_levels(events, depth, 3)
+    every = book_levels(events, depth, num_levels=3, quoted=False)
+    quoted = book_levels(events, depth, num_levels=3)
 
     # The bid at 100 is above the ask at 99, so the quoted book leaves it out.
     assert every.bid_prices[2, 0] == 100
@@ -53,28 +53,30 @@ def test_quoted_levels_leave_out_the_crossed_touch():
 def test_display_unit_prices_are_refused():
     events, depth = _crossed_run()
     with pytest.raises(ConfigError, match="integer ticks"):
-        book_levels(events, depth.assign(price=depth["price"] * 0.25), 3)
+        book_levels(events, depth.assign(price=depth["price"] * 0.25), num_levels=3)
 
 
 def test_fractional_sizes_are_refused():
     events, depth = _crossed_run()
     with pytest.raises(ConfigError, match="whole lots"):
-        book_levels(events, depth.assign(volume=depth["volume"] * 0.5), 3)
+        book_levels(events, depth.assign(volume=depth["volume"] * 0.5), num_levels=3)
 
 
 def test_whole_float_sizes_are_read_as_lots():
     events, depth = _crossed_run()
-    levels = book_levels(events, depth.assign(volume=depth["volume"] * 1.0), 2)
+    levels = book_levels(
+        events, depth.assign(volume=depth["volume"] * 1.0), num_levels=2
+    )
     assert levels.bid_volumes[1].tolist() == [5, 3]
 
 
 def test_a_missing_column_is_named():
     events, depth = _crossed_run()
     with pytest.raises(ConfigError, match="direction"):
-        book_levels(events, depth.drop(columns="direction"), 3)
+        book_levels(events, depth.drop(columns="direction"), num_levels=3)
 
 
 def test_num_levels_below_one_is_refused():
     events, depth = _crossed_run()
     with pytest.raises(ConfigError, match="num_levels"):
-        book_levels(events, depth, 0)
+        book_levels(events, depth, num_levels=0)

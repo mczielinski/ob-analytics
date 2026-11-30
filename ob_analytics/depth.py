@@ -326,8 +326,8 @@ class BookLevels(NamedTuple):
 def book_levels(
     events: pd.DataFrame,
     depth: pd.DataFrame,
-    num_levels: int,
     *,
+    num_levels: int,
     quoted: bool = True,
 ) -> BookLevels:
     """Return the best *num_levels* levels of each side after each event.
@@ -966,7 +966,7 @@ def _warn_on_overdrawn_levels(overdrawn: pd.DataFrame) -> None:
 
 
 def filter_depth(
-    depth: pd.DataFrame, start_time: pd.Timestamp, end_time: pd.Timestamp
+    depth: pd.DataFrame, *, start_time: pd.Timestamp, end_time: pd.Timestamp
 ) -> pd.DataFrame:
     """Filter depth data within a specified time range.
 
@@ -1014,7 +1014,7 @@ def filter_depth(
 
 
 def summarize_depth(
-    depth: pd.DataFrame, depth_bps: int = 25, depth_bins: int = 20
+    depth: pd.DataFrame, *, depth_bps: int = 25, depth_bins: int = 20
 ) -> pd.DataFrame:
     """Build the depth summary from a depth table.
 
@@ -1040,8 +1040,8 @@ def summarize_depth(
 
 def price_level_snapshots(
     depth: pd.DataFrame,
-    times: Iterable[datetime | pd.Timestamp],
     *,
+    times: Iterable[datetime | pd.Timestamp],
     max_levels: int | None = None,
 ) -> list[BookSnapshot]:
     """Return the book at L2 at each of *times*, replayed from the depth table.
@@ -1135,13 +1135,15 @@ def price_level_snapshots(
     return [s for s in snapshots if s is not None]
 
 
-def get_spread(depth_summary: pd.DataFrame) -> pd.DataFrame:
-    """Extract the bid/ask spread from the depth summary.
+def get_spread(quotes: pd.DataFrame) -> pd.DataFrame:
+    """Extract the bid/ask spread from the quotes.
 
     Parameters
     ----------
-    depth_summary : pandas.DataFrame
-        A pandas DataFrame containing depth summary statistics.
+    quotes : pandas.DataFrame
+        The best bid and ask over time, such as the run's depth summary, with
+        ``timestamp``, ``best_bid_price``, ``best_bid_vol``,
+        ``best_ask_price`` and ``best_ask_vol``.
 
     Returns
     -------
@@ -1149,7 +1151,7 @@ def get_spread(depth_summary: pd.DataFrame) -> pd.DataFrame:
         A pandas DataFrame with the bid/ask spread data.
     """
     validate_columns(
-        depth_summary,
+        quotes,
         {
             "timestamp",
             "best_bid_price",
@@ -1160,7 +1162,7 @@ def get_spread(depth_summary: pd.DataFrame) -> pd.DataFrame:
         "get_spread",
     )
 
-    spread = depth_summary[
+    spread = quotes[
         [
             "timestamp",
             "best_bid_price",
@@ -1370,7 +1372,7 @@ def depth_bands(
 
 
 def micro_price(
-    depth_summary: pd.DataFrame,
+    quotes: pd.DataFrame,
     *,
     stoikov_adjustment: pd.Series | np.ndarray | float | None = None,
 ) -> pd.Series:
@@ -1399,19 +1401,20 @@ def micro_price(
 
     Parameters
     ----------
-    depth_summary : pandas.DataFrame
-        Depth summary with ``best_bid_price``, ``best_bid_vol``,
-        ``best_ask_price`` and ``best_ask_vol`` columns.
+    quotes : pandas.DataFrame
+        The best bid and ask over time, such as the run's depth summary, with
+        ``best_bid_price``, ``best_bid_vol``, ``best_ask_price`` and
+        ``best_ask_vol`` columns.
     stoikov_adjustment : pandas.Series, numpy.ndarray, float or None, optional
         Optional additive Stoikov correction (see above), in the quote
         currency, whether the prices are integer ticks (with
-        ``depth_summary.attrs["tick_size"]``, as on a pipeline result) or
+        ``quotes.attrs["tick_size"]``, as on a pipeline result) or
         display floats.  Default ``None``.
 
     Returns
     -------
     pandas.Series
-        The micro-price per row, indexed like *depth_summary*, in the units of
+        The micro-price per row, indexed like *quotes*, in the units of
         its prices.  A row whose
         quote cannot be read as a price (:func:`readable_quotes`: an empty
         side or a crossed book) is ``NaN``, and so is a row with no size at
@@ -1424,32 +1427,32 @@ def micro_price(
         integer prices with no ``tick_size`` on the frame's ``attrs``.
     """
     validate_columns(
-        depth_summary,
+        quotes,
         {"best_bid_price", "best_bid_vol", "best_ask_price", "best_ask_vol"},
         "micro_price",
     )
 
-    bid_price = depth_summary["best_bid_price"].to_numpy(dtype=float)
-    ask_price = depth_summary["best_ask_price"].to_numpy(dtype=float)
-    bid_vol = depth_summary["best_bid_vol"].to_numpy(dtype=float)
-    ask_vol = depth_summary["best_ask_vol"].to_numpy(dtype=float)
+    bid_price = quotes["best_bid_price"].to_numpy(dtype=float)
+    ask_price = quotes["best_ask_price"].to_numpy(dtype=float)
+    bid_vol = quotes["best_bid_vol"].to_numpy(dtype=float)
+    ask_vol = quotes["best_ask_vol"].to_numpy(dtype=float)
 
     denominator = bid_vol + ask_vol
     with np.errstate(invalid="ignore", divide="ignore"):
         weighted = np.where(
-            (denominator > 0) & _readable_rows(depth_summary),
+            (denominator > 0) & _readable_rows(quotes),
             (bid_price * ask_vol + ask_price * bid_vol) / denominator,
             np.nan,
         )
 
     if stoikov_adjustment is not None:
-        scale = price_scale(depth_summary, "micro_price", "best_bid_price")
+        scale = price_scale(quotes, "micro_price", "best_bid_price")
         weighted = weighted + np.asarray(stoikov_adjustment, dtype=float) * scale
 
-    return pd.Series(weighted, index=depth_summary.index, name="micro_price")
+    return pd.Series(weighted, index=quotes.index, name="micro_price")
 
 
-def book_imbalance(depth_summary: pd.DataFrame, levels: int = 1) -> pd.Series:
+def book_imbalance(depth_summary: pd.DataFrame, *, levels: int = 1) -> pd.Series:
     """Order-book imbalance (OBI) from resting volume.
 
     OBI is the signed share of resting volume on the bid side::

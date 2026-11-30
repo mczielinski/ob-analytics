@@ -21,6 +21,8 @@ import pytest
 from ob_analytics import metrics
 from ob_analytics.display import display_result
 from ob_analytics.flow_toxicity import (
+    KyleLambdaResult,
+    VpinResult,
     kyle_lambda,
     trade_imbalance,
     trade_imbalance_by_window,
@@ -119,19 +121,20 @@ def test_keywords_go_to_the_method_that_names_them(result) -> None:
         metrics.get_metric("vpin"), result, bucket_volume=bucket, threshold=0.25
     )
 
-    assert payload["vpin_df"].attrs["bucket_volume"] == bucket
+    expected = vpin(result.trades, bucket_volume=bucket).table
+    pd.testing.assert_frame_equal(payload["vpin_df"], expected)
     assert payload["threshold"] == 0.25
 
 
 def test_result_metric_passes_settings_to_compute(result) -> None:
     bucket = float(result.trades["volume"].sum()) * result.config.lot_size / 4
-    frame = result.metric("vpin", bucket_volume=bucket, n_buckets=3)
+    fit = result.metric("vpin", bucket_volume=bucket, n_buckets=3)
 
     expected = vpin(result.trades, bucket_volume=bucket, n_buckets=3)
-    pd.testing.assert_frame_equal(frame, expected.table)
-    assert frame.attrs["bucket_volume"] == expected.bucket_volume
-    assert frame.attrs["n_buckets"] == 3
-    assert frame.attrs["diagnostics"] == expected.diagnostics
+    pd.testing.assert_frame_equal(fit.table, expected.table)
+    assert fit.bucket_volume == expected.bucket_volume
+    assert fit.n_buckets == 3
+    assert fit.diagnostics == expected.diagnostics
 
 
 def test_an_unknown_keyword_is_an_error(result) -> None:
@@ -144,14 +147,31 @@ def test_an_unknown_keyword_is_an_error(result) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_kyle_metric_keeps_the_fit_in_attrs(result) -> None:
-    frame = result.metric("kyle_lambda", window="5s")
+# #577: a metric with side results returns the function's result object on
+# both paths, so the metric and the bare function give the same type.
+def test_vpin_metric_returns_the_vpin_result(result) -> None:
+    bucket = float(result.trades["volume"].sum()) * result.config.lot_size / 4
+    fit = result.metric("vpin", bucket_volume=bucket)
+
+    assert type(fit) is VpinResult
+    assert type(fit) is type(vpin(result.trades, bucket_volume=bucket))
+    assert fit.table.attrs == {}
+
+
+def test_kyle_metric_returns_the_kyle_lambda_result(result) -> None:
+    fit = result.metric("kyle_lambda", window="5s")
     kyle = kyle_lambda(result.trades, window="5s")
 
-    pd.testing.assert_frame_equal(frame, kyle.table, check_like=True)
-    assert frame.attrs["lambda_"] == pytest.approx(kyle.lambda_, nan_ok=True)
-    assert frame.attrs["n_windows"] == kyle.n_windows
-    assert frame.attrs["diagnostics"] == kyle.diagnostics
+    assert type(fit) is KyleLambdaResult
+    assert type(fit) is type(kyle)
+    pd.testing.assert_frame_equal(fit.table, kyle.table, check_like=True)
+    assert fit.lambda_ == pytest.approx(kyle.lambda_, nan_ok=True)
+    assert fit.n_windows == kyle.n_windows
+    assert fit.diagnostics == kyle.diagnostics
+
+
+def test_a_metric_without_side_results_returns_a_table(result) -> None:
+    assert isinstance(result.metric("amihud"), pd.DataFrame)
 
 
 def test_trade_imbalance_metric_adds_the_window_close_price(result) -> None:

@@ -21,6 +21,7 @@ import matplotlib.pyplot as plt
 import pandas as pd
 import pytest
 
+from ob_analytics import display_result
 from ob_analytics.exceptions import UnknownNameError
 from ob_analytics.visualization import (
     RENDERERS,
@@ -41,7 +42,6 @@ from ob_analytics.visualization.gallery import (
     _write_gallery_html,
     _zoom_window,
     build_gallery_model,
-    display_result,
     generate_gallery,
     kyle_lambda_card,
     trade_imbalance_by_window_card,

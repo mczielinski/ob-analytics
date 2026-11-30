@@ -1386,7 +1386,7 @@ class TestStaleOrdersInSummary:
         """Prices in the quote currency and sizes in the base asset, as
         ``display_result`` converts them, measure what the pipeline's own
         integer tables do."""
-        from ob_analytics.visualization import display_result
+        from ob_analytics import display_result
 
         result = bitstamp_sample_result
         shown = display_result(result)

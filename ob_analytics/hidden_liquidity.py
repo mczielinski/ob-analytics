@@ -415,7 +415,7 @@ def _empty_detection() -> tuple[pd.DataFrame, pd.DataFrame]:
 
 
 def hidden_trades(
-    events: pd.DataFrame, trades: pd.DataFrame, depth_summary: pd.DataFrame
+    events: pd.DataFrame, trades: pd.DataFrame, quotes: pd.DataFrame
 ) -> pd.DataFrame:
     """Return the trades that printed strictly inside the visible spread.
 
@@ -444,17 +444,17 @@ def hidden_trades(
         L3 events with ``event_id`` and ``timestamp``.
     trades : pandas.DataFrame
         Trades with ``timestamp``, ``price`` and ``maker_event_id``.
-    depth_summary : pandas.DataFrame
-        The run's depth summary, with ``timestamp``, ``best_bid_price`` and
-        ``best_ask_price``.  An ``event_id`` column orders rows that share a
-        timestamp.
+    quotes : pandas.DataFrame
+        The best bid and ask over time, such as the run's depth summary, with
+        ``timestamp``, ``best_bid_price`` and ``best_ask_price``.  An
+        ``event_id`` column orders rows that share a timestamp.
 
     Returns
     -------
     pandas.DataFrame
         The matching rows of *trades*, index kept, with the standing
-        ``best_bid_price`` and ``best_ask_price`` added, in *depth_summary*'s
-        own dtype (integer ticks on the canonical schema).  ``attrs`` holds
+        ``best_bid_price`` and ``best_ask_price`` added, in the dtype of
+        *quotes* (integer ticks on the canonical schema).  ``attrs`` holds
         the summary: ``n_trades`` (how many trades were read) and ``n_readable``
         (how many of them had a readable spread to compare with), so
         ``len(out) / out.attrs["n_readable"]`` is the share that printed inside
@@ -471,7 +471,7 @@ def hidden_trades(
     require_per_order_events(events, "hidden_trades")
     validate_columns(trades, {"timestamp", "price", "maker_event_id"}, "hidden_trades")
     validate_columns(
-        depth_summary,
+        quotes,
         {"timestamp", "best_bid_price", "best_ask_price"},
         "hidden_trades",
     )
@@ -489,10 +489,8 @@ def hidden_trades(
         {"timestamp": at.array, "event_id": np.where(known, maker, np.nan)}
     )
 
-    keys = time_order_keys(depth_summary)
-    touch = depth_summary[[*keys, "best_bid_price", "best_ask_price"]].reset_index(
-        drop=True
-    )
+    keys = time_order_keys(quotes)
+    touch = quotes[[*keys, "best_bid_price", "best_ask_price"]].reset_index(drop=True)
     standing = quote_before(arrivals, touch)
     # A trade with no quote before it, or an unreadable one, has no spread:
     # NaN compares False.
@@ -507,15 +505,13 @@ def hidden_trades(
     price = trades["price"].to_numpy(dtype="float64")
     inside = (bid < price) & (price < ask)
     out = trades.iloc[np.flatnonzero(inside)].copy()
-    # Cast back to depth_summary's own dtype rather than hardcoding int64: the
+    # Cast back to the quotes' own dtype rather than hardcoding int64: the
     # canonical schema carries integer ticks, but a caller already holding
     # display-unit floats (or any other future price representation) gets its
     # own dtype back, not a silently truncated one.
     out["best_bid_price"] = bid[inside]
     out["best_ask_price"] = ask[inside]
-    out = out.astype(
-        depth_summary[["best_bid_price", "best_ask_price"]].dtypes.to_dict()
-    )
+    out = out.astype(quotes[["best_bid_price", "best_ask_price"]].dtypes.to_dict())
     out.attrs["n_trades"] = len(trades)
     out.attrs["n_readable"] = int(found.sum())
     return out

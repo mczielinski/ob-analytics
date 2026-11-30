@@ -122,8 +122,12 @@ class BookSide:
 
 
 @dataclass(frozen=True)
-class BookSnapshot:
+class BookSides:
     """The book at one instant: both sides, best price first.
+
+    The engine's array form of a book snapshot.
+    :func:`ob_analytics.book.order_book` turns it into the
+    :class:`~ob_analytics.book.BookSnapshot` a user gets.
 
     The instant itself is not repeated here — the caller supplied it as
     :func:`order_book`'s ``at`` and still holds it.
@@ -246,7 +250,7 @@ def _side(events: OrderEvents, resting: np.ndarray, direction: Direction) -> Boo
     )
 
 
-def order_book(events: OrderEvents, *, at: int, uncross: bool = False) -> BookSnapshot:
+def order_book(events: OrderEvents, *, at: int, uncross: bool = False) -> BookSides:
     """Reconstruct the order book at one instant.
 
     Parameters
@@ -267,14 +271,14 @@ def order_book(events: OrderEvents, *, at: int, uncross: bool = False) -> BookSn
 
     Returns
     -------
-    BookSnapshot
+    BookSides
         Both sides, best price first, each carrying the row that put every
         resting order in its current state.
     """
     resting = _resting_rows(events, at)
     if uncross:
         resting = _uncross_rows(events, resting)
-    return BookSnapshot(
+    return BookSides(
         bids=_side(events, resting, Direction.BID),
         asks=_side(events, resting, Direction.ASK),
     )

@@ -16,8 +16,7 @@ decision is a **rule** you name.
 The classic: a new bar every fixed span of the clock.
 
 ```python
-from ob_analytics import Pipeline, bars, sample_csv_path
-from ob_analytics.visualization import display_result
+from ob_analytics import Pipeline, bars, display_result, sample_csv_path
 
 result = Pipeline().run(sample_csv_path())
 
@@ -26,7 +25,7 @@ result = Pipeline().run(sample_csv_path())
 # BTC and dollars on either frame; only the bar columns change units.
 trades = display_result(result).trades
 
-ohlcv = bars(trades, "time", "1min")
+ohlcv = bars(trades, rule="time", threshold="1min")
 print(ohlcv[["timestamp_end", "open", "high", "low", "close", "volume", "vwap"]])
 ```
 
@@ -50,10 +49,10 @@ these are for — bar returns come much closer to being independent and
 identically distributed.
 
 ```python
-tick_bars = bars(trades, "tick", 100)       # every 100 trades
-vol_bars = bars(trades, "volume", 0.5)      # every 0.5 BTC traded
-dollar_bars = bars(trades, "dollar", 50_000)  # every $50,000 of turnover
-imb_bars = bars(trades, "imbalance", 0.5)   # every 0.5 BTC of net one-sided flow
+tick_bars = bars(trades, rule="tick", threshold=100)  # every 100 trades
+vol_bars = bars(trades, rule="volume", threshold=0.5)  # every 0.5 BTC traded
+dollar_bars = bars(trades, rule="dollar", threshold=50_000)  # every $50,000 of turnover
+imb_bars = bars(trades, rule="imbalance", threshold=0.5)  # every 0.5 BTC of net flow
 ```
 
 Imbalance bars close when signed size drifts the threshold away from where the
@@ -71,7 +70,7 @@ Leave the threshold out and each rule chooses one that yields about
 
 ```python
 for rule in ("time", "tick", "volume", "dollar", "imbalance"):
-    cut = bars(trades, rule, target_bars=50)
+    cut = bars(trades, rule=rule, target_bars=50)
     print(f"{rule:10s} {len(cut):3d} bars  threshold={cut.attrs['bar_threshold']}")
 ```
 
@@ -115,7 +114,7 @@ the trades, so convert them too:
 
 ```python
 quotes = display_result(result).depth_summary
-bars(trades, "volume", 0.5, sign_method="lee_ready", quotes=quotes)
+bars(trades, rule="volume", threshold=0.5, sign_method="lee_ready", quotes=quotes)
 ```
 
 ## Plot them
@@ -123,7 +122,7 @@ bars(trades, "volume", 0.5, sign_method="lee_ready", quotes=quotes)
 ```python
 from ob_analytics.visualization import plot, prepare, save_figure
 
-fig = plot("bars", **prepare.bars(bars(trades, "volume", 0.5)))
+fig = plot("bars", **prepare.bars(bars(trades, rule="volume", threshold=0.5)))
 save_figure(fig, "volume_bars.png")
 ```
 
@@ -143,7 +142,7 @@ To put bars in a gallery, build a card and append it:
 from ob_analytics.visualization.gallery import bars_card, build_gallery_model, generate_gallery
 
 model = build_gallery_model(result)
-model.analytics.append(bars_card(bars(trades, "volume", 0.5)))
+model.analytics.append(bars_card(bars(trades, rule="volume", threshold=0.5)))
 generate_gallery(result, "gallery/", model=model)
 ```
 

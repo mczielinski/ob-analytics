@@ -180,8 +180,8 @@ fig = plot_queue_story(events, toy_trades(), at_s=[6, 45, 56, 57])
 # Load the bundled real capture and ask what it can draw:
 
 # %%
-from ob_analytics import Pipeline, sample_csv_path
-from ob_analytics.visualization import available_concepts, display_result
+from ob_analytics import Pipeline, display_result, sample_csv_path
+from ob_analytics.visualization import available_concepts
 
 result = Pipeline().run(sample_csv_path())
 # Canonical prices are integer ticks (issue #155); show quote currency.

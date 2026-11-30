@@ -130,9 +130,11 @@ class TestNoLookAhead:
 
     @pytest.mark.parametrize(("rule", "threshold"), CUTS)
     def test_prefix_is_unchanged(self, toy_trades, toy_quotes, rule, threshold):
-        full = features(toy_trades, toy_quotes, rule, threshold)
+        full = features(toy_trades, toy_quotes, rule=rule, threshold=threshold)
         part_trades, part_quotes = self._truncated(toy_trades, toy_quotes, 0.6)
-        part = features(part_trades, part_quotes, rule, threshold).iloc[:-1]
+        part = features(part_trades, part_quotes, rule=rule, threshold=threshold).iloc[
+            :-1
+        ]
 
         assert len(part) > 3, "the truncated run must be long enough to mean anything"
         pd.testing.assert_frame_equal(full.iloc[: len(part)], part)
@@ -140,22 +142,26 @@ class TestNoLookAhead:
     @pytest.mark.parametrize("name", DEFAULT_FEATURES)
     def test_each_feature_alone(self, toy_trades, toy_quotes, name):
         """Named one at a time, so a failure says which feature peeked."""
-        full = features(toy_trades, toy_quotes, "tick", 4, include=[name])
+        full = features(
+            toy_trades, toy_quotes, rule="tick", threshold=4, include=[name]
+        )
         part_trades, part_quotes = self._truncated(toy_trades, toy_quotes, 0.6)
-        part = features(part_trades, part_quotes, "tick", 4, include=[name]).iloc[:-1]
+        part = features(
+            part_trades, part_quotes, rule="tick", threshold=4, include=[name]
+        ).iloc[:-1]
 
         pd.testing.assert_frame_equal(full.iloc[: len(part)], part)
 
     def test_later_quotes_do_not_reach_earlier_rows(self, toy_trades, toy_quotes):
         """Rewriting the book after a row's close leaves that row alone."""
-        table = features(toy_trades, toy_quotes, "tick", 4)
+        table = features(toy_trades, toy_quotes, rule="tick", threshold=4)
         cut = table["timestamp"].iloc[5]
 
         tampered = toy_quotes.copy()
         later = tampered["timestamp"] > cut
         tampered.loc[later, "best_bid_price"] = 1.0
         tampered.loc[later, "best_ask_price"] = 999.0
-        after = features(toy_trades, tampered, "tick", 4)
+        after = features(toy_trades, tampered, rule="tick", threshold=4)
 
         pd.testing.assert_frame_equal(table.iloc[:6], after.iloc[:6])
         assert not table.iloc[6:]["spread"].equals(after.iloc[6:]["spread"])
@@ -174,9 +180,11 @@ class TestNoLookAhead:
                 return {"peek": frame["close"].shift(-1).to_numpy(dtype=float)}
 
         register_feature(PeekingFeature())
-        full = features(toy_trades, None, "tick", 4, include=["peek"])
+        full = features(toy_trades, None, rule="tick", threshold=4, include=["peek"])
         part_trades, _ = self._truncated(toy_trades, None, 0.6)
-        part = features(part_trades, None, "tick", 4, include=["peek"]).iloc[:-1]
+        part = features(
+            part_trades, None, rule="tick", threshold=4, include=["peek"]
+        ).iloc[:-1]
 
         with pytest.raises(AssertionError):
             pd.testing.assert_frame_equal(full.iloc[: len(part)], part)
@@ -190,7 +198,7 @@ class TestNoLookAhead:
 class TestShape:
     @pytest.mark.parametrize(("rule", "threshold"), CUTS)
     def test_columns_and_order(self, toy_trades, toy_quotes, rule, threshold):
-        table = features(toy_trades, toy_quotes, rule, threshold)
+        table = features(toy_trades, toy_quotes, rule=rule, threshold=threshold)
 
         assert tuple(table.columns[:3]) == INDEX_COLUMNS
         for name in DEFAULT_FEATURES:
@@ -201,8 +209,8 @@ class TestShape:
     def test_one_row_per_bar(self, toy_trades, toy_quotes):
         from ob_analytics.bars import bars
 
-        table = features(toy_trades, toy_quotes, "volume", 12.0)
-        bar_table = bars(toy_trades, "volume", 12.0)
+        table = features(toy_trades, toy_quotes, rule="volume", threshold=12.0)
+        bar_table = bars(toy_trades, rule="volume", threshold=12.0)
 
         assert len(table) == len(bar_table)
         assert table["bar"].tolist() == bar_table["bar"].tolist()
@@ -211,19 +219,19 @@ class TestShape:
         )
 
     def test_timestamps_are_ordered(self, toy_trades, toy_quotes):
-        table = features(toy_trades, toy_quotes, "tick", 4)
+        table = features(toy_trades, toy_quotes, rule="tick", threshold=4)
 
         assert table["timestamp"].is_monotonic_increasing
         assert (table["timestamp_start"] <= table["timestamp"]).all()
 
     def test_target_bars_sets_the_default_cut(self, toy_trades, toy_quotes):
-        table = features(toy_trades, toy_quotes, "tick", target_bars=8)
+        table = features(toy_trades, toy_quotes, rule="tick", target_bars=8)
 
         assert len(table) == pytest.approx(8, abs=2)
         assert table.attrs["bar_rule"] == "tick"
 
     def test_attrs_record_the_cut_and_the_features(self, toy_trades, toy_quotes):
-        table = features(toy_trades, toy_quotes, "volume", 12.0)
+        table = features(toy_trades, toy_quotes, rule="volume", threshold=12.0)
 
         assert table.attrs["bar_rule"] == "volume"
         assert table.attrs["bar_threshold"] == 12.0
@@ -356,7 +364,9 @@ class TestRegistry:
     ):
         """So a second window registered beside the built-in has its own column."""
         register_feature(VpinFeature(name="vpin_5", n_bars=5))
-        table = features(toy_trades, None, "tick", 2, include=["vpin", "vpin_5"])
+        table = features(
+            toy_trades, None, rule="tick", threshold=2, include=["vpin", "vpin_5"]
+        )
 
         assert list(table.columns[3:]) == ["vpin", "vpin_5"]
         assert not table["vpin"].equals(table["vpin_5"])
@@ -366,7 +376,13 @@ class TestRegistry:
         register_feature(ReturnsFeature(name="returns_60", n_bars=60))
 
         with pytest.raises(ConfigError, match="log_return"):
-            features(toy_trades, None, "tick", 2, include=["returns", "returns_60"])
+            features(
+                toy_trades,
+                None,
+                rule="tick",
+                threshold=2,
+                include=["returns", "returns_60"],
+            )
 
     def test_undeclared_column_is_reported(
         self, toy_trades, toy_quotes, restore_registries
@@ -407,13 +423,15 @@ class TestTradeFeatures:
         from ob_analytics.bars import bars
 
         table = features(toy_trades, include=["price"])
-        bar_table = bars(toy_trades, "time", None, target_bars=50)
+        bar_table = bars(toy_trades, rule="time", threshold=None, target_bars=50)
 
         for column in ("open", "high", "low", "close", "vwap"):
             pd.testing.assert_series_equal(table[column], bar_table[column])
 
     def test_log_return_is_close_over_previous_close(self, toy_trades):
-        table = features(toy_trades, None, "tick", 4, include=["price", "returns"])
+        table = features(
+            toy_trades, None, rule="tick", threshold=4, include=["price", "returns"]
+        )
         close = table["close"].to_numpy(dtype=float)
 
         assert np.isnan(table["log_return"].iloc[0])
@@ -422,7 +440,9 @@ class TestTradeFeatures:
         )
 
     def test_realized_vol_is_the_trailing_standard_deviation(self, toy_trades):
-        table = features(toy_trades, None, "tick", 2, include=["returns"])
+        table = features(
+            toy_trades, None, rule="tick", threshold=2, include=["returns"]
+        )
         returns = table["log_return"]
 
         expected = returns.rolling(ReturnsFeature().n_bars, min_periods=2).std(ddof=1)
@@ -431,7 +451,7 @@ class TestTradeFeatures:
         )
 
     def test_trade_imbalance_is_the_signed_share(self, toy_trades):
-        table = features(toy_trades, None, "tick", 4, include=["flow"])
+        table = features(toy_trades, None, rule="tick", threshold=4, include=["flow"])
 
         np.testing.assert_allclose(
             table["trade_imbalance"],
@@ -440,7 +460,9 @@ class TestTradeFeatures:
         assert table["trade_imbalance"].between(-1.0, 1.0).all()
 
     def test_vpin_is_the_trailing_mean_absolute_imbalance(self, toy_trades):
-        table = features(toy_trades, None, "volume", 12.0, include=["flow", "vpin"])
+        table = features(
+            toy_trades, None, rule="volume", threshold=12.0, include=["flow", "vpin"]
+        )
 
         imbalance = (table["signed_volume"] / table["volume"]).abs()
         expected = imbalance.rolling(VpinFeature().n_bars, min_periods=1).mean()
@@ -449,7 +471,11 @@ class TestTradeFeatures:
 
     def test_kyle_lambda_is_the_trailing_regression_slope(self, toy_trades):
         table = features(
-            toy_trades, None, "tick", 2, include=["price", "flow", "kyle_lambda"]
+            toy_trades,
+            None,
+            rule="tick",
+            threshold=2,
+            include=["price", "flow", "kyle_lambda"],
         )
         flow = table["signed_volume"].to_numpy(dtype=float)
         move = (table["close"] - table["open"]).to_numpy(dtype=float)
@@ -464,7 +490,11 @@ class TestTradeFeatures:
 
     def test_trailing_windows_start_empty(self, toy_trades):
         table = features(
-            toy_trades, None, "tick", 4, include=["returns", "kyle_lambda"]
+            toy_trades,
+            None,
+            rule="tick",
+            threshold=4,
+            include=["returns", "kyle_lambda"],
         )
 
         assert np.isnan(table["log_return"].iloc[0])
@@ -498,7 +528,7 @@ class TestTradeFeatures:
         numpy_window = VpinFeature(name="vpin_np", n_bars=window)
         python_window = VpinFeature(name="vpin_py", n_bars=5)
         # The flow columns are what VPIN reads, so the table serves as its input.
-        frame = features(toy_trades, None, "tick", 2, include=["flow"])
+        frame = features(toy_trades, None, rule="tick", threshold=2, include=["flow"])
 
         np.testing.assert_allclose(
             np.asarray(numpy_window.compute(frame)["vpin_np"], dtype=float),
@@ -507,7 +537,9 @@ class TestTradeFeatures:
 
     def test_a_reconfigured_window_is_honoured(self, toy_trades, restore_registries):
         register_feature(ReturnsFeature(n_bars=3))
-        table = features(toy_trades, None, "tick", 2, include=["returns"])
+        table = features(
+            toy_trades, None, rule="tick", threshold=2, include=["returns"]
+        )
 
         expected = table["log_return"].rolling(3, min_periods=2).std(ddof=1)
         pd.testing.assert_series_equal(
@@ -517,7 +549,9 @@ class TestTradeFeatures:
 
 class TestBookFeatures:
     def test_the_book_is_the_one_prevailing_at_the_close(self, toy_trades, toy_quotes):
-        table = features(toy_trades, toy_quotes, "tick", 4, include=["spread"])
+        table = features(
+            toy_trades, toy_quotes, rule="tick", threshold=4, include=["spread"]
+        )
 
         for row in range(len(table)):
             at = table["timestamp"].iloc[row]
@@ -527,20 +561,26 @@ class TestBookFeatures:
 
     def test_a_quote_at_the_close_counts(self, toy_trades, toy_quotes):
         """A quote stamped exactly at the close is part of the row's past."""
-        table = features(toy_trades, toy_quotes, "tick", 4, include=["spread"])
+        table = features(
+            toy_trades, toy_quotes, rule="tick", threshold=4, include=["spread"]
+        )
         at = table["timestamp"].iloc[3]
         assert (toy_quotes["timestamp"] == at).any(), "the fixture must line up"
 
         moved = toy_quotes.copy()
         moved.loc[moved["timestamp"] == at, "best_bid_price"] -= 50.0
-        after = features(toy_trades, moved, "tick", 4, include=["spread"])
+        after = features(
+            toy_trades, moved, rule="tick", threshold=4, include=["spread"]
+        )
 
         assert after["spread"].iloc[3] == table["spread"].iloc[3] + 50.0
         assert after["spread"].iloc[2] == table["spread"].iloc[2]
 
     def test_rows_before_the_first_quote_are_nan(self, toy_trades, toy_quotes):
         late = toy_quotes[toy_quotes["timestamp"] > toy_trades["timestamp"].iloc[6]]
-        table = features(toy_trades, late, "tick", 2, include=["spread", "depth"])
+        table = features(
+            toy_trades, late, rule="tick", threshold=2, include=["spread", "depth"]
+        )
 
         assert table[["spread", "bid_depth"]].iloc[0].isna().all()
         assert table[["spread", "bid_depth"]].iloc[-1].notna().all()
@@ -549,7 +589,11 @@ class TestBookFeatures:
         from ob_analytics.depth import micro_price
 
         table = features(
-            toy_trades, toy_quotes, "tick", 4, include=["mid_price", "micro_price"]
+            toy_trades,
+            toy_quotes,
+            rule="tick",
+            threshold=4,
+            include=["mid_price", "micro_price"],
         )
         book = _book_at(table, toy_quotes)
 
@@ -583,14 +627,20 @@ class TestBookFeatures:
                 "best_ask_vol": [1.0, 100.0],
             }
         )
-        table = features(trades, quotes, "tick", 1, include=["micro_price"])
+        table = features(
+            trades, quotes, rule="tick", threshold=1, include=["micro_price"]
+        )
 
         assert table["micro_price_offset"].iloc[0] > 0
         assert table["micro_price_offset"].iloc[1] < 0
 
     def test_spread_in_bps_is_the_spread_over_the_mid(self, toy_trades, toy_quotes):
         table = features(
-            toy_trades, toy_quotes, "tick", 4, include=["spread", "mid_price"]
+            toy_trades,
+            toy_quotes,
+            rule="tick",
+            threshold=4,
+            include=["spread", "mid_price"],
         )
 
         np.testing.assert_allclose(
@@ -600,7 +650,9 @@ class TestBookFeatures:
     def test_imbalance_matches_book_imbalance(self, toy_trades, toy_quotes):
         from ob_analytics.depth import book_imbalance
 
-        table = features(toy_trades, toy_quotes, "tick", 4, include=["imbalance"])
+        table = features(
+            toy_trades, toy_quotes, rule="tick", threshold=4, include=["imbalance"]
+        )
         book = _book_at(table, toy_quotes)
 
         np.testing.assert_allclose(table["obi"], book_imbalance(book, levels=1))
@@ -609,7 +661,9 @@ class TestBookFeatures:
         assert table["obi"].between(-1.0, 1.0).all()
 
     def test_depth_sums_every_bin(self, toy_trades, toy_quotes):
-        table = features(toy_trades, toy_quotes, "tick", 4, include=["depth"])
+        table = features(
+            toy_trades, toy_quotes, rule="tick", threshold=4, include=["depth"]
+        )
         book = _book_at(table, toy_quotes)
 
         np.testing.assert_allclose(
@@ -629,14 +683,18 @@ class TestBookFeatures:
                 "best_ask_vol",
             ]
         ]
-        table = features(toy_trades, touch_only, "tick", 4, include=["depth"])
+        table = features(
+            toy_trades, touch_only, rule="tick", threshold=4, include=["depth"]
+        )
 
         np.testing.assert_allclose(table["bid_depth"], table["best_bid_vol"])
         np.testing.assert_allclose(table["ask_depth"], table["best_ask_vol"])
 
     @staticmethod
     def _build(toy_trades, quotes):
-        return features(toy_trades, quotes, "tick", 4, include=READS_BOOK)
+        return features(
+            toy_trades, quotes, rule="tick", threshold=4, include=READS_BOOK
+        )
 
     def _spoil_a_quote_a_row_reads(self, toy_trades, toy_quotes, bar, **values):
         """Spoil the quote *bar* actually reads, and also delete it.
@@ -715,14 +773,22 @@ class TestBookFeatures:
             {column: "int64" for column in toy_quotes.columns if column != "timestamp"}
         )
         unreadable = integral.assign(best_bid_price=0, best_bid_vol=0)
-        table = features(toy_trades, unreadable, "tick", 4, include=["spread", "depth"])
+        table = features(
+            toy_trades,
+            unreadable,
+            rule="tick",
+            threshold=4,
+            include=["spread", "depth"],
+        )
 
         assert table[["spread", "best_bid_vol", "bid_depth"]].isna().all().all()
         assert table["spread"].dtype == np.float64
 
         # And with some readable quotes, the rows before the first still do.
         late = integral[integral["timestamp"] > toy_trades["timestamp"].iloc[6]]
-        partial = features(toy_trades, late, "tick", 2, include=["spread", "depth"])
+        partial = features(
+            toy_trades, late, rule="tick", threshold=2, include=["spread", "depth"]
+        )
 
         assert partial[["spread", "best_bid_vol"]].iloc[0].isna().all()
         assert partial[["spread", "best_bid_vol"]].iloc[-1].notna().all()
@@ -736,7 +802,9 @@ class TestBookFeatures:
     def test_a_quote_column_never_shadows_a_bar_column(self, toy_trades, toy_quotes):
         """A quotes frame carrying `close` must not displace the bar's own."""
         shadowing = toy_quotes.assign(close=-1.0)
-        table = features(toy_trades, shadowing, "tick", 4, include=["price"])
+        table = features(
+            toy_trades, shadowing, rule="tick", threshold=4, include=["price"]
+        )
 
         assert (table["close"] > 0).all()
 
@@ -765,7 +833,9 @@ class TestBundledSample:
         result = bundled_sample_result
         # 1e-6 BTC is 100 satoshi lots, the threshold this test was written
         # with before thresholds were read in the instrument's units.
-        table = features(result.trades, result.depth_summary, "volume", 1e-6)
+        table = features(
+            result.trades, result.depth_summary, rule="volume", threshold=1e-6
+        )
 
         assert len(table) > 50
         assert table.attrs["features_skipped"] == []

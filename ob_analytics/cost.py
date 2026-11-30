@@ -266,7 +266,9 @@ def transaction_costs(
     sizes = size_scale(trades, "transaction_costs")
     quote_prices = _quote_price_scale(quotes, mid_column, "transaction_costs(quotes)")
 
-    trades = resolve_direction(trades, sign_method, quotes, "transaction_costs")
+    trades = resolve_direction(
+        trades, sign_method=sign_method, quotes=quotes, context="transaction_costs"
+    )
     df = trades.sort_values("timestamp", kind="stable").reset_index(drop=True)
 
     price = df["price"].to_numpy(dtype=np.float64) / prices
@@ -278,7 +280,7 @@ def transaction_costs(
     # The contemporaneous mid is the quote the trade arrived into, strictly
     # before it.  The future mid is read at an instant, so a quote stamped at
     # that instant counts there.
-    mid = mid_before(df, quotes, "transaction_costs", mid_column=mid_column)
+    mid = mid_before(df, quotes, context="transaction_costs", mid_column=mid_column)
     mid = mid / quote_prices
     later = df["timestamp"] + pd.Timedelta(horizon)
     # `require_covered` leaves the row unmeasured when the quotes do not reach
@@ -287,7 +289,7 @@ def transaction_costs(
     future_mid = prevailing_mid(
         later.to_numpy(),
         quotes,
-        "transaction_costs",
+        context="transaction_costs",
         mid_column=mid_column,
         require_covered=True,
     )

@@ -43,6 +43,11 @@ goes to `compute` or `prepare`, whichever names it.
 Each uses the defaults of the function it wraps, and the run's own
 `depth_summary` wherever that function takes quotes.
 
+A metric returns what the function it wraps returns. Most return a table.
+`vpin` returns a [`VpinResult`](flow_toxicity.md) and `kyle_lambda` a
+[`KyleLambdaResult`](flow_toxicity.md), with the table in `.table` and the
+fitted values beside it, as `vpin()` and `kyle_lambda()` do.
+
 Every metric reports in the instrument's own units: prices in the quote
 currency and sizes in BTC, shares or contracts. `result.metric`,
 `result.plot` and the gallery all compute on the run as stored (integer ticks

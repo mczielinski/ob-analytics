@@ -470,9 +470,13 @@ def _vpin_from_signs(
     the instrument's.
     """
     scale = size_scale(trades, "vpin")
-    trades = resolve_direction(trades, sign_method, quotes, "vpin")
+    trades = resolve_direction(
+        trades, sign_method=sign_method, quotes=quotes, context="vpin"
+    )
     df = trades.sort_values("timestamp").reset_index(drop=True)
-    buckets = volume_buckets(df, bucket_volume, "vpin", advice=advice)
+    buckets = volume_buckets(
+        df, bucket_volume=bucket_volume, context="vpin", advice=advice
+    )
     if buckets.empty:
         return _empty_vpin_frame(df["timestamp"].dtype, has_takers(df))
 
@@ -629,10 +633,12 @@ def kyle_lambda(
         raise ConfigError(f"n_boot must not be negative, got {n_boot}")
     step = fixed_window(window, "kyle_lambda: window")
 
-    trades = resolve_direction(trades, sign_method, quotes, "kyle_lambda")
+    trades = resolve_direction(
+        trades, sign_method=sign_method, quotes=quotes, context="kyle_lambda"
+    )
     # One time bar per window: ΔPrice is the bar's close minus its open.  The
     # bars keep the frame's units, so both columns are converted here.
-    windows = bars(trades, "time", step)
+    windows = bars(trades, rule="time", threshold=step)
     reg_df = pd.DataFrame(
         {
             "timestamp": window_start(windows["timestamp_start"], step),
@@ -829,8 +835,10 @@ def _trade_imbalance_windows(
     step = fixed_window(window, "trade_imbalance: window")
     sizes = size_scale(trades, "trade_imbalance")
 
-    trades = resolve_direction(trades, sign_method, quotes, "trade_imbalance")
-    windows = bars(trades, "time", step)
+    trades = resolve_direction(
+        trades, sign_method=sign_method, quotes=quotes, context="trade_imbalance"
+    )
+    windows = bars(trades, rule="time", threshold=step)
     out = pd.DataFrame(
         {
             "timestamp": window_start(windows["timestamp_start"], step),
@@ -906,7 +914,12 @@ def trade_imbalance_by_window(
     """
     validate_columns(trades, {"timestamp", "volume"}, "trade_imbalance_by_window")
     validate_non_empty(trades, "trade_imbalance_by_window")
-    trades = resolve_direction(trades, sign_method, quotes, "trade_imbalance_by_window")
+    trades = resolve_direction(
+        trades,
+        sign_method=sign_method,
+        quotes=quotes,
+        context="trade_imbalance_by_window",
+    )
 
     step = fixed_window(grid, "trade_imbalance_by_window: grid")
     timestamps = trades["timestamp"]

@@ -478,7 +478,7 @@ def plot_result(
         The name of a registered metric works too; a metric is level-less, so
         *level* does not apply to it.  A metric measures *result* as it is,
         not converted with :func:`~ob_analytics.display.display_result`, and
-        draws the table ``result.metric(concept)`` returns.
+        draws what ``result.metric(concept)`` returns.
     level : Level or str, optional
         ``"L2"`` / ``"L3"`` (or a :class:`Level`).  Leave it out when *result*
         has the concept at one level; it is required when *result* has the

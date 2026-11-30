@@ -258,7 +258,7 @@ class TestResolveDirection:
         """The common case does not copy and does not reclassify."""
         trades = _trades([100, 101, 102]).assign(direction=["buy", "sell", "buy"])
 
-        out = resolve_direction(trades, None, None, "ctx")
+        out = resolve_direction(trades, sign_method=None, quotes=None, context="ctx")
 
         assert out is trades
 
@@ -269,7 +269,7 @@ class TestResolveDirection:
             direction=["sell", None, None, "sell"]
         )
 
-        out = resolve_direction(trades, None, None, "ctx")
+        out = resolve_direction(trades, sign_method=None, quotes=None, context="ctx")
 
         assert list(out["direction"]) == ["sell", "buy", "buy", "sell"]
         # The caller's frame is not mutated.
@@ -278,7 +278,7 @@ class TestResolveDirection:
     def test_filled_column_holds_only_the_two_sides(self):
         trades = _trades([100, 101, 102]).assign(direction=["buy", None, np.nan])
 
-        out = resolve_direction(trades, None, None, "ctx")
+        out = resolve_direction(trades, sign_method=None, quotes=None, context="ctx")
 
         assert set(out["direction"]) <= {"buy", "sell"}
         assert list(out["direction"].cat.categories) == ["buy", "sell"]
@@ -290,7 +290,7 @@ class TestResolveDirection:
         """
         trades = _trades([100, 101, 102]).assign(direction=["buy", "BUY", "unknown"])
 
-        out = resolve_direction(trades, None, None, "ctx")
+        out = resolve_direction(trades, sign_method=None, quotes=None, context="ctx")
 
         assert list(out["direction"]) == ["buy", "buy", "buy"]
 
@@ -302,14 +302,14 @@ class TestResolveDirection:
             columns={"price": "mid"}
         )
 
-        out = resolve_direction(trades, None, quotes, "ctx")
+        out = resolve_direction(trades, sign_method=None, quotes=quotes, context="ctx")
 
         assert list(out["direction"]) == ["buy", "sell"]
 
     def test_no_direction_column_classifies_every_row(self):
         trades = _trades([100, 101, 102])
 
-        out = resolve_direction(trades, None, None, "ctx")
+        out = resolve_direction(trades, sign_method=None, quotes=None, context="ctx")
 
         assert set(out["direction"]) <= {"buy", "sell"}
 
@@ -317,12 +317,12 @@ class TestResolveDirection:
         trades = _trades([100, 101]).assign(direction=["buy", "sell"])
 
         with pytest.raises(ConfigError, match="bvc"):
-            resolve_direction(trades, "bvc", None, "ctx")
+            resolve_direction(trades, sign_method="bvc", quotes=None, context="ctx")
 
     def test_the_column_has_the_trades_schema_dtype(self):
         trades = _trades([100, 101, 102]).assign(direction=["buy", None, "sell"])
 
-        out = resolve_direction(trades, None, None, "ctx")
+        out = resolve_direction(trades, sign_method=None, quotes=None, context="ctx")
 
         assert out["direction"].dtype == pd.CategoricalDtype(
             ["buy", "sell"], ordered=True
@@ -333,7 +333,9 @@ class TestResolveDirection:
         trades = _trades([100, 101, 102]).assign(direction=["buy", None, "BUY"])
 
         with pytest.warns(UserWarning, match="2 of 3 trades"):
-            out = resolve_direction(trades, None, None, "ctx", fallback=None)
+            out = resolve_direction(
+                trades, sign_method=None, quotes=None, context="ctx", fallback=None
+            )
 
         assert out["direction"].tolist()[0] == "buy"
         assert out["direction"].isna().tolist() == [False, True, True]
@@ -345,7 +347,9 @@ class TestResolveDirection:
         trades = _trades([101, 99], sec_offsets=[1, 2]).assign(direction=[None, None])
         quotes = _trades([100], sec_offsets=[0]).rename(columns={"price": "mid"})
 
-        out = resolve_direction(trades, None, quotes, "ctx", fallback=None)
+        out = resolve_direction(
+            trades, sign_method=None, quotes=quotes, context="ctx", fallback=None
+        )
 
         assert list(out["direction"]) == ["buy", "sell"]
 
@@ -371,7 +375,9 @@ class TestThePipelineFillsDirectionsLikeResolveDirection:
         trades, folder = blanked
         result = Pipeline.from_source("depth_csv").run(folder)
 
-        expected = resolve_direction(trades, None, result.depth_summary, "ctx")
+        expected = resolve_direction(
+            trades, sign_method=None, quotes=result.depth_summary, context="ctx"
+        )
 
         assert result.trades["direction"].tolist() == expected["direction"].tolist()
         assert result.trades["direction"].dtype == expected["direction"].dtype
@@ -404,7 +410,7 @@ class TestPartlyLabelledFeedReachesTheMetrics:
     def test_bars_do_not_count_the_blanks_as_sells(self):
         from ob_analytics.bars import bars
 
-        built = bars(self._half_labelled(), "tick", 5)
+        built = bars(self._half_labelled(), rule="tick", threshold=5)
 
         assert list(built["sell_volume"]) == [0.0, 0.0]
         assert list(built["buy_volume"]) == [5.0, 5.0]

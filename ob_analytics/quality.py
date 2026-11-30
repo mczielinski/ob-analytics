@@ -1657,7 +1657,7 @@ def _compare_venue_book(
             f"event names message row {int(rows[outside][0]) + 1}.  Pass the "
             "venue book of the same message file."
         )
-    mine = book_levels(ordered, rebuilt, num_levels, quoted=False)
+    mine = book_levels(ordered, rebuilt, num_levels=num_levels, quoted=False)
     venue = BookLevels(*(side[rows] for side in venue_book))
 
     # Per side, which levels of each row differ in price or size.

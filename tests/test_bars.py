@@ -65,7 +65,7 @@ def toy() -> pd.DataFrame:
 class TestShape:
     @pytest.mark.parametrize("rule", RULES)
     def test_columns_and_order(self, toy: pd.DataFrame, rule: str) -> None:
-        out = bars(toy, rule)
+        out = bars(toy, rule=rule)
 
         assert list(out.columns) == list(BAR_COLUMNS)
         assert out["bar"].tolist() == list(range(len(out)))
@@ -81,7 +81,7 @@ class TestShape:
     def test_every_trade_lands_in_exactly_one_bar(
         self, toy: pd.DataFrame, rule: str
     ) -> None:
-        out = bars(toy, rule)
+        out = bars(toy, rule=rule)
 
         assert out["n_trades"].sum() == len(toy)
         assert out["volume"].sum() == toy["volume"].sum()
@@ -89,11 +89,11 @@ class TestShape:
 
     @pytest.mark.parametrize("rule", RULES)
     def test_no_empty_bars(self, toy: pd.DataFrame, rule: str) -> None:
-        assert (bars(toy, rule)["n_trades"] > 0).all()
+        assert (bars(toy, rule=rule)["n_trades"] > 0).all()
 
     @pytest.mark.parametrize("rule", RULES)
     def test_ohlc_brackets_the_bar(self, toy: pd.DataFrame, rule: str) -> None:
-        out = bars(toy, rule)
+        out = bars(toy, rule=rule)
 
         assert (out["high"] >= out[["open", "close"]].max(axis=1)).all()
         assert (out["low"] <= out[["open", "close"]].min(axis=1)).all()
@@ -104,20 +104,20 @@ class TestShape:
     def test_signed_volume_splits_total_volume(
         self, toy: pd.DataFrame, rule: str
     ) -> None:
-        out = bars(toy, rule)
+        out = bars(toy, rule=rule)
 
         assert (out["buy_volume"] + out["sell_volume"] == out["volume"]).all()
         assert (out["signed_volume"] == out["buy_volume"] - out["sell_volume"]).all()
 
     @pytest.mark.parametrize("rule", RULES)
     def test_vwap_is_turnover_over_volume(self, toy: pd.DataFrame, rule: str) -> None:
-        out = bars(toy, rule)
+        out = bars(toy, rule=rule)
 
         np.testing.assert_allclose(out["vwap"], out["turnover"] / out["volume"])
 
     def test_integer_prices_stay_integers(self, toy: pd.DataFrame) -> None:
         # A pipeline result holds prices as whole ticks; bars must not float them.
-        out = bars(toy, "tick", 4)
+        out = bars(toy, rule="tick", threshold=4)
 
         for column in ("open", "high", "low", "close"):
             assert out[column].dtype == np.int64
@@ -125,7 +125,10 @@ class TestShape:
     def test_trades_are_sorted_before_cutting(self, toy: pd.DataFrame) -> None:
         shuffled = toy.sample(frac=1.0, random_state=0)
 
-        pd.testing.assert_frame_equal(bars(shuffled, "tick", 4), bars(toy, "tick", 4))
+        pd.testing.assert_frame_equal(
+            bars(shuffled, rule="tick", threshold=4),
+            bars(toy, rule="tick", threshold=4),
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -135,7 +138,7 @@ class TestShape:
 
 class TestTimeRule:
     def test_bars_are_epoch_aligned_spans(self, toy: pd.DataFrame) -> None:
-        out = bars(toy, "time", "30s")
+        out = bars(toy, rule="time", threshold="30s")
 
         assert len(out) == 4
         assert out["n_trades"].tolist() == [3, 3, 3, 3]
@@ -146,7 +149,7 @@ class TestTimeRule:
         ).all()
 
     def test_ohlcv_of_the_first_bar(self, toy: pd.DataFrame) -> None:
-        first = bars(toy, "time", "30s").iloc[0]
+        first = bars(toy, rule="time", threshold="30s").iloc[0]
 
         assert (first["open"], first["high"], first["low"], first["close"]) == (
             100,
@@ -172,58 +175,60 @@ class TestTimeRule:
             }
         )
 
-        assert len(bars(gappy, "time", "1min")) == 2
+        assert len(bars(gappy, rule="time", threshold="1min")) == 2
 
     def test_a_calendar_step_is_not_a_duration(self, toy: pd.DataFrame) -> None:
         with pytest.raises(ConfigError, match="fixed duration"):
-            bars(toy, "time", "1ME")
+            bars(toy, rule="time", threshold="1ME")
 
     def test_the_threshold_is_recorded_as_a_duration(self, toy: pd.DataFrame) -> None:
         # However it was spelled, what cut the bars is reported as a duration.
-        assert bars(toy, "time", "30s").attrs["bar_threshold"] == pd.Timedelta("30s")
+        assert bars(toy, rule="time", threshold="30s").attrs[
+            "bar_threshold"
+        ] == pd.Timedelta("30s")
 
     def test_a_bare_number_is_not_a_duration(self, toy: pd.DataFrame) -> None:
         # pandas reads 5 as five nanoseconds, which nobody means.
         with pytest.raises(ConfigError, match="bare number"):
-            bars(toy, "time", 5)
+            bars(toy, rule="time", threshold=5)
 
     def test_duration_must_be_positive(self, toy: pd.DataFrame) -> None:
         with pytest.raises(ConfigError, match="positive duration"):
-            bars(toy, "time", "0s")
+            bars(toy, rule="time", threshold="0s")
 
 
 class TestTickRule:
     def test_every_closed_bar_holds_the_count(self, toy: pd.DataFrame) -> None:
-        out = bars(toy, "tick", 4)
+        out = bars(toy, rule="tick", threshold=4)
 
         assert out["n_trades"].tolist() == [4, 4, 4]
 
     def test_leftover_trades_close_a_short_final_bar(self, toy: pd.DataFrame) -> None:
-        out = bars(toy, "tick", 5)
+        out = bars(toy, rule="tick", threshold=5)
 
         assert out["n_trades"].tolist() == [5, 5, 2]
 
     def test_count_must_be_at_least_one(self, toy: pd.DataFrame) -> None:
         with pytest.raises(ConfigError, match="count of 1 or more"):
-            bars(toy, "tick", 0)
+            bars(toy, rule="tick", threshold=0)
 
 
 class TestAccumulationRules:
     def test_volume_bars_reach_the_threshold(self, toy: pd.DataFrame) -> None:
-        out = bars(toy, "volume", 5)
+        out = bars(toy, rule="volume", threshold=5)
 
         # Every bar but the leftover one closed on reaching the threshold.
         assert (out["volume"].iloc[:-1] >= 5).all()
 
     def test_dollar_bars_reach_the_threshold(self, toy: pd.DataFrame) -> None:
-        out = bars(toy, "dollar", 500)
+        out = bars(toy, rule="dollar", threshold=500)
 
         assert (out["turnover"].iloc[:-1] >= 500).all()
 
     def test_imbalance_bars_reach_the_threshold_either_way(
         self, toy: pd.DataFrame
     ) -> None:
-        out = bars(toy, "imbalance", 3)
+        out = bars(toy, rule="imbalance", threshold=3)
 
         assert (out["signed_volume"].iloc[:-1].abs() >= 3).all()
         # Both directions close a bar, so the signs are not all one way.
@@ -243,7 +248,7 @@ class TestAccumulationRules:
         # Whole lots of one unit each, so the threshold reads as written.
         lumpy.attrs["lot_size"] = 1.0
 
-        out = bars(lumpy, "volume", 10)
+        out = bars(lumpy, rule="volume", threshold=10)
 
         assert out["n_trades"].tolist() == [2, 1]
         assert out["volume"].tolist() == [1001, 1]
@@ -251,7 +256,7 @@ class TestAccumulationRules:
     @pytest.mark.parametrize("rule", ("volume", "dollar", "imbalance"))
     def test_threshold_must_be_positive(self, toy: pd.DataFrame, rule: str) -> None:
         with pytest.raises(ConfigError, match="positive threshold"):
-            bars(toy, rule, 0)
+            bars(toy, rule=rule, threshold=0)
 
 
 # ---------------------------------------------------------------------------
@@ -275,7 +280,7 @@ class TestDefaultThreshold:
             }
         )
 
-        out = bars(trades, rule, target_bars=40)
+        out = bars(trades, rule=rule, target_bars=40)
 
         # A rough aim, not a guarantee: lumpy sizes and cancelling flow both
         # pull the count around. Order of magnitude is what matters.
@@ -285,7 +290,7 @@ class TestDefaultThreshold:
     def test_rule_and_threshold_are_recorded(
         self, toy: pd.DataFrame, rule: str
     ) -> None:
-        out = bars(toy, rule)
+        out = bars(toy, rule=rule)
 
         assert out.attrs["bar_rule"] == rule
         assert out.attrs["bar_threshold"] is not None
@@ -298,7 +303,7 @@ class TestDefaultThreshold:
 
 class TestTradeSigns:
     def test_native_direction_is_used_as_is(self, toy: pd.DataFrame) -> None:
-        out = bars(toy, "tick", 12)
+        out = bars(toy, rule="tick", threshold=12)
 
         assert out["buy_volume"].iloc[0] == 9
         assert out["sell_volume"].iloc[0] == 11
@@ -306,7 +311,7 @@ class TestTradeSigns:
     def test_unlabelled_trades_fall_back_to_the_tick_rule(
         self, toy: pd.DataFrame
     ) -> None:
-        out = bars(toy.drop(columns=["direction"]), "tick", 12)
+        out = bars(toy.drop(columns=["direction"]), rule="tick", threshold=12)
 
         assert out["volume"].iloc[0] == toy["volume"].sum()
         assert out["buy_volume"].iloc[0] + out["sell_volume"].iloc[0] == 20
@@ -321,7 +326,9 @@ class TestTradeSigns:
             }
         )
 
-        out = bars(toy, "tick", 12, sign_method="lee_ready", quotes=quotes)
+        out = bars(
+            toy, rule="tick", threshold=12, sign_method="lee_ready", quotes=quotes
+        )
 
         assert out["buy_volume"].iloc[0] == 0
         assert out["sell_volume"].iloc[0] == 20
@@ -330,7 +337,7 @@ class TestTradeSigns:
         self, toy: pd.DataFrame
     ) -> None:
         with pytest.raises(ConfigError, match="bvc"):
-            bars(toy, "tick", 4, sign_method="bvc")
+            bars(toy, rule="tick", threshold=4, sign_method="bvc")
 
 
 # ---------------------------------------------------------------------------
@@ -341,7 +348,7 @@ class TestTradeSigns:
 class TestValidation:
     def test_unknown_rule_lists_the_registered_ones(self, toy: pd.DataFrame) -> None:
         with pytest.raises(KeyError, match="volume"):
-            bars(toy, "fortnightly")
+            bars(toy, rule="fortnightly")
 
     def test_empty_trades(self) -> None:
         empty = pd.DataFrame(columns=["timestamp", "price", "volume"])
@@ -392,7 +399,7 @@ class TestRegistry:
 
         register_bar_rule(EveryOtherTrade())
 
-        out = bars(toy, "every_other")
+        out = bars(toy, rule="every_other")
 
         assert "every_other" in list_bar_rules()
         assert out["n_trades"].tolist() == [2] * 6
@@ -415,7 +422,7 @@ class TestRegistry:
         register_bar_rule(Truncating())
 
         with pytest.raises(ConfigError, match="bar indices"):
-            bars(toy, "truncating")
+            bars(toy, rule="truncating")
 
 
 # ---------------------------------------------------------------------------
@@ -432,7 +439,7 @@ class TestFace:
         pytest.importorskip(backend)
         from ob_analytics.visualization import plot, prepare
 
-        cut = bars(toy, rule)
+        cut = bars(toy, rule=rule)
         fig = plot("bars", backend=backend, **prepare.bars(cut))
 
         # A candle and a volume bar for each bar.
@@ -452,7 +459,7 @@ class TestFace:
         pytest.importorskip(backend)
         from ob_analytics.visualization import plot, prepare
 
-        fig = plot("bars", backend=backend, **prepare.bars(bars(toy, rule)))
+        fig = plot("bars", backend=backend, **prepare.bars(bars(toy, rule=rule)))
 
         if backend == "plotly":
             layout = fig.layout
@@ -477,7 +484,7 @@ class TestFace:
         from ob_analytics.visualization._theme import DEFAULT_THEME
 
         toy.loc[11, "price"] = 100
-        cut = bars(toy, "tick", 4)
+        cut = bars(toy, rule="tick", threshold=4)
         assert cut["close"].iloc[2] == cut["open"].iloc[2]
         assert cut["close"].iloc[1] < cut["open"].iloc[1]
         fig = plot("bars", backend=backend, **prepare.bars(cut))
@@ -507,7 +514,7 @@ class TestFace:
         from ob_analytics.visualization import plot, prepare
 
         toy["price"] = range(100, 112)
-        cut = bars(toy, "tick", 4)
+        cut = bars(toy, rule="tick", threshold=4)
         assert (cut["close"] >= cut["open"]).all()
         fig = plot("bars", backend="plotly", **prepare.bars(cut))
 
@@ -520,7 +527,7 @@ class TestFace:
     def test_card_labels_itself_from_the_frame(self, toy: pd.DataFrame) -> None:
         from ob_analytics.visualization.gallery import bars_card
 
-        spec = bars_card(bars(toy, "tick", 4))
+        spec = bars_card(bars(toy, rule="tick", threshold=4))
 
         assert spec.plot_name == "bars"
         assert spec.title == "Bars (tick, 4)"
@@ -529,8 +536,8 @@ class TestFace:
         # Both draw the "bars" concept, but each needs its own image file.
         from ob_analytics.visualization.gallery import bars_card
 
-        clock = bars_card(bars(toy, "time", "30s"))
-        volume = bars_card(bars(toy, "volume", 5))
+        clock = bars_card(bars(toy, rule="time", threshold="30s"))
+        volume = bars_card(bars(toy, rule="volume", threshold=5))
 
         assert clock.plot_name == volume.plot_name == "bars"
         assert clock.name != volume.name
@@ -538,14 +545,14 @@ class TestFace:
     def test_card_takes_an_explicit_label(self, toy: pd.DataFrame) -> None:
         from ob_analytics.visualization.gallery import bars_card
 
-        assert bars_card(bars(toy, "tick", 4), label="every 4th").title == (
-            "Bars (every 4th)"
-        )
+        assert bars_card(
+            bars(toy, rule="tick", threshold=4), label="every 4th"
+        ).title == ("Bars (every 4th)")
 
     def test_clock_bars_get_a_time_axis(self, toy: pd.DataFrame) -> None:
         from ob_analytics.visualization import prepare
 
-        data = prepare.bars(bars(toy, "time", "30s"))
+        data = prepare.bars(bars(toy, rule="time", threshold="30s"))
 
         assert data["x_axis"] == "time"
         assert data["bar_width"] == pd.Timedelta("30s") * 0.8
@@ -565,7 +572,7 @@ class TestFace:
     def test_clock_bars_never_overlap(self, toy: pd.DataFrame) -> None:
         from ob_analytics.visualization import prepare
 
-        data = prepare.bars(bars(toy, "time", "30s"))
+        data = prepare.bars(bars(toy, rule="time", threshold="30s"))
         gaps = data["x"].diff().dropna()
 
         assert (gaps >= data["bar_width"]).all()
@@ -578,7 +585,7 @@ class TestFace:
         # them on top of each other; they are evenly spaced instead.
         from ob_analytics.visualization import prepare
 
-        cut = bars(toy, rule)
+        cut = bars(toy, rule=rule)
         data = prepare.bars(cut)
 
         assert data["x_axis"] == "ordinal"
@@ -593,7 +600,7 @@ class TestFace:
     ) -> None:
         from ob_analytics.visualization import prepare
 
-        cut = bars(toy, "time", "30s")
+        cut = bars(toy, rule="time", threshold="30s")
         cut.attrs.clear()
 
         data = prepare.bars(cut)
@@ -612,7 +619,7 @@ def test_turnover_does_not_wrap_on_a_large_bar() -> None:
             "direction": ["buy", "sell", "buy", "sell"],
         }
     )
-    out = bars(trades, "time", "1D")
+    out = bars(trades, rule="time", threshold="1D")
     assert len(out) == 1
     assert out["turnover"].iloc[0] == pytest.approx(1.248e19)
     assert out["vwap"].iloc[0] == pytest.approx(7_800_000)

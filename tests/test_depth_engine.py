@@ -558,7 +558,9 @@ class TestPriceLevelSnapshots:
         depth = _replay_depth()
         summary = summarize_depth(depth)
         times = depth["timestamp"].drop_duplicates()
-        for t, snap in zip(times, price_level_snapshots(depth, times), strict=True):
+        for t, snap in zip(
+            times, price_level_snapshots(depth, times=times), strict=True
+        ):
             row = summary[summary["timestamp"] <= t].iloc[-1]
             bids, asks = snap.bids, snap.asks
             assert (bids["price"].iloc[0] if len(bids) else 0) == row["best_bid_price"]
@@ -579,14 +581,16 @@ class TestPriceLevelSnapshots:
                 "direction": ["bid", "ask"],
             }
         )
-        (snap,) = price_level_snapshots(depth, [t])
+        (snap,) = price_level_snapshots(depth, times=[t])
         last = summarize_depth(depth).iloc[-1]
         assert snap.bids["price"].tolist() == [last["best_bid_price"]] == [100]
         assert snap.asks.empty and last["best_ask_price"] == 0
 
     def test_crossed_level_is_left_out(self):
         depth = _replay_depth()
-        (snap,) = price_level_snapshots(depth, [pd.Timestamp("2026-01-01 00:00:04Z")])
+        (snap,) = price_level_snapshots(
+            depth, times=[pd.Timestamp("2026-01-01 00:00:04Z")]
+        )
         assert snap.bids["price"].tolist() == [100]
         # order_book's convention: asks best last.
         assert snap.asks["price"].tolist() == [104, 103, 101]
@@ -598,7 +602,7 @@ class TestPriceLevelSnapshots:
             pd.Timestamp("2026-01-01 00:00:05Z"),
             pd.Timestamp("2026-01-01 00:00:02Z"),
         ]
-        late, early = price_level_snapshots(depth, times)
+        late, early = price_level_snapshots(depth, times=times)
         assert late.timestamp == times[0] and early.timestamp == times[1]
         assert early.bids["price"].tolist() == [102, 100]
         assert late.bids["price"].tolist() == []
@@ -607,14 +611,14 @@ class TestPriceLevelSnapshots:
     def test_max_levels(self):
         depth = _replay_depth()
         (snap,) = price_level_snapshots(
-            depth, [pd.Timestamp("2026-01-01 00:00:04Z")], max_levels=2
+            depth, times=[pd.Timestamp("2026-01-01 00:00:04Z")], max_levels=2
         )
         assert snap.asks["price"].tolist() == [103, 101]
 
     def test_naive_instant_on_aware_table_is_refused(self):
         with pytest.raises(TypeError, match="tz-naive"):
             price_level_snapshots(
-                _replay_depth(), [pd.Timestamp("2026-01-01 00:00:04")]
+                _replay_depth(), times=[pd.Timestamp("2026-01-01 00:00:04")]
             )
 
 

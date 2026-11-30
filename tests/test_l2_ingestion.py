@@ -283,7 +283,9 @@ class TestToyL2Fixture:
         unlabelled = trades.assign(
             direction=pd.Categorical([None] * len(trades), categories=["buy", "sell"])
         )
-        recovered = classify_trade_sign(unlabelled, "lee_ready", quotes=summary)
+        recovered = classify_trade_sign(
+            unlabelled, sign_method="lee_ready", quotes=summary
+        )
         assert list(recovered) == list(trades["direction"])
 
 
