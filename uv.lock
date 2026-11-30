@@ -2495,7 +2495,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "bokeh", marker = "extra == 'bokeh'", specifier = ">=3.1" },
+    { name = "bokeh", marker = "extra == 'bokeh'", specifier = ">=3.2" },
     { name = "ccxt", marker = "extra == 'ccxt'", specifier = ">=4.5.93" },
     { name = "cryptofeed", marker = "extra == 'cryptofeed'", specifier = ">=2.4.1" },
     { name = "cryptography", marker = "extra == 'kalshi'", specifier = ">=50.0.0" },
@@ -2520,7 +2520,7 @@ backtest-engines = [
     { name = "nautilus-trader", marker = "python_full_version >= '3.12'", specifier = ">=1.222" },
 ]
 dev = [
-    { name = "bokeh", specifier = ">=3.1" },
+    { name = "bokeh", specifier = ">=3.2" },
     { name = "coverage", extras = ["toml"], specifier = ">=7.14.3,<8" },
     { name = "hypothesis", specifier = ">=6.155.7" },
     { name = "ipykernel", specifier = ">=6.29" },

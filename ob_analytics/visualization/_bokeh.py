@@ -131,6 +131,16 @@ def _base_figure(
     return fig
 
 
+def _move_below(fig: Any, legend: Any) -> None:
+    """Move *legend* out of the plot area of *fig* to the space under its x axis.
+
+    bokeh before 3.8 adds the legend below and also leaves it over the data,
+    so it is taken out of the plot area first.
+    """
+    fig.center = [item for item in fig.center if item is not legend]
+    fig.add_layout(legend, "below")
+
+
 def _maybe_legend(fig: Any) -> None:
     """Place and enable click-to-hide on the legend, if any glyph declared one."""
     if fig.legend:
@@ -801,7 +811,7 @@ def bokeh_depth_heatmap(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
         # under the time axis; the colour bar takes the right.
         legend = fig.legend[0]
         legend.orientation = "horizontal"
-        fig.add_layout(legend, "below")
+        _move_below(fig, legend)
     return fig
 
 
