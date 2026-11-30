@@ -33,7 +33,7 @@ Top to bottom. Each layer reaches the next only through the shared schema
 Public API     plot_result, prepare, Pipeline, CLI      takes pandas or Polars
 Plots / export plots by concept and level; export #113; Parquet #112
 Analytics      depth, spread, toxicity, micro-price, iceberg     Polars for big data
-Engine         rebuild the book; FIFO queue  (#136)      numpy now; faster later #138 / #139
+Engine         rebuild the book; L2 depth; FIFO queue    numpy + numba #138; streaming #139
 Sources        files and live feeds, one plug-in  (#137)
                the shared schema (#112) sits under every boundary
 ```

@@ -26,12 +26,14 @@ order; an L2 run skips the two marked *(L3)*.
   `schemas.py` check frames against them.
 - **The rebuild engine is separate, and holds no pandas.** `engine/` takes order
   events as numpy columns and returns book snapshots, order lifecycles, and queue
-  positions -- nothing else. It knows nothing about analytics, plots, sources,
+  positions -- nothing else -- and keeps the L2 book (`PriceLevelBook`) that the
+  depth summary is built on. It knows nothing about analytics, plots, sources,
   or files, and its results carry a *row index* back into the caller's event
   table instead of copying columns out, so adding a column to the schema never
   widens the interface. `_engine_frames.py` is the one place that converts
   between pandas frames and the engine's arrays. Modules outside `engine/` call
-  the engine only through it and through `engine/__init__.py`.
+  the engine only through it and through `engine/__init__.py`; `depth.py`
+  hands `PriceLevelBook` the depth table's columns as arrays.
   This is what lets the inside be replaced with a faster implementation, or
   fed one event at a time, without anything above it moving.
 - **Two API levels** — `Pipeline` for one-line runs; individual classes
@@ -395,19 +397,21 @@ ob_analytics/
 ├── synth.py              # synthetic L3 sessions: generate_session, SynthLoader, SynthTradeReader
 ├── datasets.py           # tiny hand-checkable toy datasets for teaching and tests
 ├── engine/               # Order-book engine: events in, book snapshots + lifecycles out
-│   ├── __init__.py       # the interface: order_book, order_lifecycles, queue_positions, queue_age_grid, crossed_prefix_counts
+│   ├── __init__.py       # the interface: order_book, order_lifecycles, queue_positions, queue_age_grid, PriceLevelBook, crossed_prefix_counts
 │   ├── _events.py        # OrderEvents -- the shared schema as numpy columns
 │   ├── _book.py          # point-in-time rebuild + crossed-book eviction
 │   ├── _lifecycles.py    # placement -> outcome, one row per order
 │   ├── _queue.py         # FIFO queue position and touch composition
-│   └── _queue_replay.py  # Compiled (numba) loop of the FIFO queue reconstruction
+│   ├── _queue_replay.py  # Compiled (numba) loop of the FIFO queue reconstruction
+│   ├── _price_levels.py  # PriceLevelBook: the L2 book, one depth row at a time
+│   ├── _depth_replay.py  # Compiled (numba) loops of the depth replay, and the crossed-touch rule (crossed_prefix_counts)
+│   └── _compiled.py      # the one numba helper both replays compile through
 ├── _engine_frames.py     # pandas <-> engine arrays (the only place the two are converted)
 ├── book.py               # frame faces of the engine: order_book, order_lifecycles
 ├── analytics.py          # order_aggressiveness, trade_impacts, maker_resting_times, cancelled_orders, set_order_types
 ├── quality.py            # data_quality_summary, detect_sequence_gaps, detect_stale_orders
 ├── queue.py              # frame faces for the engine's queue reconstruction
 ├── depth.py              # DepthSummaryEngine, price_level_volume, summarize_depth, get_spread, micro_price
-├── _depth_replay.py      # Compiled (numba) loops of the depth replay: PriceLevelBook updates, summary rows
 ├── trade_sign.py         # trade-sign classification: tick rule, Lee-Ready, bulk volume classification
 ├── hidden_liquidity.py   # detect_icebergs, hidden_trades
 ├── data.py               # save_data, load_data, load_result, writer registry

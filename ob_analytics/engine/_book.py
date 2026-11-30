@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ob_analytics.engine._depth_replay import crossed_prefix_counts
 from ob_analytics.engine._events import Action, Direction, OrderEvents
 
 # ── Stable multi-key sorting ──────────────────────────────────────────
@@ -48,38 +49,6 @@ def argsort_keys(keys: list[tuple[np.ndarray, bool]]) -> np.ndarray:
         )
         order = order[within]
     return order
-
-
-# ── Crossed-book eviction ─────────────────────────────────────────────
-
-
-def crossed_prefix_counts(
-    bid_prices: np.ndarray,
-    bid_ts: np.ndarray,
-    ask_prices: np.ndarray,
-    ask_ts: np.ndarray,
-) -> tuple[int, int]:
-    """How many best-end bids / asks to evict to uncross two book sides.
-
-    *bid_prices* descend from the best bid, *ask_prices* ascend from the best
-    ask, each paired with its order timestamp.  Walks the touch: while the top
-    bid is priced at or above the top ask (crossed, or locked when equal), evict
-    the older of the two touching orders, so the fresher quote is trusted.
-    :class:`~ob_analytics.depth.PriceLevelBook` applies the same rule to price
-    levels, which is how the depth summary uncrosses its touch.
-    The evicted orders are exactly the contiguous best-end prefixes, so the two
-    returned counts describe the eviction completely.
-    """
-    bi = 0
-    ai = 0
-    n_bid = bid_prices.size
-    n_ask = ask_prices.size
-    while bi < n_bid and ai < n_ask and bid_prices[bi] >= ask_prices[ai]:
-        if bid_ts[bi] <= ask_ts[ai]:
-            bi += 1
-        else:
-            ai += 1
-    return bi, ai
 
 
 # ── Reconstructed book ────────────────────────────────────────────────

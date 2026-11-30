@@ -2,7 +2,8 @@
 
 ``PipelineResult`` builds its per-order tables, bars and features once and
 keeps them, and the gallery keeps its display-unit tables and scene on the
-result, so a second plot does not rebuild them.
+result, so a second plot does not rebuild them.  The plots read the per-order
+tables from the result's accessors, so they share its copy (issue #580).
 """
 
 from __future__ import annotations
@@ -16,11 +17,12 @@ from typing import Any
 import pandas as pd
 import pytest
 
-from ob_analytics import engine
+from ob_analytics import engine, hidden_liquidity
 from ob_analytics.data import load_result, save_data
 from ob_analytics.exceptions import ConfigError
 from ob_analytics.pipeline import Pipeline, PipelineResult
-from ob_analytics.visualization import _concepts, gallery
+from ob_analytics.protocols import Level
+from ob_analytics.visualization import _concepts, available_concepts, gallery
 
 
 class _Counter:
@@ -148,6 +150,35 @@ class TestPlotsReuseTheKeptCopies:
         gallery.generate_gallery(fresh, tmp_path, view="l3", backends=["matplotlib"])
         assert (lifecycles.calls, queue.calls) == (1, 1)
 
+    def test_queue_then_plot_builds_the_queue_once(self, fresh, monkeypatch) -> None:
+        # #580: the plots read the queue the result keeps.
+        queue = _count(monkeypatch, engine, "queue_positions")
+        fresh.queue()
+        fresh.plot("queue_position")
+        fresh.plot("queue_position", backend="plotly")
+        assert queue.calls == 1
+
+    def test_lifecycles_then_plot_builds_them_once(self, fresh, monkeypatch) -> None:
+        lifecycles = _count(monkeypatch, engine, "order_lifecycles")
+        fresh.lifecycles()
+        fresh.plot("order_outcome")
+        fresh.plot("cancellations", "L3")
+        assert lifecycles.calls == 1
+
+    def test_a_face_without_the_overlay_does_not_run_the_detectors(
+        self, fresh, monkeypatch
+    ) -> None:
+        # #580: the detectors run when a face that draws the overlay asks.
+        icebergs = _count(monkeypatch, hidden_liquidity, "iceberg_slices")
+        hidden = _count(monkeypatch, hidden_liquidity, "hidden_trades")
+        fresh.plot("queue_position")
+        fresh.plot("book_snapshot", "L3")
+        assert (icebergs.calls, hidden.calls) == (0, 0)
+
+        fresh.plot("depth_heatmap")
+        fresh.plot("order_activity", "L3")
+        assert (icebergs.calls, hidden.calls) == (1, 1)
+
 
 class TestSaveAndLoad:
     def test_round_trip(self, fresh, tmp_path) -> None:
@@ -165,6 +196,26 @@ class TestSaveAndLoad:
         queue = _count(monkeypatch, engine, "queue_positions")
         loaded.lifecycles()
         loaded.queue()
+        assert (lifecycles.calls, queue.calls) == (0, 0)
+
+    def test_a_loaded_result_draws_the_l3_faces_from_its_saved_tables(
+        self, fresh, tmp_path, monkeypatch
+    ) -> None:
+        # #580: the plots use the saved tables, not copies of their own.
+        save_data(fresh, tmp_path, extra_tables=["lifecycles", "queue"])
+        loaded = load_result(tmp_path)
+        lifecycles = _count(monkeypatch, engine, "order_lifecycles")
+        queue = _count(monkeypatch, engine, "queue_positions")
+
+        l3_faces = [
+            concept
+            for concept, levels in available_concepts(loaded).items()
+            if "L3" in levels
+        ]
+        assert {"queue_position", "order_outcome", "cancellations"} <= set(l3_faces)
+        for concept in l3_faces:
+            backend = _concepts.backends(concept, Level.L3)[0]
+            loaded.plot(concept, "L3", backend=backend)
         assert (lifecycles.calls, queue.calls) == (0, 0)
 
     def test_default_saves_neither_and_removes_an_old_one(

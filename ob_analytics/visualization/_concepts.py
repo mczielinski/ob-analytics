@@ -36,11 +36,10 @@ from typing import Any
 
 import pandas as pd
 
-from ob_analytics.book import order_book, order_lifecycles
+from ob_analytics.book import order_book
 from ob_analytics.depth import price_level_snapshots
 from ob_analytics.exceptions import ConfigError
 from ob_analytics.protocols import Level
-from ob_analytics.queue import queue_positions
 from ob_analytics.visualization import _data
 from ob_analytics.visualization._renderers import (
     RENDERERS,
@@ -87,9 +86,13 @@ class Scene:
         a summary row, else the whole summary.
     focus : FocusWindow
         The price band the clipped faces share.
-    overlay : dict
-        The hidden-liquidity overlay for the depth heatmap and the per-order
-        activity map; empty when there is none.
+    build_lifecycles, build_queue : callable
+        Return the run's lifecycles and touch queue in display units.  The
+        gallery reads them from the result's own accessors, so a table the
+        result already holds, built or loaded from disk, is not built again.
+    build_overlay : callable
+        Returns the hidden-liquidity overlay for the depth heatmap and the
+        per-order activity map, or an empty dict when there is none.
     """
 
     events: pd.DataFrame
@@ -102,7 +105,11 @@ class Scene:
     summary_start: pd.Timestamp
     summary_end: pd.Timestamp
     focus: _data.FocusWindow
-    overlay: dict[str, pd.DataFrame] = field(default_factory=dict)
+    build_lifecycles: Callable[[], pd.DataFrame] = field(repr=False, compare=False)
+    build_queue: Callable[[], pd.DataFrame] = field(repr=False, compare=False)
+    build_overlay: Callable[[], dict[str, pd.DataFrame]] = field(
+        repr=False, compare=False
+    )
 
     @property
     def per_order(self) -> bool:
@@ -156,13 +163,30 @@ class Scene:
 
     @cached_property
     def lifecycles(self) -> pd.DataFrame:
-        """One row per order (:func:`~ob_analytics.book.order_lifecycles`)."""
-        return order_lifecycles(self.events)
+        """One row per order, in display units.
+
+        Read from :meth:`~ob_analytics.pipeline.PipelineResult.lifecycles`
+        when a face first asks for it, and kept.
+        """
+        return self.build_lifecycles()
 
     @cached_property
     def queue(self) -> pd.DataFrame:
-        """The touch queue (:func:`~ob_analytics.queue.queue_positions`)."""
-        return queue_positions(self.events, levels="touch")
+        """The touch queue, in display units.
+
+        Read from :meth:`~ob_analytics.pipeline.PipelineResult.queue` when a
+        face first asks for it, and kept.
+        """
+        return self.build_queue()
+
+    @cached_property
+    def overlay(self) -> dict[str, pd.DataFrame]:
+        """The hidden-liquidity overlay, or an empty dict when there is none.
+
+        The detectors run when a face that draws the overlay first asks for
+        it, so a gallery or plot without such a face never runs them.
+        """
+        return self.build_overlay()
 
     @property
     def snapshot_label(self) -> str:
@@ -332,6 +356,19 @@ def _with_scene_tables(
     return call
 
 
+def _with_overlay(prepare: Callable[..., dict], s: Scene) -> Callable[..., dict]:
+    """*prepare*, handed the scene's hidden-liquidity overlay when the card is drawn.
+
+    The overlay is read from *s* only then, so the detectors run only for a
+    card that draws it.
+    """
+
+    def call(**kwargs: Any) -> dict:
+        return prepare(**{**s.overlay, **kwargs})
+
+    return call
+
+
 # Each binder is called only for a scene that has what its face needs (see
 # Needs.unmet), so none checks the run itself.
 
@@ -350,12 +387,11 @@ def _trade_tape_l3(s: Scene) -> Binding:
 
 def _depth_heatmap(s: Scene) -> Binding:
     return _bound(
-        _data.prepare_depth_heatmap_data,
+        _with_overlay(_data.prepare_depth_heatmap_data, s),
         depth=s.depth,
         spread=s.spread,
         trades=s.trades,
         **s.price_band,
-        **s.overlay,
     )
 
 
@@ -371,10 +407,12 @@ def _order_activity_l2(s: Scene) -> Binding:
 
 def _order_activity_l3(s: Scene) -> Binding:
     return _bound(
-        _with_scene_tables(_data.prepare_order_activity_l3_data, s, "lifecycles"),
+        _with_overlay(
+            _with_scene_tables(_data.prepare_order_activity_l3_data, s, "lifecycles"),
+            s,
+        ),
         events=s.events,
         **s.price_band,
-        **s.overlay,
     )
 
 

@@ -75,12 +75,14 @@ not matter to them.
   compile time out.
 - Compiled code is harder to step through in a debugger. Setting
   `NUMBA_DISABLE_JIT=1` runs the same functions as plain Python, very slowly.
-- The queue engine is compiled under the same rules. Its loop is part of the
-  engine (`ob_analytics/engine/_queue_replay.py`), behind the engine's
-  interface, so the engine may now import numba as well as numpy. It still
-  imports no pandas and nothing from the layers above it. The engine cannot
-  import the depth replay, so it keeps its own copy of the small function that
-  falls back to compiling without a cache.
+- Both loops are part of the engine, behind its interface: the queue replay
+  in `ob_analytics/engine/_queue_replay.py`, and the depth replay in
+  `ob_analytics/engine/_depth_replay.py`, with `PriceLevelBook`, which owns
+  the arrays it works on. So the engine imports numba as well as numpy. It
+  still imports no pandas and nothing from the layers above it. Both compile
+  through one helper (`ob_analytics/engine/_compiled.py`), which falls back
+  to compiling without a cache. *Updated 2026-11-29 (#580): the depth replay
+  was in the analytics layer until then, with its own copy of the helper.*
 
 ## Related
 

@@ -63,14 +63,14 @@ LAYER_OF: dict[str, str] = {
     "ob_analytics.depth_csv": SOURCES,
     "ob_analytics.datasets": SOURCES,
     "ob_analytics.synth": SOURCES,
-    # The engine: numpy only (tests/test_engine_boundary.py checks it closely).
+    # The engine: numpy and numba, no pandas (tests/test_engine_boundary.py
+    # checks it closely).  Both compiled replay loops live here.
     "ob_analytics.engine": ENGINE,
     # Analytics, including the frame adapter and the frame faces on the engine.
     "ob_analytics._engine_frames": ANALYTICS,
     "ob_analytics.book": ANALYTICS,
     "ob_analytics.queue": ANALYTICS,
     "ob_analytics.depth": ANALYTICS,
-    "ob_analytics._depth_replay": ANALYTICS,
     "ob_analytics.quality": ANALYTICS,
     "ob_analytics.trade_sign": ANALYTICS,
     "ob_analytics.analytics": ANALYTICS,

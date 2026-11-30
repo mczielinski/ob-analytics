@@ -253,12 +253,16 @@ def l3_scene(result):
 
 
 def _restricted(scene, needs):
-    """*scene* with every table *needs* does not name emptied."""
+    """*scene* with every table *needs* does not name emptied.
+
+    The per-order tables come from the events, so they are emptied with them.
+    """
     named = set(needs.tables) | set(needs.uses)
-    return dataclasses.replace(
-        scene,
-        **{t: getattr(scene, t).iloc[0:0] for t in _TABLES if t not in named},
-    )
+    emptied = {t: getattr(scene, t).iloc[0:0] for t in _TABLES if t not in named}
+    if "events" in emptied:
+        emptied["build_lifecycles"] = lambda: scene.build_lifecycles().iloc[0:0]
+        emptied["build_queue"] = lambda: scene.build_queue().iloc[0:0]
+    return dataclasses.replace(scene, **emptied)
 
 
 class TestNeeds:
