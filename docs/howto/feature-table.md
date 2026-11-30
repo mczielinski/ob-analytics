@@ -10,17 +10,16 @@ already, but each in its own table on its own clock.
 [`features()`](../api/features.md) does the join once.
 
 ```python
-from ob_analytics import Pipeline, features, sample_csv_path
-from ob_analytics.visualization import display_result
+from ob_analytics import Pipeline, display_result, features, sample_csv_path
 
 result = Pipeline().run(sample_csv_path())
 
 # Pipeline prices are whole ticks and sizes whole lots; display_result
 # converts both to the quote currency and the base asset.
 shown = display_result(result)
-trades, quotes = shown.trades, shown.depth_summary
+trades, depth_summary = shown.trades, shown.depth_summary
 
-table = features(trades, quotes, "volume", 0.05)
+table = features(trades, depth_summary, rule="volume", threshold=0.05)
 print(table[["timestamp", "close", "spread_bps", "obi", "trade_imbalance", "vpin"]])
 ```
 
@@ -45,12 +44,12 @@ arguments `bars()` does — the rule, the threshold, and `target_bars` when you
 leave the threshold out. The same arguments give the same cut in both.
 
 ```python
-features(trades, quotes, "time", "1min")      # a time grid
-features(trades, quotes, "tick", 100)         # every 100 trades
-features(trades, quotes, "volume", 0.5)       # every 0.5 BTC traded
-features(trades, quotes, "dollar", 50_000)    # every $50,000 of turnover
-features(trades, quotes, "imbalance", 0.5)    # every 0.5 BTC of net flow
-features(trades, quotes, target_bars=200)     # let the rule choose
+features(trades, depth_summary, rule="time", threshold="1min")    # a time grid
+features(trades, depth_summary, rule="tick", threshold=100)       # every 100 trades
+features(trades, depth_summary, rule="volume", threshold=0.5)     # every 0.5 BTC traded
+features(trades, depth_summary, rule="dollar", threshold=50_000)  # every $50,000 of turnover
+features(trades, depth_summary, rule="imbalance", threshold=0.5)  # every 0.5 BTC of net flow
+features(trades, depth_summary, target_bars=200)                  # let the rule choose
 ```
 
 Activity rules are usually the better sampling for a model: a quiet hour and a
@@ -87,23 +86,23 @@ Each column comes from a **feature**. Ten ship with the package:
 Name the ones you want, in the order you want their columns:
 
 ```python
-features(trades, quotes, "volume", 0.5, include=["spread", "imbalance"])
+features(trades, depth_summary, rule="volume", threshold=0.5, include=["spread", "imbalance"])
 # bar, timestamp_start, timestamp, spread, spread_bps, obi, obi_depth
 ```
 
 Leave `include` out and every registered feature the inputs support is
-measured. Without a quotes frame the five book features are skipped and the
+measured. Without a depth summary the five book features are skipped and the
 table holds the trade features alone:
 
 ```python
-table = features(trades, None, "volume", 0.5)
+table = features(trades, None, rule="volume", threshold=0.5)
 table.attrs["features_skipped"]
 # ['spread', 'mid_price', 'micro_price', 'imbalance', 'depth']
 ```
 
-Naming a book feature without quotes raises instead: an explicit request that
-cannot be met is an error, while a default that cannot be met is a smaller
-table.
+Naming a book feature without a depth summary raises instead: an explicit
+request that cannot be met is an error, while a default that cannot be met is
+a smaller table.
 
 ## VPIN needs bars that hold many trades
 
@@ -193,7 +192,7 @@ model learn from the future:
 ```python
 import numpy as np
 
-table = features(trades, quotes, "volume", 0.05)
+table = features(trades, depth_summary, rule="volume", threshold=0.05)
 table["target"] = table["log_return"].shift(-1)
 
 columns = [

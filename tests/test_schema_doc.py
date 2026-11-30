@@ -15,7 +15,15 @@ import re
 import pandas as pd
 import pytest
 
-from ob_analytics.schemas import PRICE, SIZE, TABLES, UTC_NS_DTYPE, Column, Table
+from ob_analytics.schemas import (
+    PRICE,
+    SIZE,
+    TABLES,
+    TURNOVER,
+    UTC_NS_DTYPE,
+    Column,
+    Table,
+)
 
 _DOC = pathlib.Path(__file__).parents[1] / "docs" / "schema.md"
 _MARKER = re.compile(r"<!-- contract: (\w+) -->")
@@ -112,3 +120,5 @@ def test_doc_units_match_the_price_and_size_tags(name: str) -> None:
             assert column.kind == PRICE, where
         if unit == "lots":
             assert column.kind == SIZE, where
+        if unit == "ticks × lots":
+            assert column.kind == TURNOVER, where

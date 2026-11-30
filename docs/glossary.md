@@ -164,7 +164,14 @@ one row per change to one price level.
 **Depth summary**
 : One row per event holding the touch and the size resting in each depth bin
 out from the mid-price. The `depth_summary` table, made by
-[`summarize_depth`](api/depth.md).
+[`summarize_depth`](api/depth.md). A function names its input `depth_summary`
+when it reads the depth bins as well as the touch.
+
+**Quotes**
+: The best bid and the best ask over time. A function names its input
+`quotes` when it reads only the touch: `timestamp`, `best_bid_price` and
+`best_ask_price`, and the sizes there where it needs them. A run's depth
+summary is always valid quotes.
 
 **Depth bin**
 : One range of distances from the mid-price in the depth summary, on each

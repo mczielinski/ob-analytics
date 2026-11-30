@@ -42,7 +42,7 @@ __all__ = [
 def _event_diff_bps(
     orders: pd.DataFrame,
     standing: np.ndarray,
-    depth_summary: pd.DataFrame,
+    quotes: pd.DataFrame,
     direction: int,
 ) -> pd.DataFrame:
     """Per-order aggressiveness in BPS vs the best price standing before it.
@@ -55,9 +55,7 @@ def _event_diff_bps(
     best_price_col = f"best_{side}_price"
     has_quote = (orders["direction"] == side).to_numpy() & (standing >= 0)
     merged = orders[has_quote]
-    best = (
-        depth_summary[best_price_col].iloc[standing[has_quote]].set_axis(merged.index)
-    )
+    best = quotes[best_price_col].iloc[standing[has_quote]].set_axis(merged.index)
 
     diff_price = direction * (merged["price"] - best)
     # A distance from the touch has no meaning when the touch is not a
@@ -72,14 +70,12 @@ def _event_diff_bps(
     return pd.DataFrame({"event_id": merged["event_id"], "diff_bps": diff_bps})
 
 
-def order_aggressiveness(
-    events: pd.DataFrame, depth_summary: pd.DataFrame
-) -> pd.DataFrame:
+def order_aggressiveness(events: pd.DataFrame, quotes: pd.DataFrame) -> pd.DataFrame:
     """Calculate order aggressiveness with respect to the best bid or ask in BPS.
 
     Each new limit order is measured against the best price on its own side of
     the book as it stood just before the order arrived: the last
-    ``depth_summary`` row strictly earlier in the canonical event order
+    row of *quotes* strictly earlier in the canonical event order
     (:func:`~ob_analytics.schemas.time_order_keys` -- ``timestamp``, then
     ``event_id`` between rows at the same instant), found by
     :func:`~ob_analytics.trade_sign.quote_before`.  A positive value means the
@@ -90,10 +86,10 @@ def order_aggressiveness(
     events : pandas.DataFrame
         The events DataFrame (must contain ``direction``, ``action``, ``type``,
         ``timestamp``, ``event_id``, ``price`` columns).
-    depth_summary : pandas.DataFrame
-        The order book summary statistics DataFrame (must contain
-        ``timestamp`` and the ``best_bid_price`` / ``best_ask_price`` columns;
-        an ``event_id`` column orders rows that share a timestamp).
+    quotes : pandas.DataFrame
+        The best bid and ask over time, such as the run's depth summary.  It
+        must have ``timestamp``, ``best_bid_price`` and ``best_ask_price``; an
+        ``event_id`` column orders rows that share a timestamp.
 
     Returns
     -------
@@ -106,9 +102,9 @@ def order_aggressiveness(
         "order_aggressiveness(events)",
     )
     validate_columns(
-        depth_summary,
+        quotes,
         {"timestamp"},
-        "order_aggressiveness(depth_summary)",
+        "order_aggressiveness(quotes)",
     )
     require_per_order_events(events, "order_aggressiveness")
 
@@ -116,17 +112,17 @@ def order_aggressiveness(
         (events["action"] != "changed")
         & events["type"].isin(["cancelled-limit", "resting-limit"])
     ]
-    missing = ~orders["timestamp"].isin(depth_summary["timestamp"])
+    missing = ~orders["timestamp"].isin(quotes["timestamp"])
     if missing.any():
         logger.debug(
             "order_aggressiveness: {}/{} order timestamps not in "
-            "depth_summary (each is read against the last earlier row)",
+            "the quotes (each is read against the last earlier row)",
             missing.sum(),
             len(orders),
         )
-    standing = quote_before(orders, depth_summary)
-    bid_diff = _event_diff_bps(orders, standing, depth_summary, 1)
-    ask_diff = _event_diff_bps(orders, standing, depth_summary, -1)
+    standing = quote_before(orders, quotes)
+    bid_diff = _event_diff_bps(orders, standing, quotes, 1)
+    ask_diff = _event_diff_bps(orders, standing, quotes, -1)
     # Work on a copy: the caller's frame must not grow columns as a side
     # effect (the merges below already produce new frames).
     events = events.copy()

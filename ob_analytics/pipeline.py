@@ -36,7 +36,7 @@ from collections.abc import Callable, Hashable, Iterable, Iterator, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal, overload
 
 import numpy as np
 import pandas as pd
@@ -103,6 +103,8 @@ if TYPE_CHECKING:
     from matplotlib.axes import Axes
 
     from ob_analytics.book import BookSnapshot
+    from ob_analytics.flow_toxicity import KyleLambdaResult, VpinResult
+    from ob_analytics.visualization import PlotTheme
 
 __all__ = [
     "Pipeline",
@@ -335,7 +337,18 @@ class PipelineResult:
             venue_book=venue_book,
         )
 
-    def metric(self, name: str, **settings: Any) -> pd.DataFrame:
+    @overload
+    def metric(self, name: Literal["vpin"], **settings: Any) -> VpinResult: ...
+
+    @overload
+    def metric(
+        self, name: Literal["kyle_lambda"], **settings: Any
+    ) -> KyleLambdaResult: ...
+
+    @overload
+    def metric(self, name: str, **settings: Any) -> Any: ...
+
+    def metric(self, name: str, **settings: Any) -> Any:
         """Compute the registered metric *name* over this result.
 
         Metrics are computed on demand, not stored: a run pays for a metric
@@ -355,9 +368,17 @@ class PipelineResult:
 
         Returns
         -------
-        pandas.DataFrame
-            The metric's own table, as its
-            :meth:`~ob_analytics.protocols.Metric.compute` returns it.
+        pandas.DataFrame or result object
+            What the metric's
+            :meth:`~ob_analytics.protocols.Metric.compute` returns, which is
+            what the function it wraps returns: a table, or the function's
+            result object when the function has side results.  So
+            ``result.metric("vpin")`` returns a
+            :class:`~ob_analytics.flow_toxicity.VpinResult` and
+            ``result.metric("kyle_lambda")`` a
+            :class:`~ob_analytics.flow_toxicity.KyleLambdaResult`, as
+            :func:`~ob_analytics.flow_toxicity.vpin` and
+            :func:`~ob_analytics.flow_toxicity.kyle_lambda` do.
 
         Raises
         ------
@@ -369,7 +390,7 @@ class PipelineResult:
 
         return get_metric(name).compute(self, **settings)
 
-    def metrics(self) -> dict[str, pd.DataFrame]:
+    def metrics(self) -> dict[str, Any]:
         """Compute every registered metric that applies to this run.
 
         A metric declares the resolutions it applies to (
@@ -380,9 +401,10 @@ class PipelineResult:
 
         Returns
         -------
-        dict of str to pandas.DataFrame
-            Metric name → its table, for the metrics that apply to this run
-            (see :func:`~ob_analytics.metrics.skip_reason`).
+        dict of str to pandas.DataFrame or result object
+            Metric name → what :meth:`metric` returns for it, for the metrics
+            that apply to this run (see
+            :func:`~ob_analytics.metrics.skip_reason`).
         """
         from ob_analytics.metrics import applicable_metrics
 
@@ -446,8 +468,8 @@ class PipelineResult:
 
     def book(
         self,
-        at: datetime | pd.Timestamp | None = None,
         *,
+        at: datetime | pd.Timestamp | None = None,
         max_levels: int | None = None,
         bps_range: int = 0,
         uncross: bool = False,
@@ -492,9 +514,9 @@ class PipelineResult:
 
     def bars(
         self,
+        *,
         rule: str = "time",
         threshold: Any = None,
-        *,
         target_bars: int = 50,
         sign_method: str | None = None,
     ) -> pd.DataFrame:
@@ -522,8 +544,8 @@ class PipelineResult:
             ("bars", rule, threshold, target_bars, sign_method),
             lambda: bars(
                 self.trades,
-                rule,
-                threshold,
+                rule=rule,
+                threshold=threshold,
                 target_bars=target_bars,
                 sign_method=sign_method,
                 quotes=self.depth_summary,
@@ -532,9 +554,9 @@ class PipelineResult:
 
     def features(
         self,
+        *,
         rule: str = "time",
         threshold: Any = None,
-        *,
         target_bars: int = 50,
         include: Sequence[str] | None = None,
         sign_method: str | None = None,
@@ -567,8 +589,8 @@ class PipelineResult:
             lambda: features(
                 self.trades,
                 self.depth_summary,
-                rule,
-                threshold,
+                rule=rule,
+                threshold=threshold,
                 target_bars=target_bars,
                 include=include,
                 sign_method=sign_method,
@@ -582,6 +604,7 @@ class PipelineResult:
         *,
         backend: str = "matplotlib",
         ax: Axes | None = None,
+        theme: PlotTheme | None = None,
         **overrides: Any,
     ) -> Any:
         """Render one plot *concept* from this result in a single call.
@@ -592,6 +615,11 @@ class PipelineResult:
         this result has the concept at both L2 and L3.  See
         :func:`~ob_analytics.visualization.available_concepts` for what a given
         result can plot (it varies by format).
+
+        *concept* and *level* may be given by position because together they
+        name the picture to draw, as a registry key does.  They are not
+        settings of the picture; every setting (*backend*, *ax*, *theme* and
+        the overrides) is keyword-only.
         """
         from ob_analytics.visualization import plot_result
 
@@ -601,8 +629,32 @@ class PipelineResult:
             level,
             backend=backend,
             ax=ax,
+            theme=theme,
             **overrides,
         )
+
+    def display(self) -> PipelineResult:
+        """Return this result with prices and sizes in display units.
+
+        The method form of :func:`~ob_analytics.display.display_result`: each
+        price in the four tables becomes a float in the quote currency and
+        each size a float in the instrument's own units.  The converted
+        result is built on the first call and kept, and the gallery and
+        :meth:`plot` share it.
+
+        The tables the accessors build (:meth:`lifecycles`, :meth:`queue`,
+        :meth:`book`, :meth:`bars`) are not part of it.  Convert one with
+        :func:`~ob_analytics.display.display_result`, for example
+        ``display_result(result.bars(), table="bars", config=result.config)``.
+
+        Returns
+        -------
+        PipelineResult
+            A new result of the same type, with each table converted.
+        """
+        from ob_analytics.display import display_result
+
+        return self._keep("display", lambda: display_result(self))
 
 
 class Pipeline:
@@ -1272,7 +1324,9 @@ def _sign_unlabelled(
         return trades
     if quotes is not None and quotes.empty:
         quotes = None
-    return resolve_direction(trades, None, quotes, "Pipeline", fallback=fallback)
+    return resolve_direction(
+        trades, sign_method=None, quotes=quotes, context="Pipeline", fallback=fallback
+    )
 
 
 def _tick_signs(trades: pd.DataFrame, rows: np.ndarray) -> pd.DataFrame:

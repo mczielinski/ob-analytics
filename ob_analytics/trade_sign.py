@@ -220,6 +220,7 @@ def lee_ready(
 
 def classify_trade_sign(
     trades: pd.DataFrame,
+    *,
     sign_method: str = "lee_ready",
     quotes: pd.DataFrame | None = None,
 ) -> pd.Series:
@@ -298,7 +299,7 @@ def classify_trade_sign(
                 "classify_trade_sign: sign_method='lee_ready' requires quotes "
                 "(a frame with timestamp + mid or bid/ask columns)."
             )
-        mid = mid_before(trades, quotes, "classify_trade_sign")
+        mid = mid_before(trades, quotes, context="classify_trade_sign")
         signs_sorted = lee_ready(prices, mid[order])
 
     signs = np.empty(len(trades), dtype=np.int8)
@@ -438,8 +439,8 @@ def _last_quote_before_instant(at: pd.Series, stamps: pd.Series) -> np.ndarray:
 def mid_before(
     rows: pd.DataFrame,
     quotes: pd.DataFrame,
-    context: str = "mid_before",
     *,
+    context: str = "mid_before",
     mid_column: str | None = None,
 ) -> np.ndarray:
     """Midpoint of the quote each row arrived into.
@@ -491,8 +492,8 @@ def mid_before(
 def prevailing_mid(
     timestamps: np.ndarray,
     quotes: pd.DataFrame,
-    context: str = "prevailing_mid",
     *,
+    context: str = "prevailing_mid",
     mid_column: str | None = None,
     require_covered: bool = False,
 ) -> np.ndarray:
@@ -616,10 +617,10 @@ def _readable_mids(
 
 def resolve_direction(
     trades: pd.DataFrame,
+    *,
     sign_method: str | None,
     quotes: pd.DataFrame | None,
     context: str,
-    *,
     fallback: str | None = "tick",
 ) -> pd.DataFrame:
     """Return *trades* with a ``buy``/``sell`` ``direction`` on every trade.
@@ -738,9 +739,9 @@ _UNITS_ADVICE = (
 
 def check_bucket_count(
     trades: pd.DataFrame,
+    *,
     bucket_volume: float,
     context: str,
-    *,
     scale: float,
     advice: str | None = None,
 ) -> None:
@@ -780,9 +781,9 @@ def check_bucket_count(
 
 def volume_buckets(
     trades: pd.DataFrame,
+    *,
     bucket_volume: float,
     context: str,
-    *,
     advice: str | None = None,
 ) -> pd.DataFrame:
     """Cut *trades* into buckets of equal volume, in their row order.
@@ -827,7 +828,13 @@ def volume_buckets(
     scale = size_scale(trades, context)
     if bucket_volume <= 0:
         raise ConfigError(f"bucket_volume must be positive, got {bucket_volume}")
-    check_bucket_count(trades, bucket_volume, context, scale=scale, advice=advice)
+    check_bucket_count(
+        trades,
+        bucket_volume=bucket_volume,
+        context=context,
+        scale=scale,
+        advice=advice,
+    )
 
     # The walk runs in the frame's units, so a bucket of whole lots fills
     # exactly.
@@ -881,8 +888,8 @@ def _rows_at(column: pd.Series, rows: np.ndarray) -> pd.Series:
 
 def bulk_volume_classification(
     trades: pd.DataFrame,
-    bucket_volume: float,
     *,
+    bucket_volume: float,
     sigma: float | None = None,
 ) -> pd.DataFrame:
     """Split volume bars into buy / sell fractions (Easley–LdP–O'Hara BVC).
@@ -967,7 +974,9 @@ def _bulk_volume_classification(
     *bucket_volume* under its own name.
     """
     df = trades.sort_values("timestamp").reset_index(drop=True)
-    buckets = volume_buckets(df, bucket_volume, context, advice=advice)
+    buckets = volume_buckets(
+        df, bucket_volume=bucket_volume, context=context, advice=advice
+    )
     takers = has_takers(df)
     if buckets.empty:
         columns = [

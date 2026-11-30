@@ -52,7 +52,7 @@ _CASES: list[tuple[str, Callable[[], Any], type[ObAnalyticsError]]] = [
     ("PlotTheme style", lambda: PlotTheme(style="nope"), UnknownNameError),
     (
         "bars",
-        lambda: oa.bars(oa.toy_trades(), "nope", threshold=1),
+        lambda: oa.bars(oa.toy_trades(), rule="nope", threshold=1),
         UnknownNameError,
     ),
     (

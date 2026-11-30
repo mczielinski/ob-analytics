@@ -82,7 +82,7 @@ def _bars_cards(trades: pd.DataFrame) -> list[PlotSpec]:
     cards: list[PlotSpec] = []
     for rule in ("time", "volume"):
         try:
-            cards.append(bars_card(bars(trades, rule)))
+            cards.append(bars_card(bars(trades, rule=rule)))
         except Exception as e:  # noqa: BLE001 -- a demo face must not sink the run
             logger.warning("Demo: {} bars failed: {}", rule, e)
     return cards

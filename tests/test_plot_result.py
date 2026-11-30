@@ -243,7 +243,7 @@ class TestSizesInInstrumentUnits:
             .groupby(["price", "direction"], observed=True)
             .tail(1)
         )
-        book = price_level_snapshots(depth, [at])[0]
+        book = price_level_snapshots(depth, times=[at])[0]
         fig = plot_result(
             bundled_sample_result,
             "book_snapshot",

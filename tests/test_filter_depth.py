@@ -23,7 +23,7 @@ class TestFilterDepth:
         )
         from_ts = pd.Timestamp("2015-01-01 00:00:10")
         to_ts = pd.Timestamp("2015-01-01 00:01:00")
-        result = filter_depth(d, from_ts, to_ts)
+        result = filter_depth(d, start_time=from_ts, end_time=to_ts)
 
         # The pre-range row at price=100 should take the last state (vol=5)
         # but its timestamp should be clipped to from_ts
@@ -40,7 +40,7 @@ class TestFilterDepth:
         )
         from_ts = pd.Timestamp("2015-01-01 00:00:10")
         to_ts = pd.Timestamp("2015-01-01 00:01:00")
-        result = filter_depth(d, from_ts, to_ts)
+        result = filter_depth(d, start_time=from_ts, end_time=to_ts)
 
         # Price 100 had vol=0 as its last pre-range state → excluded from pre
         pre_rows = result[(result["timestamp"] == from_ts) & (result["price"] == 100)]
@@ -53,7 +53,7 @@ class TestFilterDepth:
         )
         from_ts = pd.Timestamp("2015-01-01 00:00:00")
         to_ts = pd.Timestamp("2015-01-01 00:01:00")
-        result = filter_depth(d, from_ts, to_ts)
+        result = filter_depth(d, start_time=from_ts, end_time=to_ts)
 
         close_rows = result[(result["timestamp"] == to_ts) & (result["price"] == 100)]
         assert len(close_rows) == 1
@@ -67,7 +67,7 @@ class TestFilterDepth:
         )
         from_ts = pd.Timestamp("2015-01-01 00:00:10")
         to_ts = pd.Timestamp("2015-01-01 00:01:00")
-        result = filter_depth(d, from_ts, to_ts)
+        result = filter_depth(d, start_time=from_ts, end_time=to_ts)
 
         # Should contain both original rows plus closing rows
         assert len(result) >= 2

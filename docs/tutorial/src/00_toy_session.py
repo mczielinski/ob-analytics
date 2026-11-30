@@ -189,8 +189,7 @@ plot("book_replay", level="L3", backend="plotly", **replay)
 # %%
 from _docs_theme import plot_sample_heatmap
 
-from ob_analytics import Pipeline, sample_csv_path
-from ob_analytics.visualization import display_result
+from ob_analytics import Pipeline, display_result, sample_csv_path
 
 result = Pipeline().run(sample_csv_path())
 # Canonical prices are integer ticks (issue #155); show quote currency.

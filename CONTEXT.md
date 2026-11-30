@@ -206,7 +206,9 @@ check). Most sources have none.
 _Avoid_: ground truth (it covers only N price levels)
 
 **Book snapshot**:
-The resting book at one point in time, as separate bid and ask tables.
+The resting book at one point in time, as separate bid and ask tables. Named
+`BookSnapshot`, which `order_book` and `result.book()` return. The engine's
+array form of the same thing is `BookSides`.
 _Avoid_: state, image, frame
 
 **Book replay**:
@@ -359,7 +361,21 @@ _Avoid_: liquidity, book state, ladder
 **Depth summary**:
 One row per event holding the touch and the size resting in each depth bin
 out from the mid-price. Named `depth_summary`, and made by `summarize_depth`.
+A parameter is named `depth_summary` when the function reads the depth bins
+as well as the touch (`book_imbalance`, `book_signals`, `depth_bands`,
+`features`).
 _Avoid_: metrics, stats, aggregates
+
+**Quotes**:
+The best bid and the best ask over time: a frame with `timestamp`,
+`best_bid_price` and `best_ask_price`, and `best_bid_vol` and `best_ask_vol`
+where the sizes are needed, or a mid-price column where the function takes
+`mid_column`. A depth summary is always valid quotes. A parameter is named
+`quotes` when the function reads only the touch, and `depth_summary` when it
+reads the depth bins too. So `vpin`, `bars`,
+`transaction_costs`, `get_spread`, `micro_price`, `hidden_trades` and
+`order_aggressiveness` take `quotes`.
+_Avoid_: book, bbo, top of book
 
 **Depth bin**:
 One range of distances from the mid-price in the depth summary, on each side

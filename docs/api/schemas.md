@@ -26,6 +26,8 @@ describes the same tables.
 
 ::: ob_analytics.schemas.SIZE
 
+::: ob_analytics.schemas.TURNOVER
+
 ::: ob_analytics.schemas.depth_bins
 
 ::: ob_analytics.schemas.DepthBin

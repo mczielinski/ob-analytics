@@ -679,7 +679,7 @@ class TestOneWindowAnchor:
 
     def test_trade_imbalance_matches_time_bars(self, sample_trades):
         imbalance = trade_imbalance(sample_trades, window="7s")
-        time_bars = bars(sample_trades, "time", "7s")
+        time_bars = bars(sample_trades, rule="time", threshold="7s")
         assert len(imbalance) == len(time_bars) == 94
         starts = time_bars["timestamp_start"].dt.floor("7s")
         assert (imbalance["timestamp"].to_numpy() == starts.to_numpy()).all()
@@ -709,7 +709,7 @@ class TestOneWindowAnchor:
 
     def test_kyle_windows_match_time_bars(self, sample_trades):
         reg = kyle_lambda(sample_trades, window="7s", n_boot=0).table
-        time_bars = bars(sample_trades, "time", "7s")
+        time_bars = bars(sample_trades, rule="time", threshold="7s")
         imbalance = trade_imbalance(sample_trades, window="7s")
         assert (reg["timestamp"].to_numpy() == imbalance["timestamp"].to_numpy()).all()
         # λ's data is in the quote currency and the instrument's units.

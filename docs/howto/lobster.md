@@ -82,11 +82,10 @@ pipeline, and read the tables off it after the run:
 <!-- docs-test: skip needs LOBSTER files -->
 
 ```python
-from ob_analytics import Pipeline
+from ob_analytics import Pipeline, display_result
 from ob_analytics.lobster import LobsterLoader, LobsterSource
 from ob_analytics.visualization.gallery import (
     build_gallery_model,
-    display_result,
     generate_gallery,
     trading_halts_card,
 )

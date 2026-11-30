@@ -10,7 +10,7 @@ are their frame-level faces.
 
 Both functions are also exported from the package root
 (`from ob_analytics import order_book, order_lifecycles`). On a run,
-`result.book(at)` and `result.lifecycles()` return the same tables and keep
+`result.book(at=...)` and `result.lifecycles()` return the same tables and keep
 them, so a second call costs nothing (see
 [`PipelineResult`](pipeline.md#ob_analytics.pipeline.PipelineResult)).
 

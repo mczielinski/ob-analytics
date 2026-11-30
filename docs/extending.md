@@ -20,7 +20,7 @@ pass directly.
 | **A plot** | a `prepare_*` function + a renderer | `RENDERERS.register((name, level, backend), fn)` (a whole backend: `register_plot_backend` or an entry point) | `plot(name, backend=...)` |
 | **A metric** | `Metric` | `register_metric(metric)` (or an entry point) | `result.metric(name)` · `result.plot(name)` · its own gallery card |
 | **A bar rule** | `BarRule` | `register_bar_rule(rule)` (or an entry point) | `bars(trades, rule=name)` |
-| **A feature** | `Feature` | `register_feature(feature)` (or an entry point) | a column of `features(trades, quotes)` |
+| **A feature** | `Feature` | `register_feature(feature)` (or an entry point) | a column of `features(trades, depth_summary)` |
 
 Registration is an import side-effect: the module that calls
 `register_*` must be imported before the name is looked up. Built-ins register
@@ -649,10 +649,14 @@ the other surfaces use:
   on the empty `events` table.
 - `needs` — the run's tables it cannot be computed without, such as
   `("trades",)`. The metric is skipped on a run where one of them has no rows.
-- `compute(result)` — the measurement: takes a `PipelineResult`, returns a
-  `pandas.DataFrame`.
-- `prepare(frame)` — turns that table into the payload the renderer takes,
-  exactly as a `prepare_*` function does for a plot (§3).
+- `compute(result)` — the measurement: takes a `PipelineResult` and returns
+  what the function it wraps returns. That is a `pandas.DataFrame`, or the
+  function's result object when the function has side results (a fitted
+  value, a chosen setting): `vpin` returns a `VpinResult`, so the `vpin`
+  metric does too. Keep side results out of the table's `attrs`, which a
+  merge or a concat drops.
+- `prepare(computed)` — turns what `compute` returned into the payload the
+  renderer takes, exactly as a `prepare_*` function does for a plot (§3).
 
 Both methods can take keyword-only settings after their first argument, each
 with a default. Put the settings of the measurement (a window, a bucket size)
@@ -857,7 +861,7 @@ register_bar_rule(RangeRule())
 ```python
 from ob_analytics import bars
 
-bars(result.trades, "range", 25)  # a new bar every $25 of price travel
+bars(result.trades, rule="range", threshold=25)  # a new bar every $25 of price travel
 ```
 
 The bar table, the gallery face and the plot all work unchanged: they never
@@ -923,7 +927,7 @@ register_feature(CloseLocationFeature())
 ```
 
 ```python
-features(result.trades, result.depth_summary, "volume", 0.5)["close_location"]
+features(result.trades, result.depth_summary, rule="volume", threshold=0.5)["close_location"]
 ```
 
 It is measured with the built-in ten and its column lands after theirs. Name

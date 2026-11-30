@@ -98,7 +98,9 @@ def test_a_price_level_run_puts_them_on_every_frame_too(tmp_path) -> None:
 
 
 def test_the_three_vpin_calls_use_the_same_half_btc_buckets(sample, shown) -> None:
-    from_metric = sample.metric("vpin", bucket_volume=0.5)
+    fit = sample.metric("vpin", bucket_volume=0.5)
+    assert fit.bucket_volume == 0.5
+    from_metric = fit.table
     from_function = vpin(sample.trades, bucket_volume=0.5).table
     # What result.plot("vpin", bucket_volume=0.5) draws.
     from_plot = _metric_payload(get_metric("vpin"), sample, bucket_volume=0.5)[
@@ -109,7 +111,6 @@ def test_the_three_vpin_calls_use_the_same_half_btc_buckets(sample, shown) -> No
     expected = int(shown.trades["volume"].sum() // 0.5)
     for frame in (from_metric, from_function, from_plot):
         assert len(frame) == expected
-    assert from_metric.attrs["bucket_volume"] == 0.5
     pd.testing.assert_frame_equal(from_metric, from_function)
     pd.testing.assert_frame_equal(from_metric, from_plot, check_exact=False)
 
@@ -144,8 +145,8 @@ def test_the_default_bucket_is_reported_in_btc(sample, shown) -> None:
 
 
 def test_bulk_volume_classification_buckets_are_in_btc(sample, shown) -> None:
-    raw = bulk_volume_classification(sample.trades, 0.5)
-    displayed = bulk_volume_classification(shown.trades, 0.5)
+    raw = bulk_volume_classification(sample.trades, bucket_volume=0.5)
+    displayed = bulk_volume_classification(shown.trades, bucket_volume=0.5)
 
     # close and delta_price are prices, in ticks on one frame and dollars on
     # the other; the bucket cut and the volume split are the same.
@@ -155,8 +156,8 @@ def test_bulk_volume_classification_buckets_are_in_btc(sample, shown) -> None:
 
 
 def test_a_bvc_sigma_is_in_the_quote_currency(sample, shown) -> None:
-    raw = bulk_volume_classification(sample.trades, 0.5, sigma=5.0)
-    displayed = bulk_volume_classification(shown.trades, 0.5, sigma=5.0)
+    raw = bulk_volume_classification(sample.trades, bucket_volume=0.5, sigma=5.0)
+    displayed = bulk_volume_classification(shown.trades, bucket_volume=0.5, sigma=5.0)
 
     np.testing.assert_allclose(raw["buy_fraction"], displayed["buy_fraction"])
 
@@ -171,8 +172,8 @@ def test_a_bvc_sigma_is_in_the_quote_currency(sample, shown) -> None:
 def test_a_bar_threshold_cuts_the_same_bars_on_either_frame(
     sample, shown, rule: str, threshold: float
 ) -> None:
-    raw = bars(sample.trades, rule, threshold)
-    displayed = bars(shown.trades, rule, threshold)
+    raw = bars(sample.trades, rule=rule, threshold=threshold)
+    displayed = bars(shown.trades, rule=rule, threshold=threshold)
 
     assert len(raw) > 1
     np.testing.assert_array_equal(raw["n_trades"], displayed["n_trades"])
@@ -183,16 +184,18 @@ def test_a_bar_threshold_cuts_the_same_bars_on_either_frame(
 def test_a_default_bar_threshold_is_reported_in_instrument_units(
     sample, shown, rule: str
 ) -> None:
-    raw = bars(sample.trades, rule)
-    displayed = bars(shown.trades, rule)
+    raw = bars(sample.trades, rule=rule)
+    displayed = bars(shown.trades, rule=rule)
 
     assert raw.attrs["bar_threshold"] == pytest.approx(displayed.attrs["bar_threshold"])
 
 
 def test_features_pass_the_threshold_through_in_btc(sample, shown) -> None:
-    raw = features(sample.trades, None, "volume", 0.5, include=["returns"])
+    raw = features(
+        sample.trades, None, rule="volume", threshold=0.5, include=["returns"]
+    )
 
-    assert len(raw) == len(bars(shown.trades, "volume", 0.5))
+    assert len(raw) == len(bars(shown.trades, rule="volume", threshold=0.5))
     assert raw.attrs["bar_threshold"] == 0.5
 
 
@@ -217,9 +220,9 @@ def test_a_stoikov_correction_is_in_the_quote_currency(sample) -> None:
         lambda t: vpin(t, bucket_volume=0.5),
         lambda t: vpin(t),
         lambda t: vpin_bucket_volume(t),
-        lambda t: bulk_volume_classification(t, 0.5),
-        lambda t: bars(t, "volume", 0.5),
-        lambda t: bars(t, "dollar", 50.0),
+        lambda t: bulk_volume_classification(t, bucket_volume=0.5),
+        lambda t: bars(t, rule="volume", threshold=0.5),
+        lambda t: bars(t, rule="dollar", threshold=50.0),
     ],
     ids=["vpin", "vpin-default", "bucket-volume", "bvc", "volume-bars", "dollar-bars"],
 )
@@ -232,7 +235,7 @@ def test_a_lot_size_on_attrs_is_enough() -> None:
     trades = _lots_without_units()
     trades.attrs["lot_size"] = 0.1  # sizes of 1, 2, 3 and 4 units
 
-    out = bars(trades, "volume", 3.0)
+    out = bars(trades, rule="volume", threshold=3.0)
 
     assert out.attrs["bar_threshold"] == 3.0
     assert out["n_trades"].tolist() == [2, 1, 1]
@@ -256,7 +259,7 @@ def test_integer_prices_with_no_tick_size_are_refused() -> None:
 def test_float_sizes_are_used_as_given() -> None:
     trades = _lots_without_units().astype({"volume": "float64", "price": "float64"})
 
-    out = bars(trades, "volume", 30.0)
+    out = bars(trades, rule="volume", threshold=30.0)
 
     assert out.attrs["bar_threshold"] == 30.0
     assert out["n_trades"].tolist() == [2, 1, 1]
@@ -297,7 +300,7 @@ def test_a_rule_with_no_units_gets_its_threshold_as_given() -> None:
     rule = _RecordingRule("every_n", units=None)
     register_bar_rule(rule)
 
-    out = bars(_raw_trades(), "every_n", 7)
+    out = bars(_raw_trades(), rule="every_n", threshold=7)
 
     assert rule.seen == 7.0
     assert out.attrs["bar_threshold"] == 7.0
@@ -309,7 +312,7 @@ def test_units_of_none_mean_no_units() -> None:
     rule.units = None
     register_bar_rule(rule)
 
-    bars(_raw_trades(), "every_n", 7)
+    bars(_raw_trades(), rule="every_n", threshold=7)
 
     assert rule.seen == 7.0
 
@@ -320,7 +323,7 @@ def test_a_price_rule_gets_its_threshold_in_ticks() -> None:
     rule = _RecordingRule("price_move", units=("price",))
     register_bar_rule(rule)
 
-    out = bars(_raw_trades(), "price_move", 1.5)
+    out = bars(_raw_trades(), rule="price_move", threshold=1.5)
 
     assert rule.seen == 6.0
     assert out.attrs["bar_threshold"] == 1.5
@@ -335,7 +338,7 @@ def test_a_step_with_no_integer_inverse_divides() -> None:
     trades = _raw_trades()
     trades.attrs["tick_size"] = 0.3
 
-    bars(trades, "price_move", 0.9)
+    bars(trades, rule="price_move", threshold=0.9)
 
     assert rule.seen == pytest.approx(3.0)
 
@@ -345,4 +348,4 @@ def test_units_that_are_not_a_tuple_of_columns_are_named_in_the_error() -> None:
     register_bar_rule(_RecordingRule("price_move", units="price"))
 
     with pytest.raises(ConfigError, match="got 'price'"):
-        bars(_raw_trades(), "price_move", 1.0)
+        bars(_raw_trades(), rule="price_move", threshold=1.0)

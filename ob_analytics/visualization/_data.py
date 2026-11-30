@@ -1069,7 +1069,9 @@ def prepare_depth_heatmap_data(
         # Only an empty depth frame leaves the window unset.
         depth_filtered = depth_local
     else:
-        depth_filtered = filter_depth(depth_local, start_time, end_time)
+        depth_filtered = filter_depth(
+            depth_local, start_time=start_time, end_time=end_time
+        )
     if notice is None and depth_filtered.empty:
         notice = "No resting orders in this time window."
 
@@ -2695,7 +2697,7 @@ def prepare_book_replay_data(
         # mid of the book the frames show.
         books = [order_book(table, at=t, uncross=uncross) for t in instants]
     else:
-        books = price_level_snapshots(table, instants)
+        books = price_level_snapshots(table, times=instants)
 
     price_range = _replay_price_range(books, price_levels)
     if price_range is not None:

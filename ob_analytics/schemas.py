@@ -154,6 +154,7 @@ __all__ = [
     "SYMBOL_COLUMN",
     "TABLES",
     "TRADE_DTYPES",
+    "TURNOVER",
     "VENUE_COLUMN",
     "Column",
     "DepthBin",
@@ -652,14 +653,18 @@ UTC_NS_DTYPE = "datetime64[ns, UTC]"
 # column list of its own.  The column tuples and dtype maps further down
 # (``EVENT_COLUMNS``, ``EVENT_DTYPES`` and the rest) are taken from these.
 
-Kind = Literal["price", "size"]
-"""What a column measures, when it is a price or a size."""
+Kind = Literal["price", "size", "turnover"]
+"""What a column measures, when it is a price, a size or a price times a size."""
 
 PRICE: Kind = "price"
 """The :attr:`Column.kind` of a price column."""
 
 SIZE: Kind = "size"
 """The :attr:`Column.kind` of a size column."""
+
+TURNOVER: Kind = "turnover"
+"""The :attr:`Column.kind` of a price times a size, such as the bars'
+``turnover``.  On a pipeline result it is ticks times lots."""
 
 Presence = Literal["required", "standard", "optional"]
 """How often a table carries a column."""
@@ -678,12 +683,13 @@ class Column:
         The pandas dtype on a pipeline result.  ``"object"`` means the column
         has no one type: the venue's own ids, for example, are ints on some
         venues and text on others.
-    kind : {"price", "size"} or None
-        ``"price"`` for a price, ``"size"`` for a size, ``None`` for any other
-        column.  A price on a pipeline result is a whole number of ticks and a
-        size a whole number of lots when the dtype is an integer; a float
-        price or size is already in the quote currency or the instrument's
-        units, except where the table's documentation says otherwise.
+    kind : {"price", "size", "turnover"} or None
+        ``"price"`` for a price, ``"size"`` for a size, ``"turnover"`` for a
+        price times a size, ``None`` for any other column.  A price on a
+        pipeline result is a whole number of ticks and a size a whole number
+        of lots when the dtype is an integer; a float price or size is already
+        in the quote currency or the instrument's units, except where the
+        table's documentation says otherwise.
     presence : {"required", "standard", "optional"}
         ``"required"``: the table's validator refuses a frame without it.
         ``"standard"``: every producer writes it, but a frame without it is
@@ -988,7 +994,7 @@ BARS = Table(
         Column("volume", "int64", SIZE),
         # Price times size, as a float: ticks times lots can be too large for
         # an integer.
-        Column("turnover", "float64"),
+        Column("turnover", "float64", TURNOVER),
         Column("n_trades", "int64"),
         # ``turnover / volume``: a price in the units of the trades, as a
         # float, so ticks on a pipeline result.

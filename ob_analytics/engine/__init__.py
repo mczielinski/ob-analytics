@@ -63,7 +63,7 @@ from __future__ import annotations
 
 from ob_analytics.engine._book import (
     BookSide,
-    BookSnapshot,
+    BookSides,
     crossed_prefix_counts,
     order_book,
 )
@@ -98,7 +98,7 @@ __all__ = [
     "OUTCOMES",
     "Action",
     "BookSide",
-    "BookSnapshot",
+    "BookSides",
     "Code",
     "Direction",
     "OrderEvents",

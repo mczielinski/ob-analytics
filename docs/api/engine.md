@@ -73,7 +73,7 @@ engine compares and the label a frame carries cannot fall out of step.
 
 ## Results
 
-::: ob_analytics.engine.BookSnapshot
+::: ob_analytics.engine.BookSides
 
 ::: ob_analytics.engine.BookSide
 

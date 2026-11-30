@@ -31,8 +31,10 @@ Nine metrics ship with the package and are registered on import:
   (:func:`~ob_analytics.cost.roll_spread`).
 
 Each uses the defaults of the function it wraps, and the run's own
-``depth_summary`` wherever that function takes quotes.  Pass that function's
-settings as keyword arguments to change them, for example
+``depth_summary`` wherever that function takes quotes.  Each returns what that
+function returns: a table, or for ``"vpin"`` and ``"kyle_lambda"`` the
+function's result object (see :class:`~ob_analytics.protocols.Metric`).  Pass
+that function's settings as keyword arguments to change them, for example
 ``result.metric("vpin", n_buckets=20)`` or
 ``result.plot("vpin", n_buckets=20, threshold=0.8)``.
 
@@ -295,10 +297,9 @@ class L1TickerMetric:
 class VpinMetric:
     """VPIN, from :func:`~ob_analytics.flow_toxicity.vpin`.
 
-    The table is the per-bucket table.  The rest of the result is in the
-    table's ``attrs``: ``bucket_volume``, ``bucket_volume_rule``,
-    ``n_buckets`` and ``diagnostics``, as on
-    :class:`~ob_analytics.flow_toxicity.VpinResult`.
+    :meth:`compute` returns the :class:`~ob_analytics.flow_toxicity.VpinResult`
+    that ``vpin`` returns: the per-bucket table, the bucket size, how the size
+    was chosen and the diagnostics.
     """
 
     name = "vpin"
@@ -313,31 +314,23 @@ class VpinMetric:
         bucket_volume: float | Literal["fit"] | None = None,
         n_buckets: int = 50,
         sign_method: str | None = None,
-    ) -> pd.DataFrame:
-        """Return the per-bucket VPIN table; the settings are ``vpin``'s.
+    ) -> VpinResult:
+        """Return ``vpin``'s result for *result*; the settings are ``vpin``'s.
 
         *bucket_volume* is in the instrument's own units, as
         ``vpin`` takes it, or ``"fit"`` to size it to the capture.
         """
-        fit = vpin(
+        return vpin(
             result.trades,
             bucket_volume=bucket_volume,
             n_buckets=n_buckets,
             sign_method=sign_method,
             quotes=result.depth_summary,
         )
-        frame = fit.table.copy()
-        frame.attrs.update(
-            bucket_volume=fit.bucket_volume,
-            bucket_volume_rule=fit.bucket_volume_rule,
-            n_buckets=fit.n_buckets,
-            diagnostics=fit.diagnostics,
-        )
-        return frame
 
     def prepare(
         self,
-        frame: pd.DataFrame,
+        fit: VpinResult,
         *,
         threshold: float = 0.7,
         min_trades: int | None = None,
@@ -350,15 +343,6 @@ class VpinMetric:
         """
         from ob_analytics.visualization._data import prepare_vpin_data
 
-        # The face draws from the table alone; the settings only add the note
-        # under the card, so a table that lost its attrs still draws.
-        settings = frame.attrs
-        fit = VpinResult(
-            table=frame,
-            bucket_volume=settings.get("bucket_volume", float("nan")),
-            bucket_volume_rule=settings.get("bucket_volume_rule", "given"),
-            n_buckets=settings.get("n_buckets", len(frame)),
-        )
         if min_trades is None:
             return prepare_vpin_data(fit, threshold=threshold)
         return prepare_vpin_data(fit, threshold=threshold, min_trades=min_trades)
@@ -367,10 +351,10 @@ class VpinMetric:
 class KyleLambdaMetric:
     """Kyle's λ, from :func:`~ob_analytics.flow_toxicity.kyle_lambda`.
 
-    The table is the per-window regression data.  The fit itself is in the
-    table's ``attrs``: ``lambda_``, ``t_stat``, ``r_squared``, ``n_windows``,
-    ``ci_low``, ``ci_high``, ``ci_level`` and ``diagnostics``, as on
-    :class:`~ob_analytics.flow_toxicity.KyleLambdaResult`.
+    :meth:`compute` returns the
+    :class:`~ob_analytics.flow_toxicity.KyleLambdaResult` that ``kyle_lambda``
+    returns: the fit, its confidence interval, the diagnostics and the
+    per-window regression table.
     """
 
     name = "kyle_lambda"
@@ -387,9 +371,9 @@ class KyleLambdaMetric:
         n_boot: int = 1000,
         ci_level: float = 0.95,
         seed: int | None = 0,
-    ) -> pd.DataFrame:
-        """Return the regression table; the settings are ``kyle_lambda``'s."""
-        kyle = kyle_lambda(
+    ) -> KyleLambdaResult:
+        """Return ``kyle_lambda``'s result; the settings are ``kyle_lambda``'s."""
+        return kyle_lambda(
             result.trades,
             window=window,
             sign_method=sign_method,
@@ -398,36 +382,12 @@ class KyleLambdaMetric:
             ci_level=ci_level,
             seed=seed,
         )
-        frame = kyle.table.copy()
-        frame.attrs.update(
-            lambda_=kyle.lambda_,
-            t_stat=kyle.t_stat,
-            r_squared=kyle.r_squared,
-            n_windows=kyle.n_windows,
-            ci_low=kyle.ci_low,
-            ci_high=kyle.ci_high,
-            ci_level=kyle.ci_level,
-            diagnostics=kyle.diagnostics,
-        )
-        return frame
 
-    def prepare(self, frame: pd.DataFrame) -> dict[str, Any]:
+    def prepare(self, fit: KyleLambdaResult) -> dict[str, Any]:
         """Payload for the regression scatter."""
         from ob_analytics.visualization._data import prepare_kyle_lambda_data
 
-        fit = frame.attrs
-        return prepare_kyle_lambda_data(
-            KyleLambdaResult(
-                lambda_=fit["lambda_"],
-                t_stat=fit["t_stat"],
-                r_squared=fit["r_squared"],
-                n_windows=fit["n_windows"],
-                table=frame,
-                ci_low=fit["ci_low"],
-                ci_high=fit["ci_high"],
-                ci_level=fit["ci_level"],
-            )
-        )
+        return prepare_kyle_lambda_data(fit)
 
 
 class TradeImbalanceMetric:
