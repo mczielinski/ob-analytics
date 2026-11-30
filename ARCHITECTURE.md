@@ -399,12 +399,12 @@ ob_analytics/
 ├── engine/               # Order-book engine: events in, book snapshots + lifecycles out
 │   ├── __init__.py       # the interface: order_book, order_lifecycles, queue_positions, queue_age_grid, PriceLevelBook, crossed_prefix_counts
 │   ├── _events.py        # OrderEvents -- the shared schema as numpy columns
-│   ├── _book.py          # point-in-time rebuild + the crossed-touch rule (crossed_prefix_counts)
+│   ├── _book.py          # point-in-time rebuild + crossed-book eviction
 │   ├── _lifecycles.py    # placement -> outcome, one row per order
 │   ├── _queue.py         # FIFO queue position and touch composition
 │   ├── _queue_replay.py  # Compiled (numba) loop of the FIFO queue reconstruction
 │   ├── _price_levels.py  # PriceLevelBook: the L2 book, one depth row at a time
-│   ├── _depth_replay.py  # Compiled (numba) loops of the depth replay: PriceLevelBook updates, summary rows
+│   ├── _depth_replay.py  # Compiled (numba) loops of the depth replay, and the crossed-touch rule (crossed_prefix_counts)
 │   └── _compiled.py      # the one numba helper both replays compile through
 ├── _engine_frames.py     # pandas <-> engine arrays (the only place the two are converted)
 ├── book.py               # frame faces of the engine: order_book, order_lifecycles

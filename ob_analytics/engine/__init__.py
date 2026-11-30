@@ -66,12 +66,8 @@ columns as arrays.
 
 from __future__ import annotations
 
-from ob_analytics.engine._book import (
-    BookSide,
-    BookSides,
-    crossed_prefix_counts,
-    order_book,
-)
+from ob_analytics.engine._book import BookSide, BookSides, order_book
+from ob_analytics.engine._depth_replay import crossed_prefix_counts
 from ob_analytics.engine._events import (
     ACTIONS,
     DIRECTIONS,

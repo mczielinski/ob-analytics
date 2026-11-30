@@ -49,13 +49,17 @@ def test_both_replay_loops_are_in_the_engine_and_share_the_helper() -> None:
             node.module
             for node in ast.walk(tree)
             if isinstance(node, ast.ImportFrom) and node.module
+        } | {
+            alias.name
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Import)
+            for alias in node.names
         }
         if "numba" in imports:
             callers.append(path.name)
         if "ob_analytics.engine._compiled" in imports:
             callers.append(f"{path.name} via helper")
     assert callers == [
-        "_book.py via helper",
         "_compiled.py",
         "_depth_replay.py via helper",
         "_queue_replay.py via helper",
@@ -65,9 +69,14 @@ def test_both_replay_loops_are_in_the_engine_and_share_the_helper() -> None:
 
 def test_the_depth_replay_uncrosses_with_the_one_rule() -> None:
     # The crossed-touch rule is written once, in crossed_prefix_counts; the
-    # depth replay calls it rather than walking the touch itself.
+    # depth replay calls it rather than walking the touch itself.  It sits in
+    # the depth replay's own file, because numba's disk cache checks only the
+    # file of the function it compiled for changes.
     path = _ENGINE_DIR / "_depth_replay.py"
     tree = ast.parse(path.read_text(), filename=str(path))
+    assert "crossed_prefix_counts" in {
+        node.name for node in tree.body if isinstance(node, ast.FunctionDef)
+    }
     apply_row = next(
         node
         for node in tree.body

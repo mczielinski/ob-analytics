@@ -40,8 +40,8 @@ class PriceLevelBook:
     the stale order as old.
 
     :class:`~ob_analytics.depth.DepthSummaryEngine` builds the depth summary on
-    this class, so the
-    quoted levels here are the depth summary's book after every row.
+    this class, so the quoted levels here are the depth summary's book after
+    every row.
 
     The arrays :attr:`bid_prices`, :attr:`ask_prices` and the other array
     properties return, and those the ``quoted_*`` methods return, are views of

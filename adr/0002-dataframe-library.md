@@ -34,6 +34,8 @@ in `ARCHITECTURE.md`: the depth stages dominate time and memory. Those stages
 are numpy kernels — `_interval_sums_sorted` and `_interval_sums_sparse` in
 `depth.py`. A dataframe library cannot make a numpy kernel faster. The stated
 reason for the work points at #136 and #138, not at the dataframe library.
+*Note 2026-11-29: those kernels are now compiled loops in
+`ob_analytics/engine/_depth_replay.py` (#138, #580).*
 
 **No number exists to judge it by.** `scripts/bench_scale.py` prints one figure
 for the depth stages as a whole. There is no per-stage split. #144, which would

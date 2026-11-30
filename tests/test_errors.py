@@ -222,7 +222,7 @@ def _plain_raises() -> list[tuple[str, str, int, str]]:
     found = []
     for path in sorted(_PACKAGE.rglob("*.py")):
         rel = path.relative_to(_PACKAGE).as_posix()
-        # The engine imports only numpy and itself, so it raises built-ins;
+        # The engine imports only numpy, numba and itself, so it raises built-ins;
         # the public functions over it check their arguments first.
         if rel.startswith("engine/"):
             continue
