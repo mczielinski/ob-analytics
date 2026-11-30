@@ -12,10 +12,26 @@ from hypothesis import given, settings, strategies as st
 from ob_analytics.depth import (
     DepthSummaryEngine,
     PriceLevelBook,
-    _interval_sums_sorted,
     price_level_snapshots,
     summarize_depth,
 )
+from ob_analytics.engine._depth_replay import bin_walk, fill_breaks
+
+
+def _cached_breaks(range_len: int, bins: int) -> np.ndarray:
+    """The last offset in each bin, as the compiled depth replay computes it."""
+    breaks = np.empty(bins, dtype=np.int64)
+    fill_breaks(range_len, bins, breaks)
+    return breaks
+
+
+def _interval_sums_sorted(
+    idxs: np.ndarray, vols: np.ndarray, range_len: int, breaks: np.ndarray
+) -> np.ndarray:
+    """Bin volumes whose offsets *idxs* are sorted ascending, with the compiled walk."""
+    sums = np.zeros(len(breaks), dtype=np.float64)
+    bin_walk(idxs, vols, 0, 1, 1, 0, range_len, breaks, sums, 0)
+    return sums
 
 
 def _depth(*rows):
@@ -292,6 +308,7 @@ def _interval_sums_sparse(
     Dict adapter over ``_interval_sums_sorted`` for the dense cumsum oracle
     test below; the engine holds price-sorted arrays and calls the core
     directly.  Moved here from ``depth.py`` (#510): only this test uses it.
+    The wrappers it calls moved here too (#580).
     """
     idx_list: list[int] = []
     vol_list: list[float] = []
@@ -314,8 +331,6 @@ def test_interval_sums_sparse_matches_dense():
     only the active levels into the bins must reproduce, bit-for-bit, the legacy
     ``np.cumsum(dense)[breaks]`` differencing over the full zero-padded window.
     """
-    from ob_analytics.depth import _cached_breaks
-
     rng = np.random.default_rng(20260602)
     for _ in range(3000):
         bins = int(rng.integers(1, 7))

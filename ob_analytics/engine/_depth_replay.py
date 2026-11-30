@@ -1,8 +1,7 @@
 """Compiled loops for the L2 depth replay.
 
-:class:`~ob_analytics.depth.PriceLevelBook` and
-:class:`~ob_analytics.depth.DepthSummaryEngine` keep their state in plain numpy
-arrays and call the functions here, which numba compiles to machine code on
+:class:`~ob_analytics.engine.PriceLevelBook` keeps the book in plain numpy
+arrays and calls the functions here, which numba compiles to machine code on
 first use.  The replay applies one depth row at a time, and each row did about
 a dozen small numpy calls when it ran in Python.  Almost all of that time was
 the cost of the calls, not the work in them.  Here each row is a few loops over
@@ -30,11 +29,10 @@ to even, as Python's ``round`` does.
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from typing import Any
-
 import numpy as np
-from numba import njit
+
+from ob_analytics.engine._book import crossed_prefix_counts
+from ob_analytics.engine._compiled import compiled
 
 META_BIDS = 0
 """Index in ``meta`` of the number of bid levels."""
@@ -50,21 +48,7 @@ META_SIZE = 5
 """Length of ``meta``."""
 
 
-def _compiled(func: Callable[..., Any]) -> Any:
-    """Compile *func* with numba, caching the machine code on disk if it can.
-
-    numba keeps its cache next to this file, or in a cache folder in the
-    user's home when this folder is read-only.  When neither can be written,
-    as in some containers, caching raises at import.  The function is then
-    compiled again in each process instead.
-    """
-    try:
-        return njit(cache=True)(func)
-    except RuntimeError:
-        return njit(func)
-
-
-@_compiled
+@compiled
 def _find(prices, n, price, order):
     """The first index in ``prices[:n]`` not before *price* in the side's order.
 
@@ -83,7 +67,7 @@ def _find(prices, n, price, order):
     return lo
 
 
-@_compiled
+@compiled
 def _set_level(prices, volumes, stamps, n, price, volume, clock, order):
     """Set, add or remove one level of a side; return the side's new length.
 
@@ -114,7 +98,7 @@ def _set_level(prices, volumes, stamps, n, price, volume, clock, order):
     return n
 
 
-@_compiled
+@compiled
 def apply_row(
     bid_prices,
     bid_volumes,
@@ -133,8 +117,8 @@ def apply_row(
     the size at *price*, and zero removes the level.  Afterwards the crossed
     counts in *meta* say how many levels at each side's best end the quoted
     book leaves out: while the best bid is at or above the best ask, the level
-    set less recently is left out.  This is the rule of
-    ``engine.crossed_prefix_counts``, applied to price levels.
+    set less recently is left out.  :func:`crossed_prefix_counts` holds the
+    rule; here it is applied to price levels.
     """
     n_bid = meta[META_BIDS]
     n_ask = meta[META_ASKS]
@@ -167,19 +151,14 @@ def apply_row(
         before = meta[META_CROSSED_BIDS]
     else:
         before = meta[META_CROSSED_ASKS]
-    crossed_bids = 0
-    crossed_asks = 0
-    # Crossed or locked: walk the touch from both best ends, leaving out the
-    # level set less recently each time.
-    while crossed_bids < n_bid and crossed_asks < n_ask:
-        b = n_bid - 1 - crossed_bids
-        a = n_ask - 1 - crossed_asks
-        if bid_prices[b] < ask_prices[a]:
-            break
-        if bid_stamps[b] <= ask_stamps[a]:
-            crossed_bids += 1
-        else:
-            crossed_asks += 1
+    # Each side keeps its best price last, so the reversed views run best
+    # first, as the rule reads them.
+    crossed_bids, crossed_asks = crossed_prefix_counts(
+        bid_prices[:n_bid][::-1],
+        bid_stamps[:n_bid][::-1],
+        ask_prices[:n_ask][::-1],
+        ask_stamps[:n_ask][::-1],
+    )
     meta[META_CROSSED_BIDS] = crossed_bids
     meta[META_CROSSED_ASKS] = crossed_asks
     if side == 1:
@@ -187,7 +166,7 @@ def apply_row(
     return before != crossed_asks
 
 
-@_compiled
+@compiled
 def fill_breaks(range_len, bins, out):
     """Write the last offset in each bin of a window of *range_len* ticks.
 
@@ -205,7 +184,7 @@ def fill_breaks(range_len, bins, out):
         out[b] = min(((b + 1) * range_len + bins - 1) // bins - 1, cap)
 
 
-@_compiled
+@compiled
 def bin_walk(
     prices,
     volumes,
@@ -252,7 +231,7 @@ def bin_walk(
         previous = total
 
 
-@_compiled
+@compiled
 def write_side(
     bid_prices,
     bid_volumes,
@@ -318,7 +297,7 @@ def write_side(
     )
 
 
-@_compiled
+@compiled
 def grown(values):
     """A copy of *values* with twice the room, or 16 entries if that is more."""
     out = np.empty(max(2 * values.shape[0], 16), dtype=values.dtype)
@@ -326,7 +305,7 @@ def grown(values):
     return out
 
 
-@_compiled
+@compiled
 def replay(
     bid_prices,
     bid_volumes,

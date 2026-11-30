@@ -37,11 +37,9 @@ fill), so both are found within a few steps.
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from typing import Any
-
 import numpy as np
-from numba import njit
+
+from ob_analytics.engine._compiled import compiled
 
 _CREATED = 0
 _CHANGED = 1
@@ -52,24 +50,7 @@ Copied here because compiled code cannot read an ``IntEnum``.
 """
 
 
-def _compiled(func: Callable[..., Any]) -> Any:
-    """Compile *func* with numba, caching the machine code on disk if it can.
-
-    numba keeps its cache next to this file, or in a cache folder in the
-    user's home when this folder is read-only.  When neither can be written,
-    as in some containers, caching raises at import.  The function is then
-    compiled again in each process instead.
-
-    The depth replay has the same helper.  The engine imports nothing from the
-    layers above it, so it keeps its own copy.
-    """
-    try:
-        return njit(cache=True)(func)
-    except RuntimeError:
-        return njit(func)
-
-
-@_compiled
+@compiled
 def elapsed_seconds(delta_ns):
     """Seconds between two nanosecond instants.
 
@@ -86,7 +67,7 @@ def elapsed_seconds(delta_ns):
     return seconds + (remainder // 1000) / 1e6
 
 
-@_compiled
+@compiled
 def _position(
     order, level, head, tail, length, total, nxt, prv, remaining, exact, zero
 ):
@@ -125,7 +106,7 @@ def _position(
         back = prv[back]
 
 
-@_compiled
+@compiled
 def _grown(values, size):
     """A copy of *values* with room for at least *size* entries."""
     out = np.empty(max(2 * values.shape[0], size, 16), dtype=values.dtype)
@@ -133,7 +114,7 @@ def _grown(values, size):
     return out
 
 
-@_compiled
+@compiled
 def replay(
     orders,
     times,

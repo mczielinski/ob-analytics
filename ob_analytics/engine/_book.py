@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ob_analytics.engine._compiled import compiled
 from ob_analytics.engine._events import Action, Direction, OrderEvents
 
 # ── Stable multi-key sorting ──────────────────────────────────────────
@@ -53,6 +54,7 @@ def argsort_keys(keys: list[tuple[np.ndarray, bool]]) -> np.ndarray:
 # ── Crossed-book eviction ─────────────────────────────────────────────
 
 
+@compiled
 def crossed_prefix_counts(
     bid_prices: np.ndarray,
     bid_ts: np.ndarray,
@@ -65,8 +67,10 @@ def crossed_prefix_counts(
     ask, each paired with its order timestamp.  Walks the touch: while the top
     bid is priced at or above the top ask (crossed, or locked when equal), evict
     the older of the two touching orders, so the fresher quote is trusted.
-    :class:`~ob_analytics.depth.PriceLevelBook` applies the same rule to price
-    levels, which is how the depth summary uncrosses its touch.
+    This is the library's one copy of the rule.  :class:`PriceLevelBook`
+    calls it with price levels and the order they were set in, which is how
+    the depth summary uncrosses its touch.  numba compiles it, so the depth
+    replay can call it after each row.
     The evicted orders are exactly the contiguous best-end prefixes, so the two
     returned counts describe the eviction completely.
     """

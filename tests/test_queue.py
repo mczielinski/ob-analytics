@@ -479,22 +479,6 @@ class TestCompiledReplay:
         with pytest.raises(ValueError, match=message):
             engine.queue_positions(dataclasses.replace(events, **{column: bad}))
 
-    def test_compiles_without_the_disk_cache_when_it_cannot_write_one(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        # numba raises RuntimeError at decoration when no cache folder can be
-        # written, as in a read-only install with a read-only home folder.
-        from ob_analytics.engine import _queue_replay
-
-        def njit(*args, **kwargs):
-            if kwargs.get("cache"):
-                raise RuntimeError("cannot cache function: no locator available")
-            (func,) = args
-            return func
-
-        monkeypatch.setattr(_queue_replay, "njit", njit)
-        assert _queue_replay._compiled(lambda x: x + 1)(1) == 2
-
     @pytest.mark.parametrize("volume_dtype", ["int64", "float64"])
     def test_queue_positions_on_a_long_level(self, volume_dtype: str) -> None:
         """A 40-order level reports what a walk reports.

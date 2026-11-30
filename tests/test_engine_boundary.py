@@ -69,7 +69,7 @@ def _engine_sources() -> list[pathlib.Path]:
 
 
 class TestEngineIsSelfContained:
-    """The engine depends on numpy and itself, and on nothing else."""
+    """The engine depends on numpy, numba and itself, and on nothing else."""
 
     def test_the_package_has_sources_to_check(self) -> None:
         # Guard the gate: a glob that matched nothing would pass vacuously.
@@ -84,7 +84,7 @@ class TestEngineIsSelfContained:
         ], f"{source.name} imports pandas; the engine must stay pandas-free"
 
     @pytest.mark.parametrize("source", _engine_sources(), ids=lambda p: p.name)
-    def test_imports_only_numpy_and_itself(self, source: pathlib.Path) -> None:
+    def test_imports_only_numpy_numba_and_itself(self, source: pathlib.Path) -> None:
         for name in _imported_modules(source):
             root = name.split(".")[0]
             if name.startswith("ob_analytics"):
@@ -104,7 +104,13 @@ class TestCallersUseTheInterface:
 
     @pytest.mark.parametrize(
         "module",
-        ["book.py", "queue.py", "_engine_frames.py", "visualization/_data.py"],
+        [
+            "book.py",
+            "queue.py",
+            "depth.py",
+            "_engine_frames.py",
+            "visualization/_data.py",
+        ],
     )
     def test_no_reach_into_engine_internals(self, module: str) -> None:
         private = [
@@ -118,8 +124,9 @@ class TestCallersUseTheInterface:
         )
 
     def test_only_the_frame_faces_import_the_engine(self) -> None:
-        # The rest of the library reaches the engine through the adapter and
-        # the frame faces built on it, never directly.
+        # The rest of the library reaches the engine through the adapter, the
+        # frame faces built on it, and the depth module, which drives the L2
+        # book (#580); never directly.
         def imports_engine(path: pathlib.Path) -> bool:
             tree = ast.parse(path.read_text(), filename=str(path))
             for node in ast.walk(tree):
@@ -145,7 +152,7 @@ class TestCallersUseTheInterface:
             for path in _PACKAGE_DIR.rglob("*.py")
             if _ENGINE_DIR not in path.parents and imports_engine(path)
         )
-        assert importers == ["_engine_frames.py", "book.py", "queue.py"]
+        assert importers == ["_engine_frames.py", "book.py", "depth.py", "queue.py"]
 
     def test_only_the_adapter_builds_engine_input(self) -> None:
         # One place in the library turns DataFrames into engine arrays.  If a

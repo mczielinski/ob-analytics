@@ -13,8 +13,8 @@ in column form (:class:`OrderEvents`) on the way in, and small result records
 on the way out.  The engine imports no pandas, knows nothing about analytics,
 plots, sources, or files, and never reads a column it was not handed.  That is
 what lets the inside be replaced, or fed one event at a time, without touching
-anything above it.  The queue reconstruction's loop is already compiled with
-numba, behind this same interface.
+anything above it.  Both replay loops, the L2 depth replay and the queue
+reconstruction, are compiled with numba, behind this same interface.
 
 Row indices instead of copies
 -----------------------------
@@ -31,6 +31,7 @@ The interface
 * :func:`order_lifecycles` — one row per order: placement to outcome.
 * :func:`queue_positions` — each order's FIFO place, event by event.
 * :func:`queue_age_grid` — the touch queue's composition over time.
+* :class:`PriceLevelBook` — the book at L2, one depth row at a time.
 * :func:`crossed_prefix_counts` — how much of a crossed touch to evict.
 
 Time, price, and codes
@@ -56,7 +57,9 @@ events DataFrame into :class:`OrderEvents` and turns these records back into
 frames.  It is the one place in the library where pandas and the engine meet;
 :func:`ob_analytics.book.order_book`,
 :func:`ob_analytics.book.order_lifecycles`, and the functions in
-:mod:`ob_analytics.queue` are its callers.
+:mod:`ob_analytics.queue` are its callers.  :mod:`ob_analytics.depth` uses
+:class:`PriceLevelBook` directly: it hands the book the depth table's
+columns as arrays.
 """
 
 from __future__ import annotations
@@ -83,6 +86,7 @@ from ob_analytics.engine._lifecycles import (
     Outcome,
     order_lifecycles,
 )
+from ob_analytics.engine._price_levels import PriceLevelBook
 from ob_analytics.engine._queue import (
     QueueAgeGrid,
     QueuePositions,
@@ -104,6 +108,7 @@ __all__ = [
     "OrderEvents",
     "OrderLifecycles",
     "Outcome",
+    "PriceLevelBook",
     "QueueAgeGrid",
     "QueuePositions",
     "crossed_prefix_counts",
