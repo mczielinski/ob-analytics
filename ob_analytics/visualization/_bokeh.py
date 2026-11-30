@@ -823,6 +823,8 @@ def bokeh_depth_heatmap(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
         # under the time axis; the colour bar takes the right.
         legend = fig.legend[0]
         legend.orientation = "horizontal"
+        # Older Bokeh (3.4 and before) leaves the legend in the plot area as well.
+        fig.center = [r for r in fig.center if r is not legend]
         fig.add_layout(legend, "below")
     return fig
 
