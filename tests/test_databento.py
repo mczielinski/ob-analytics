@@ -457,7 +457,9 @@ class TestTrades:
             loader=loader,
             settings=DatabentoSettings(trades_from="prints"),
         )
-        assert reader.load(events, None).empty
+        with pytest.warns(UserWarning, match="has no trade prints") as caught:
+            assert reader.load(events, None).empty
+        assert len(caught) == 1
 
     def test_an_unknown_trade_reader_is_refused(self):
         with pytest.raises(ValueError):
@@ -485,6 +487,30 @@ class TestTrades:
 
 
 # ── Prices, sizes, clocks ─────────────────────────────────────────────
+
+
+class TestDataProblemsWarn:
+    """Data problems reach the user as warnings, not only as log lines."""
+
+    def test_cancels_for_orders_never_added_warn(self):
+        with pytest.warns(UserWarning, match="2 cancels are for orders with no add"):
+            _, events = load(
+                [
+                    (1, "C", "B", px(100.00), 3),
+                    (2, "C", "A", px(100.05), 4),
+                    (3, "A", "A", px(100.10), 1),
+                ]
+            )
+        assert list(events["action"]) == ["deleted", "deleted", "created"]
+
+    def test_fills_with_no_book_record_after_them_warn(self):
+        with pytest.warns(UserWarning, match="fills have no book record after them"):
+            load(
+                [
+                    (1, "A", "A", px(10.00), 10),
+                    (1, "F", "A", px(10.00), 4),
+                ]
+            )
 
 
 class TestEncoding:
@@ -858,10 +884,9 @@ class TestFullExecution:
         assert bid_level_after_each_row(result, 10000) == [5, 8, 3]
 
     def test_stray_cancels_after_the_delete_remove_nothing(self):
-        import warnings
-
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", UserWarning)
+        # Two cancels after the order is gone are inconsistent records; the
+        # loader says so (once, with the count) and they remove nothing.
+        with pytest.warns(UserWarning, match="2 cancels remove more than") as caught:
             _, events = load(
                 [
                     (1, "A", "B", px(100.00), 5),
@@ -870,6 +895,7 @@ class TestFullExecution:
                     (1, "C", "B", px(100.00), 2),
                 ]
             )
+        assert len(caught) == 1
         assert list(events["volume"]) == [5, 5, 0, 0]
 
     def test_a_partial_cancel_after_a_partial_fill_removes_only_the_rest(self):

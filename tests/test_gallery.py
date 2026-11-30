@@ -438,7 +438,7 @@ class TestGenerateGallery:
 
     def test_renderer_failure_yields_na_card(self, tmp_path: Path) -> None:
         model = GalleryModel(concepts=[_l2_concept("stubfail", "Fails")])
-        with warnings_logged() as messages:
+        with pytest.warns(UserWarning, match="failed") as caught:
             path = generate_gallery(
                 result=None,
                 output_dir=tmp_path,
@@ -448,7 +448,8 @@ class TestGenerateGallery:
         html = path.read_text(encoding="utf-8")
         assert "Fails -- L2" in html
         assert html.count("Not available") == 2  # one per backend
-        # A real failure is logged and the card says why it has no plot.
+        # A real failure warns and the card says why it has no plot.
+        messages = [str(w.message) for w in caught]
         assert len(messages) == 2
         assert "deliberate plotly failure" in messages[0]
         assert "Drawing the plot failed: deliberate plotly failure" in html
@@ -688,17 +689,33 @@ class TestMisplacedCard:
         assert "does not use" not in html
         assert html.count('class="na-reason"') == 1
 
+    def test_a_failed_save_warns_and_the_card_says_why(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def boom(*args: object, **kwargs: object) -> None:
+            raise OSError("disk full")
+
+        monkeypatch.setattr("ob_analytics.visualization.gallery.save_figure", boom)
+        with pytest.warns(UserWarning, match="persisting matplotlib") as caught:
+            path = generate_gallery(
+                result=None,
+                output_dir=tmp_path,
+                model=GalleryModel(concepts=[_l2_concept()]),
+                backends=["matplotlib"],
+            )
+        assert len(caught) == 1
+        assert "Saving the plot failed: disk full" in path.read_text(encoding="utf-8")
+
     def test_plot_no_backend_draws_still_warns(self, tmp_path: Path) -> None:
         # A plot that no backend draws at all is a mistake in the model.
-        with warnings_logged() as messages:
+        with pytest.warns(UserWarning, match="nosuchplot") as caught:
             path = generate_gallery(
                 result=None,
                 output_dir=tmp_path,
                 model=GalleryModel(concepts=[_l2_concept("nosuchplot", "Nothing")]),
                 backends=["matplotlib"],
             )
-        assert len(messages) == 1
-        assert "nosuchplot" in messages[0]
+        assert len(caught) == 1
         assert "Drawing the plot failed" in path.read_text(encoding="utf-8")
 
     def test_matching_kinds_have_no_reason(self, tmp_path: Path) -> None:

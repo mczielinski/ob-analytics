@@ -251,8 +251,9 @@ def maker_resting_times(events: pd.DataFrame, trades: pd.DataFrame) -> pd.DataFr
     Raises
     ------
     ConfigError
-        If a required column is missing, or the prices or sizes are integers
-        and *trades* carries no ``tick_size`` or ``lot_size``.
+        If a required column is missing, *events* has no rows (an L2 run has
+        no per-order events), or the prices or sizes are integers and *trades*
+        carries no ``tick_size`` or ``lot_size``.
     """
     validate_columns(
         events, {"event_id", "id", "action", "timestamp"}, "maker_resting_times"
@@ -262,6 +263,7 @@ def maker_resting_times(events: pd.DataFrame, trades: pd.DataFrame) -> pd.DataFr
         {"timestamp", "price", "volume", "direction", "maker_event_id"},
         "maker_resting_times",
     )
+    require_per_order_events(events, "maker_resting_times")
     tr = trades[["timestamp", "price", "volume", "direction", "maker_event_id"]]
     tr = tr.assign(
         price=tr["price"].to_numpy(dtype=np.float64)

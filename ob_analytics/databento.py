@@ -1327,21 +1327,23 @@ def _events_from_book_records(book: pd.DataFrame) -> pd.DataFrame:
     orphan_cancel = is_cancel & np.isnan(base)
     n_orphan = int(orphan_cancel.sum())
     if n_orphan:
-        logger.warning(
-            "DatabentoLoader: {} cancels are for orders with no add in this "
-            "window (a book that was already resting when it opened); their "
-            "outstanding size is unknown, so they are recorded as deletes of "
-            "the size removed",
-            n_orphan,
+        warnings.warn(
+            f"DatabentoLoader: {n_orphan} cancels are for orders with no add "
+            "in this window (a book that was already resting when it opened); "
+            "their outstanding size is unknown, so they are recorded as "
+            "deletes of the size removed",
+            UserWarning,
+            stacklevel=2,
         )
 
     oversized = is_cancel & (outstanding < 0)
     if oversized.any():
-        logger.warning(
-            "DatabentoLoader: {} cancels remove more than the order's "
-            "outstanding size — the records are inconsistent; treating them "
-            "as full deletes",
-            int(oversized.sum()),
+        warnings.warn(
+            f"DatabentoLoader: {int(oversized.sum())} cancels remove more than "
+            "the order's outstanding size — the records are inconsistent; "
+            "treating them as full deletes",
+            UserWarning,
+            stacklevel=2,
         )
 
     emptied = is_cancel & (orphan_cancel | ~(outstanding > 0))
@@ -1527,11 +1529,12 @@ def _charge_fills_to_events(
                 maker_event_id, maker_og = maker_event_id[keep], maker_og[keep]
         orphan = int(uncharged.sum())
         if orphan:
-            logger.warning(
-                "DatabentoLoader: {} fills have no book record after them in "
-                "this window (the window ends mid-execution); their trades "
-                "carry no maker event",
-                orphan,
+            warnings.warn(
+                f"DatabentoLoader: {orphan} fills have no book record after "
+                "them in this window (the window ends mid-execution); their "
+                "trades carry no maker event",
+                UserWarning,
+                stacklevel=2,
             )
     else:
         maker_event_id = maker_og = np.empty(0)
@@ -1836,9 +1839,11 @@ class DatabentoTradeReader:
         kinds = records["raw_event_type"]
         if self._settings.trades_from == "prints":
             if not (kinds == ACTION_TRADE).any():
-                logger.warning(
+                warnings.warn(
                     "DatabentoTradeReader: trades_from='prints' but the file "
-                    "has no trade prints; the trades frame is empty"
+                    "has no trade prints; the trades frame is empty",
+                    UserWarning,
+                    stacklevel=2,
                 )
             return ACTION_TRADE
         return ACTION_FILL if (kinds == ACTION_FILL).any() else ACTION_TRADE

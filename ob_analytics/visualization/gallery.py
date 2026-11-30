@@ -1095,7 +1095,11 @@ def _render_and_save(
         try:
             prepared[key] = panel.prepare(**panel.prep_kwargs)
         except Exception as e:  # noqa: BLE001 -- one bad panel must not sink the gallery
-            logger.warning("Gallery: {} {} failed: {}", panel.backend, panel.stem, e)
+            warnings.warn(
+                f"Gallery: {panel.backend} {panel.stem} failed: {e}",
+                UserWarning,
+                stacklevel=2,
+            )
             prepared[key] = e
     payload = prepared[key]
     if isinstance(payload, Exception):
@@ -1105,7 +1109,11 @@ def _render_and_save(
     try:
         fig = plot(panel.concept, panel.level, backend=panel.backend, **payload)
     except Exception as e:  # noqa: BLE001
-        logger.warning("Gallery: {} {} failed: {}", panel.backend, panel.stem, e)
+        warnings.warn(
+            f"Gallery: {panel.backend} {panel.stem} failed: {e}",
+            UserWarning,
+            stacklevel=2,
+        )
         panel.reason = f"Drawing the plot failed: {e}"
         return False
 
@@ -1126,8 +1134,10 @@ def _render_and_save(
             save_figure(fig, f"{target}.png")
         return True
     except Exception as e:  # noqa: BLE001
-        logger.warning(
-            "Gallery: persisting {} {} failed: {}", panel.backend, panel.stem, e
+        warnings.warn(
+            f"Gallery: persisting {panel.backend} {panel.stem} failed: {e}",
+            UserWarning,
+            stacklevel=2,
         )
         panel.reason = f"Saving the plot failed: {e}"
         return False

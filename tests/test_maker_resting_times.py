@@ -66,3 +66,9 @@ class TestMakerRestingTimes:
     def test_missing_columns_raise(self) -> None:
         with pytest.raises(ConfigError, match="maker_resting_times"):
             maker_resting_times(_events(), _trades().drop(columns="maker_event_id"))
+
+    def test_an_empty_events_frame_raises_naming_l3(self) -> None:
+        # An L2 run has no per-order events; an empty answer would read as
+        # "no trade rested", so the function refuses.
+        with pytest.raises(ConfigError, match="maker_resting_times needs per-order"):
+            maker_resting_times(_events().iloc[0:0], _trades())
