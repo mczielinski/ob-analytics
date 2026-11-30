@@ -44,17 +44,15 @@ from typing import Annotated, Any
 import pandas as pd
 from loguru import logger
 
-from ob_analytics.capture_record import LOT_SIZE, TICK_SIZE
 from ob_analytics.config import SourceSettings
 from ob_analytics.exceptions import ConfigError, UnknownNameError
 from ob_analytics.live._base import (
-    FINEST_STEP,
     CaptureConfig,
     EventDict,
+    RecordedGrid,
     VenueClockCount,
     diff_levels,
     epoch_ms_to_ts,
-    step_for,
 )
 from ob_analytics.protocols import (
     Clocks,
@@ -396,6 +394,8 @@ class CcxtSource:
     # The book nonce only rises: a Binance diff spans a range of update IDs,
     # and watch_order_book can apply several diffs before it returns.
     sequence_kind = SequenceKind.MONOTONIC
+    # The capture writes depth.csv and trades.csv in the price-level format.
+    replay_source = "depth_csv"
 
     def __init__(self, settings: SourceSettings | None = None) -> None:
         # The venue id and per-run knobs are typed CcxtSettings (the empty
@@ -424,21 +424,15 @@ class CcxtSource:
 
         # Diagnostics (surfaced in meta.json via SupportsDiagnostics).
         self.exchange_id = ""
-        # The instrument's price increment, when the venue's metadata gives
-        # one; meta.json records it so the replay uses the same price grid.
-        self.tick_size: float | None = None
+        # The instrument's tick and lot size, as the venue's metadata states
+        # them, made finer when a price or size is off them (Polymarket makes
+        # a market's tick finer as a price nears 0 or 1).  meta.json records
+        # them so the replay uses the same grid.
+        self.recorded_grid = RecordedGrid()
         # Whether the venue names the maker's side, which ccxt reverses to
         # the taker's; meta.json records it, so a capture from before the
         # reversal is told apart by its missing key.
         self.trade_side_reversed = False
-        # How many times a price arrived between two ticks and the recorded
-        # tick size was made finer to fit it (see _fit_tick).
-        self.tick_size_changes = 0
-        # The instrument's size step, when the venue's metadata gives one;
-        # meta.json records it as lot_size so the replay counts sizes in it.
-        self.lot_size: float | None = None
-        # How many times a size arrived between two steps (see _fit_lot).
-        self.lot_size_changes = 0
         self.book_updates = 0
         # Books with and without the venue's own time (see ``clocks``).
         self.venue_clock = VenueClockCount()
@@ -549,13 +543,12 @@ class CcxtSource:
                 raise refused from exc
             raise
         # Fetching the book loads the venue's market metadata, so the tick
-        # and lot size can be read from here on.
-        self.tick_size = self._market_step("price")
-        lot = self._market_step("amount")
-        # A finer lot than the default grid counts few units before int64
-        # ends (18 decimals hold only 9.2 units), so it stops there, as
-        # _fit_lot does.
-        self.lot_size = None if lot is None else max(lot, FINEST_STEP)
+        # and lot size can be read from here on.  A step it does not give is
+        # fitted to the data.
+        self.recorded_grid.state(
+            tick_size=self._market_step("price"),
+            lot_size=self._market_step("amount"),
+        )
         self._opened_ms = book.get("timestamp")
         received = pd.Timestamp.now(tz="UTC").as_unit("ns")
         self.venue_clock.note(book.get("timestamp"))
@@ -568,8 +561,7 @@ class CcxtSource:
             for row in self._side(book, key):
                 price = float(row[0])
                 size = float(row[1])
-                self._fit_tick(price)
-                self._fit_lot(size)
+                self._fit(price, size)
                 levels[price] = size
                 if size > 0:
                     yield {
@@ -746,8 +738,7 @@ class CcxtSource:
                 if len(self._seen_trades) > _SEEN_TRADES_LIMIT:
                     del self._seen_trades[next(iter(self._seen_trades))]
                 self.trade_events += 1
-                self._fit_tick(float(t["price"]))
-                self._fit_lot(float(t["amount"]))
+                self._fit(float(t["price"]), float(t["amount"]))
                 await queue.put(("trade", self._map_trade(t), t))
                 if ts_ms is not None:
                     since = int(ts_ms) + 1
@@ -822,8 +813,7 @@ class CcxtSource:
         # the levels that are new or changed.
         for side_changes in changes.values():
             for price, size in side_changes:
-                self._fit_tick(price)
-                self._fit_lot(size)
+                self._fit(price, size)
         if not (changes["bid"] or changes["ask"]):
             return
         raw: dict[str, Any] | None
@@ -922,47 +912,27 @@ class CcxtSource:
             return 10.0 ** -int(step)
         return None
 
-    def _fit_tick(self, price: float) -> None:
-        """Make the recorded tick size fine enough for *price*.
+    def _fit(self, price: float, size: float) -> None:
+        """Make the recorded tick and lot size fine enough for *price* and *size*.
 
-        A venue can make a market's tick finer during a capture: Polymarket
-        does as a price nears 0 or 1.  The replay needs a grid every written
-        price sits on, so the tick is divided by ten until *price* does.  A
-        venue with no tick size in its metadata records none, and is left so.
+        The replay needs a grid every written price and size sits on, so a
+        step is divided by ten until the value does (see
+        :class:`~ob_analytics.live._base.RecordedGrid`).
         """
-        tick = step_for(price, self.tick_size)
-        if tick == self.tick_size:
-            return
-        logger.info(
-            "[ccxt] {}: price {} is between ticks of {}; recording tick size {}",
-            self._symbol,
-            price,
-            self.tick_size,
-            tick,
-        )
-        self.tick_size = tick
-        self.tick_size_changes += 1
-
-    def _fit_lot(self, size: float) -> None:
-        """Make the recorded lot size fine enough for *size*.
-
-        The size counterpart of :meth:`_fit_tick`.  A venue's metadata can
-        give a coarser size step than its book uses, and the replay counts
-        every size in whole lots, so the step is divided by ten until *size*
-        sits on it.  A venue with no size step records none, and is left so.
-        """
-        lot = step_for(size, self.lot_size)
-        if lot == self.lot_size:
-            return
-        logger.info(
-            "[ccxt] {}: size {} is between steps of {}; recording lot size {}",
-            self._symbol,
-            size,
-            self.lot_size,
-            lot,
-        )
-        self.lot_size = lot
-        self.lot_size_changes += 1
+        grid = self.recorded_grid
+        before = (grid.tick_size, grid.lot_size)
+        grid.fit({"price": price, "volume": size})
+        if (grid.tick_size, grid.lot_size) != before:
+            logger.info(
+                "[ccxt] {}: price {} / size {} is off the grid of tick {} / lot "
+                "{}; recording tick {} / lot {}",
+                self._symbol,
+                price,
+                size,
+                *before,
+                grid.tick_size,
+                grid.lot_size,
+            )
 
     async def _close(self) -> None:
         """Close the exchange connection if open (idempotent)."""
@@ -986,10 +956,7 @@ class CcxtSource:
         return {
             "exchange": self.exchange_id,
             "sequence_kind": self.sequence_kind.value,
-            TICK_SIZE: self.tick_size,
-            "tick_size_changes": self.tick_size_changes,
-            LOT_SIZE: self.lot_size,
-            "lot_size_changes": self.lot_size_changes,
+            **self.recorded_grid.fields(),
             "trade_side_reversed": self.trade_side_reversed,
             "book_updates": self.book_updates,
             "book_resyncs": self.book_resyncs,

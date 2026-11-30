@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import math
 import time
 from collections.abc import AsyncIterator
 from typing import Annotated, Any, NamedTuple, TypeGuard
@@ -489,8 +490,10 @@ class CryptofeedSource:
         # Books with and without the venue's own time (see ``clocks``).
         self.venue_clock = VenueClockCount()
         # The tick and lot size every written price and size sits on, for
-        # meta.json: cryptofeed gives neither (see ``_fitted``).
-        self.grid = RecordedGrid()
+        # meta.json.  cryptofeed gives the tick of some venues (see
+        # ``_state_tick``) and the lot of none; the rest is fitted (see
+        # ``_fitted``).
+        self.recorded_grid = RecordedGrid()
 
         # Diagnostics (surfaced in meta.json via SupportsDiagnostics).
         self.sequence_out_of_order = 0
@@ -545,6 +548,16 @@ class CryptofeedSource:
         venue actually publishes.
         """
         self._level = value
+
+    @property
+    def replay_source(self) -> str:
+        """The offline source that reads this capture, which follows its level.
+
+        An L3 capture writes ``orders.csv`` in the Bitstamp format, read by
+        ``bitstamp``; an L2 capture writes ``depth.csv``, read by
+        ``depth_csv``.
+        """
+        return "bitstamp" if self.level is Level.L3 else "depth_csv"
 
     @property
     def feed_type(self) -> FeedType:
@@ -1248,7 +1261,7 @@ class CryptofeedSource:
             # It came from the stream; only the close-outs below are the
             # shutdown's own rows.
             event.setdefault(ORIGIN_COLUMN, ORIGIN_STREAM)
-            self.grid.fit(event)
+            self.recorded_grid.fit(event)
             yield event
         if self.level is not Level.L2:
             for held in self._release_held_deletes():
@@ -1278,7 +1291,7 @@ class CryptofeedSource:
             "books_without_venue_time": self.venue_clock.without_venue_time,
             "synthetic_deleted": self.synthetic_deleted,
             "dropped": self.dropped,
-            **self.grid.fields(),
+            **self.recorded_grid.fields(),
         }
 
     # -- the cryptofeed bridge ----------------------------------------------
@@ -1465,6 +1478,9 @@ class CryptofeedSource:
                 callbacks={book_channel: on_book, _TRADES_CHANNEL: on_trade},
             )
         )
+        # Building the feed loaded the venue's symbols, so its tick, when
+        # cryptofeed has one, is read without another request.
+        self._state_tick(exchange_cls, config.pair)
         logger.info(
             "[cryptofeed] {} {} at {} (channels: {}, {})",
             self._venue,
@@ -1515,6 +1531,25 @@ class CryptofeedSource:
             if not stopped:
                 await self._stop_handler(handler)
 
+    def _state_tick(self, exchange_cls: Any, symbol: str) -> None:
+        """State the tick of *symbol* when cryptofeed's venue data gives one.
+
+        cryptofeed keeps a ``tick_size`` for each symbol of some venues (in
+        ``info()``), from the venue's own symbol list.  The L3 venues give
+        none.  Without one, or when it cannot be read, the tick is fitted.
+        """
+        info = getattr(exchange_cls, "info", None)
+        if info is None:
+            return
+        try:
+            tick = (info().get("tick_size") or {}).get(symbol)
+            step = None if tick is None or isinstance(tick, bool) else float(tick)
+        except Exception as exc:  # noqa: BLE001 - the tick is optional; it is fitted instead
+            logger.debug("[cryptofeed] no tick size for {}: {!r}", symbol, exc)
+            return
+        if step is not None and math.isfinite(step) and step > 0:
+            self.recorded_grid.state(tick_size=step)
+
     def _fitted(self, item: tuple[str, EventDict, Any]) -> tuple[str, EventDict, Any]:
         """Return *item*, after fitting the recorded grid to its row.
 
@@ -1523,7 +1558,7 @@ class CryptofeedSource:
         capture.  A raw frame's row is empty and changes nothing, and so is
         a trade from another market, whose price is in another currency.
         """
-        self.grid.fit(item[1])
+        self.recorded_grid.fit(item[1])
         return item
 
     async def _stop_handler(self, handler: Any) -> None:

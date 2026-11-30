@@ -976,3 +976,99 @@ class TestSecondSignal:
         meta = json.loads((out / "meta.json").read_text())
         assert meta["capture_error"] == result.capture_error
         assert meta["n_order_events"] == 3
+
+
+# ---------------------------------------------------------------------------
+# What every registered source declares (issue #578)
+# ---------------------------------------------------------------------------
+
+#: The live sources that ship with ob-analytics, and the offline source that
+#: reads each one's capture.
+_BUILT_IN_LIVE = {
+    "bitstamp": "bitstamp",
+    "ccxt": "depth_csv",
+    "kalshi": "depth_csv",
+    "kraken": "bitstamp",
+}
+
+
+class TestDeclaredBySource:
+    @pytest.mark.parametrize("name", list_sources())
+    def test_grid_of_reads_every_registered_source(self, name):
+        from ob_analytics.config import InstrumentGrid
+        from ob_analytics.protocols import grid_of
+
+        assert isinstance(grid_of(get_source(name)()), InstrumentGrid)
+
+    @pytest.mark.parametrize(("name", "reader"), sorted(_BUILT_IN_LIVE.items()))
+    def test_each_built_in_live_source_names_its_reader(self, name, reader):
+        from ob_analytics.capture_record import replay_source_of
+
+        source = get_source(name)()
+        assert isinstance(source, LiveSource)
+        assert replay_source_of(source) == reader
+
+    @pytest.mark.parametrize(
+        ("level", "reader"), [(Level.L3, "bitstamp"), (Level.L2, "depth_csv")]
+    )
+    def test_a_cryptofeed_capture_names_the_reader_of_its_level(self, level, reader):
+        from ob_analytics.live import CryptofeedSettings, CryptofeedSource
+
+        source = CryptofeedSource(CryptofeedSettings(exchange="bitstamp"))
+        source.level = level
+        assert source.replay_source == reader
+
+
+class TestRecordedGrid:
+    """A stated step is kept while every value sits on it."""
+
+    def _grid(self):
+        from ob_analytics.live._base import RecordedGrid
+
+        return RecordedGrid()
+
+    def test_a_step_not_stated_is_fitted(self):
+        grid = self._grid()
+        grid.fit({"price": 100.5, "volume": 1.0})
+        assert grid.fields()["tick_size_stated"] is False
+        assert grid.tick_size == 0.01
+
+    def test_a_stated_step_the_values_sit_on_stays_stated(self):
+        grid = self._grid()
+        grid.state(tick_size=0.1, lot_size=0.001)
+        grid.fit({"price": 100.5, "volume": 1.25})
+        fields = grid.fields()
+        assert (fields["tick_size"], fields["tick_size_stated"]) == (0.1, True)
+        assert (fields["lot_size"], fields["lot_size_stated"]) == (0.001, True)
+
+    def test_a_value_off_the_stated_step_makes_it_fitted(self):
+        grid = self._grid()
+        grid.state(tick_size=1.0)
+        grid.fit({"price": 100.5})
+        assert (grid.tick_size, grid.tick_size_changes) == (0.1, 1)
+        assert grid.tick_size_stated is False
+
+    def test_a_lot_finer_than_the_finest_step_is_the_finest_and_fitted(self):
+        grid = self._grid()
+        grid.state(lot_size=1e-18)
+        assert grid.lot_size == 1e-8
+        assert grid.lot_size_stated is False
+
+    @pytest.mark.parametrize("step", [0, -0.1, float("nan"), float("inf")])
+    def test_a_value_that_is_not_a_step_is_not_stated(self, step):
+        grid = self._grid()
+        grid.state(tick_size=step, lot_size=step)
+        assert (grid.tick_size, grid.tick_size_stated) == (0.01, False)
+        assert (grid.lot_size, grid.lot_size_stated) == (1e-8, False)
+
+    def test_a_step_stated_after_a_value_is_refused(self):
+        grid = self._grid()
+        grid.fit({"price": 100.5})
+        with pytest.raises(RuntimeError, match="before fit"):
+            grid.state(tick_size=0.1)
+
+    def test_a_raw_frame_does_not_count_as_a_value(self):
+        grid = self._grid()
+        grid.fit({})
+        grid.state(tick_size=0.1)
+        assert grid.tick_size_stated is True

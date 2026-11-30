@@ -646,18 +646,37 @@ class TestTickSize:
         ex = _FakeWithMetadata(snap, [], [[trade]], precision=0.01, mode=4)
         assert self._meta(ex, tmp_path)["tick_size"] == 0.0001
 
-    def test_no_recorded_tick_is_left_alone(self, tmp_path):
+    def test_a_metadata_tick_is_recorded_as_stated(self, tmp_path):
+        ex = _FakeWithMetadata(_TICK_SNAPSHOT, precision=0.001, mode=4)
+        meta = self._meta(ex, tmp_path)
+        assert meta["tick_size"] == 0.001
+        assert meta["tick_size_stated"] is True
+
+    def test_a_price_off_the_metadata_tick_makes_it_fitted(self, tmp_path):
+        snap = {"bids": [[0.05, 5.0]], "asks": [[0.06, 4.0]], "timestamp": 1_000}
+        later = [{"bids": [[0.035, 5.0]], "asks": [[0.06, 4.0]], "timestamp": 2_000}]
+        ex = _FakeWithMetadata(snap, later, precision=0.01, mode=4)
+        assert self._meta(ex, tmp_path)["tick_size_stated"] is False
+
+    def test_no_metadata_tick_is_fitted_from_the_default(self, tmp_path):
+        # Issue #578: a venue that gives no tick still records one every
+        # price sits on, marked as fitted.
         snap = {"bids": [[0.035, 5.0]], "asks": [[0.06, 4.0]], "timestamp": 1_000}
         meta = self._meta(_FakeCcxtExchange(snap), tmp_path)
-        assert meta["tick_size"] is None
-        assert meta["tick_size_changes"] == 0
+        assert meta["tick_size"] == 0.001
+        assert meta["tick_size_changes"] == 1
+        assert meta["tick_size_stated"] is False
 
     def test_significant_digits_has_no_grid(self, tmp_path):
         ex = _FakeWithMetadata(_TICK_SNAPSHOT, precision=5, mode=3)
-        assert self._meta_tick(ex, tmp_path) is None
+        meta = self._meta(ex, tmp_path)
+        assert meta["tick_size"] == 0.01
+        assert meta["tick_size_stated"] is False
 
-    def test_no_metadata_records_none(self, tmp_path):
-        assert self._meta_tick(_FakeCcxtExchange(_TICK_SNAPSHOT), tmp_path) is None
+    def test_no_metadata_is_fitted(self, tmp_path):
+        meta = self._meta(_FakeCcxtExchange(_TICK_SNAPSHOT), tmp_path)
+        assert meta["tick_size"] == 0.01
+        assert meta["tick_size_stated"] is False
 
 
 class TestLotSize:
@@ -676,6 +695,7 @@ class TestLotSize:
         meta = self._meta(ex, tmp_path)
         assert meta["lot_size"] == 0.001
         assert meta["lot_size_changes"] == 0
+        assert meta["lot_size_stated"] is True
 
     def test_decimal_places_mode_is_converted(self, tmp_path):
         ex = _FakeWithMetadata(_TICK_SNAPSHOT, precision=2, mode=2, amount=3)
@@ -714,9 +734,10 @@ class TestLotSize:
         )
         assert self._meta(ex, tmp_path)["lot_size"] == 0.01
 
-    def test_no_metadata_records_none(self, tmp_path):
+    def test_no_metadata_is_fitted(self, tmp_path):
         meta = self._meta(_FakeCcxtExchange(_TICK_SNAPSHOT), tmp_path)
-        assert meta["lot_size"] is None
+        assert meta["lot_size"] == 1e-8
+        assert meta["lot_size_stated"] is False
 
     def test_the_capture_replays_on_the_recorded_lot(self, tmp_path):
         from ob_analytics import Pipeline

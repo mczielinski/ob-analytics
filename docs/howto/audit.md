@@ -78,6 +78,7 @@ Checks: 0 error(s), 4 warning(s)
 | **clock order** | Rows the venue stamped *after* we received them, and messages that reached the capture out of venue order. The opening book's rows are left out; `not checked` when the data has one clock |
 | **records after a gap** | Records the venue flagged as coming after a gap in its feed that it could not repair, so the book may be wrong from the first of them on. Only Databento flags these (`F_MAYBE_BAD_BOOK`); `not checked` for every other source |
 | **orders set aside** | Orders the loader left out of the book because they entered it under $1.00 at a price off the tick grid. Only Databento sets these aside; `PipelineConfig(tick_size=0.0001, price_decimals=4)` keeps them. `not checked` for every other source |
+| **tick size** | Whether the venue stated the tick size a live capture recorded, or the capture fitted it to the prices it saw. A fitted tick can be finer than the venue's real tick, and then every count in ticks is too large. Information only; `not checked` for input that is not a live capture, or a run given `--tick-size`. In Python, pass `tick_size_stated=read_record(path).tick_size_stated` to `data_quality_summary` |
 | **venue sequence** | Skipped and non-advancing sequence numbers: dropped and reordered messages ([gap detection](../api/quality.md)) |
 
 A high **crossed resting book** number on a `diff_feed` can be expected — see

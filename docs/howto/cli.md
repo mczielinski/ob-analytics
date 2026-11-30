@@ -93,7 +93,9 @@ of its own run.
 its `meta.json` names the source that reads it back, such as `depth_csv` for a
 ccxt capture. For any other input the default is `bitstamp`. If `--source`
 reads another level than the capture recorded (`bitstamp` on an L2 capture,
-say), the command stops and names both.
+say), the command stops and names both. If it reads the same level but is not
+the source the capture names, the command warns, names the recorded source, and
+reads with yours.
 
 Each field of the source's settings is a flag, as for `capture`. Add
 `--help` after the path, or after `--source`, to list them:

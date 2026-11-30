@@ -1497,6 +1497,79 @@ class TestReadingSourceFromTheRecord:
         assert r.returncode == 0, r.stderr
 
 
+class TestSourceAgainstTheRecord:
+    """Issue #578: ``--source`` is checked against the reader the capture
+    records, not only its level, and the audit says how the tick was found."""
+
+    def _capture_read_by(self, folder: Path, reader: str) -> Path:
+        from ob_analytics.capture_record import source_declarations
+        from ob_analytics.live.ccxt_source import CcxtSettings, CcxtSource
+
+        declared = source_declarations(CcxtSource(CcxtSettings(exchange="kraken")))
+        return _ccxt_capture(folder, declarations={**declared, "replay_source": reader})
+
+    @pytest.mark.parametrize("command", ["process", "audit"])
+    def test_another_reader_of_the_same_level_is_warned_about(
+        self, cli_runner, tmp_path, command
+    ):
+        cap = self._capture_read_by(tmp_path / "cap", "other_reader")
+        extra = ["-o", str(tmp_path / "out")] if command == "process" else []
+        r = cli_runner(command, str(cap), "--source", "depth_csv", *extra)
+        assert r.returncode == 0, r.stderr
+        assert "--source depth_csv is not the source that reads" in r.stderr
+        assert "other_reader" in r.stderr
+
+    def test_the_recorded_reader_is_not_warned_about(self, cli_runner, tmp_path):
+        cap = _ccxt_capture(tmp_path / "cap")
+        r = cli_runner("audit", str(cap), "--source", "depth_csv")
+        assert r.returncode == 0, r.stderr
+        assert "is not the source that reads" not in r.stderr
+
+    def test_the_audit_says_a_tick_was_fitted(self, cli_runner, tmp_path):
+        # The capture records a tick but not that the venue stated it.
+        r = cli_runner("audit", str(_ccxt_capture(tmp_path / "cap")), "--json")
+        assert r.returncode == 0, r.stderr
+        report = json.loads(r.stdout)
+        assert report["tick_size_stated"] is False
+        (check,) = [c for c in report["checks"] if c["name"] == "tick_size_stated"]
+        assert "fitted" in check["detail"]
+        assert not check["skipped"]
+
+    def test_a_tick_size_given_skips_the_note(self, cli_runner, tmp_path):
+        cap = _ccxt_capture(tmp_path / "cap")
+        r = cli_runner("audit", str(cap), "--tick-size", "0.25", "--json")
+        assert r.returncode == 0, r.stderr
+        assert json.loads(r.stdout)["tick_size_stated"] is None
+
+    def test_a_result_saved_on_another_tick_skips_the_note(self, cli_runner, tmp_path):
+        cap = _ccxt_capture(tmp_path / "cap")
+        out = tmp_path / "out"
+        r = cli_runner("process", str(cap), "--tick-size", "0.25", "-o", str(out))
+        assert r.returncode == 0, r.stderr
+        r = cli_runner("audit", str(out), "--from-parquet", "--json")
+        assert r.returncode == 0, r.stderr
+        assert json.loads(r.stdout)["tick_size_stated"] is None
+
+    def test_the_audit_report_says_a_tick_was_fitted(self, cli_runner, tmp_path):
+        r = cli_runner("audit", str(_ccxt_capture(tmp_path / "cap")))
+        assert r.returncode == 0, r.stderr
+        assert "tick size             : fitted" in r.stdout
+
+    def test_each_segment_says_how_its_tick_was_found(self, cli_runner, tmp_path):
+        cap = _segmented_ccxt_capture(tmp_path / "cap")
+        r = cli_runner("audit", str(cap), "--json")
+        assert r.returncode == 0, r.stderr
+        assert json.loads(r.stdout)["segments"]["seg-0001"]["tick_size_stated"] is False
+
+    def test_a_saved_result_keeps_the_note(self, cli_runner, tmp_path):
+        cap = _ccxt_capture(tmp_path / "cap")
+        out = tmp_path / "out"
+        assert cli_runner("process", str(cap), "-o", str(out)).returncode == 0
+        r = cli_runner("audit", str(out), "--from-parquet", "--json")
+        assert r.returncode == 0, r.stderr
+        assert json.loads(r.stdout)["tick_size_stated"] is False
+
+
 class TestReadingSourceSettings:
     """``process`` and ``audit`` take a flag per field of the reading source's settings."""
 
