@@ -9,17 +9,21 @@ the result back up as DataFrames.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
+import numpy as np
 import pandas as pd
 
 from ob_analytics import _engine_frames, engine
 from ob_analytics._utils import require_per_order_events
+from ob_analytics.exceptions import ConfigError
 from ob_analytics.schemas import validate_columns
 
 __all__ = [
     "BookSnapshot",
+    "fill_rate_by_distance",
     "order_book",
     "order_lifecycles",
 ]
@@ -75,6 +79,131 @@ def order_lifecycles(events: pd.DataFrame) -> pd.DataFrame:
         _engine_frames.to_order_events(events, fill=True)
     )
     return _engine_frames.lifecycles_frame(events, lifecycles)
+
+
+#: The outcomes of an order whose life ended, as :func:`fill_rate_by_distance`
+#: counts them.  A ``resting`` order has not ended, so it is left out.
+_ENDED_OUTCOMES = ("filled", "partial", "cancelled")
+
+
+def fill_rate_by_distance(
+    lifecycles: pd.DataFrame,
+    *,
+    distance_bins: int | Sequence[float] = 10,
+) -> pd.DataFrame:
+    """Measure how often orders filled, by how far from the touch they were placed.
+
+    Orders are grouped by their placement distance (``aggressiveness_bps``:
+    the distance from the best price on their own side, in basis points,
+    positive when the order improved the touch).  Each group counts how its
+    orders ended.  Orders still resting are left out, because their outcome
+    is not known yet; so are orders with no placement distance.
+
+    Parameters
+    ----------
+    lifecycles : pandas.DataFrame
+        One row per order, as :func:`order_lifecycles` returns it, with
+        ``outcome`` and ``aggressiveness_bps``.
+    distance_bins : int or sequence of float, optional
+        An int is the number of bins.  Their edges are cut where each bin
+        holds about the same number of orders, and rounded to two
+        significant figures.  Bins whose edges round to the same value
+        merge, so there can be fewer.  A sequence gives the edges between
+        bins, in basis points.  Either way the first bin holds every
+        distance below the first edge, and the last bin every distance at
+        or above the last edge.  Default ``10``.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per bin, from the most negative distance (deepest in the
+        book) to the most positive:
+
+        * ``distance_low`` / ``distance_high`` — the bin's edges, in basis
+          points.  A bin holds distances from ``distance_low`` up to, but
+          not including, ``distance_high``.  The first bin's
+          ``distance_low`` is ``-inf`` and the last bin's ``distance_high``
+          is ``inf``.
+        * ``n_orders`` — orders in the bin whose life ended.
+        * ``n_filled`` / ``n_partial`` / ``n_cancelled`` — of those, the
+          orders that filled in full, filled in part and were then removed,
+          and were removed with no fill.
+        * ``fill_rate`` / ``partial_rate`` — ``n_filled`` and ``n_partial``
+          as a share of ``n_orders``, from 0 to 1.  ``NaN`` for a bin with no
+          orders.
+
+        An empty frame with these columns when no order has both an ended
+        outcome and a placement distance.
+
+    Raises
+    ------
+    ConfigError
+        If required columns are missing, *distance_bins* is an int below
+        one, or one of its edges is not a finite number.
+    """
+    validate_columns(
+        lifecycles, {"outcome", "aggressiveness_bps"}, "fill_rate_by_distance"
+    )
+    distance = lifecycles["aggressiveness_bps"].to_numpy(dtype=np.float64)
+    outcome = lifecycles["outcome"].to_numpy()
+    keep = np.isin(outcome, _ENDED_OUTCOMES) & np.isfinite(distance)
+    distance, outcome = distance[keep], outcome[keep]
+
+    if isinstance(distance_bins, (int, np.integer)):
+        if distance_bins < 1:
+            raise ConfigError(
+                "fill_rate_by_distance: distance_bins must be at least 1, "
+                f"not {distance_bins}."
+            )
+        inner = _equal_count_edges(distance, int(distance_bins))
+    else:
+        inner = np.unique(np.asarray(distance_bins, dtype=np.float64))
+        if not np.isfinite(inner).all():
+            raise ConfigError(
+                "fill_rate_by_distance: every edge in distance_bins must be a "
+                "finite number of basis points."
+            )
+    edges = np.concatenate(([-np.inf], inner, [np.inf]))
+    count = len(edges) - 1
+    if distance.size == 0:
+        count = 0
+    index = np.searchsorted(inner, distance, side="right")
+
+    def tally(mask: np.ndarray | None = None) -> np.ndarray:
+        rows = index if mask is None else index[mask]
+        return np.bincount(rows, minlength=count)[:count]
+
+    n_orders = tally()
+    with np.errstate(invalid="ignore", divide="ignore"):
+        out = pd.DataFrame(
+            {
+                "distance_low": edges[:count],
+                "distance_high": edges[1 : count + 1],
+                "n_orders": n_orders,
+                "n_filled": tally(outcome == "filled"),
+                "n_partial": tally(outcome == "partial"),
+                "n_cancelled": tally(outcome == "cancelled"),
+            }
+        )
+        total = n_orders.astype(np.float64)
+        total[total == 0] = np.nan
+        out["fill_rate"] = out["n_filled"] / total
+        out["partial_rate"] = out["n_partial"] / total
+    return out
+
+
+def _equal_count_edges(values: np.ndarray, bins: int) -> np.ndarray:
+    """The edges between *bins* bins that each hold about as many of *values*.
+
+    Rounded to two significant figures, so a reader sees round numbers.
+    Without repeats, and only above the smallest value and up to the largest,
+    so a value many orders share does not make empty bins.
+    """
+    if values.size == 0 or bins == 1:
+        return np.empty(0)
+    cuts = np.quantile(values, np.linspace(0, 1, bins + 1)[1:-1])
+    rounded = np.unique([float(f"{cut:.2g}") for cut in cuts])
+    return rounded[(rounded > values.min()) & (rounded <= values.max())]
 
 
 # ---------------------------------------------------------------------------

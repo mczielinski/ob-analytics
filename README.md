@@ -20,7 +20,7 @@ supports, and from the venues of
 > [obAnalytics](https://cran.r-project.org/package=obAnalytics) CRAN package.
 > Now a standalone Python package with a pipeline API, pluggable sources,
 > flow-toxicity and cost metrics, and Matplotlib and Plotly backends. Bokeh
-> draws four of the plots.
+> draws nine of the plots.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/mczielinski/ob-analytics/main/docs/assets/hero-depth-heatmap.png" alt="Price levels depth heatmap (Bitstamp sample)" width="700">
@@ -44,7 +44,7 @@ Optional extras:
 
 ```bash
 pip install "ob-analytics[interactive]"   # Plotly figures
-pip install "ob-analytics[bokeh]"         # Bokeh figures (four of the plots)
+pip install "ob-analytics[bokeh]"         # Bokeh figures (nine of the plots)
 pip install "ob-analytics[databento]"     # read Databento DBN files
 pip install "ob-analytics[live]"          # live Bitstamp capture (websockets)
 pip install "ob-analytics[kalshi]"        # live Kalshi capture from its WebSocket (needs a key)

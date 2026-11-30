@@ -86,7 +86,31 @@ def trade_tape(result):
     )
 
 
+def trade_size(result):
+    """How many trades fell in each size range, buys above and sells below."""
+    return plot("trade_size", level="L2", **prepare.trade_size(result.trades))
+
+
+def volume_profile(result):
+    """The size traded in each price range, buys and sells stacked."""
+    return plot("volume_profile", level="L2", **prepare.volume_profile(result.trades))
+
+
+def cumulative_signed_volume(result):
+    """The running sum of buy volume minus sell volume over the session."""
+    return plot(
+        "cumulative_signed_volume",
+        level="L2",
+        **prepare.cumulative_signed_volume(result.trades),
+    )
+
+
 # ── Liquidity ────────────────────────────────────────────────────────
+
+
+def spread(result):
+    """The quoted spread over the session, with its range in each window."""
+    return plot("spread", level="L2", **prepare.spread(result.depth_summary))
 
 
 def depth_bands(result):
@@ -115,7 +139,7 @@ def liquidity_at_touch(result):
 
 
 def order_outcome(result):
-    """Orders by placement distance and size, coloured by outcome."""
+    """The share of orders that filled, by how far from the touch they were placed."""
     return plot("order_outcome", level="L3", **prepare.order_outcome(result.events))
 
 
@@ -205,6 +229,27 @@ GALLERY: list[Example] = [
         trade_tape,
     ),
     Example(
+        "trade_size",
+        "Trade size",
+        "Trades",
+        "How many trades fell in each size range, buys above and sells below.",
+        trade_size,
+    ),
+    Example(
+        "volume_profile",
+        "Volume profile",
+        "Trades",
+        "The size traded in each price range, buys and sells stacked.",
+        volume_profile,
+    ),
+    Example(
+        "cumulative_signed_volume",
+        "Cumulative signed volume",
+        "Trades",
+        "The running sum of buy volume minus sell volume.",
+        cumulative_signed_volume,
+    ),
+    Example(
         "depth_bands",
         "Depth bands",
         "Liquidity",
@@ -219,10 +264,17 @@ GALLERY: list[Example] = [
         liquidity_at_touch,
     ),
     Example(
+        "spread",
+        "Spread",
+        "Liquidity",
+        "The quoted spread over time, with its range in each window.",
+        spread,
+    ),
+    Example(
         "order_outcome",
         "Order outcomes (L3)",
         "Order lifecycles",
-        "Orders by placement distance and size, coloured by outcome.",
+        "The share of orders that filled, by distance from the touch at placement.",
         order_outcome,
     ),
     Example(

@@ -1870,6 +1870,58 @@ def plotly_price_view(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     return fig
 
 
+@renders("spread", L2)
+def plotly_spread(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
+    """Spread through time: best ask minus best bid, with its range per window."""
+    pal = theme.palette
+    go = _import_plotly()
+    title = "Quoted spread"
+    if data["too_few"]:
+        return _too_few_figure(go, theme, title, data["too_few"])
+    fig = _base_figure(go, theme, title=title, notice=data.get("notice"))
+    x = data["timestamp"]
+    if data["spread_min"] is not None:
+        fig.add_trace(
+            go.Scatter(
+                x=x,
+                y=data["spread_min"],
+                mode="lines",
+                line={"width": 0, "shape": "hv"},
+                showlegend=False,
+                hoverinfo="skip",
+            )
+        )
+        fig.add_trace(
+            go.Scatter(
+                x=x,
+                y=data["spread_max"],
+                mode="lines",
+                line={"width": 0, "shape": "hv"},
+                fill="tonexty",
+                fillcolor=_rgba(pal.spread_fill, 0.35),
+                name="smallest to largest",
+                hoverinfo="skip",
+            )
+        )
+        label = "mean, weighted by time"
+    else:
+        label = "spread"
+    fig.add_trace(
+        go.Scatter(
+            x=x,
+            y=data["spread"],
+            mode="lines",
+            line={"color": pal.price_line, "width": 1.2, "shape": "hv"},
+            name=label,
+            hovertemplate="%{y:,.6~g}",
+        )
+    )
+    fig.update_xaxes(title_text="Time")
+    fig.update_yaxes(title_text="Spread (quote currency)", tickformat=_PLAIN_TICKS)
+    _apply_y_range(fig, data.get("y_range"))
+    return fig
+
+
 @renders("l1_ticker", None)
 def plotly_l1_ticker(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     """Level 1 quote: a quote card for one instant, or the prices over time.
@@ -2049,31 +2101,157 @@ def plotly_book_signals(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     return fig
 
 
+#: Plain tick labels for a Plotly axis: digits in full with thousands
+#: separators, never an SI suffix such as ``k`` or ``µ``.
+_PLAIN_TICKS = ",~f"
+
+
+def _too_few_figure(go: Any, theme: PlotTheme, title: str, text: str) -> Any:
+    """A figure with *title* and the reason the face has too little data."""
+    fig = _base_figure(go, theme, title=title)
+    _add_notice(fig, text, theme.palette)
+    _hide_axes(fig)
+    return fig
+
+
 @renders("trade_size", L2)
 def plotly_trade_size(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
-    """Trade-size strip: jittered execution dots on a log size axis, by side."""
+    """Trade-size distribution: trades per size range, buys up and sells down."""
     pal = theme.palette
     go = _import_plotly()
-    fig = _base_figure(go, theme, title="Trade-size distribution")
-    for side, color, base, label in (
-        (data["sells"], pal.sell, 0.0, "sell"),
-        (data["buys"], pal.buy, 1.0, "buy"),
+    title = "Trade-size distribution"
+    if data["too_few"]:
+        return _too_few_figure(go, theme, title, data["too_few"])
+    fig = _base_figure(go, theme, title=title, notice=data.get("notice"))
+    edges = data["size_edges"]
+    # A filled step per side: bar widths on a log axis are not drawn true to
+    # the bins, a step through the bin edges is.
+    for counts, sign, color, label in (
+        (data["buy_counts"], 1, pal.buy, "buy"),
+        (data["sell_counts"], -1, pal.sell, "sell"),
     ):
-        if side.empty:
-            continue
         fig.add_trace(
-            go.Scattergl(
-                x=side["size"],
-                y=base + side["jitter"],
-                mode="markers",
-                marker={"size": 5, "color": color, "opacity": 0.4},
+            go.Scatter(
+                x=edges,
+                y=sign * np.r_[counts, counts[-1]],
+                mode="lines",
+                line={"shape": "hv", "color": color, "width": 1},
+                fill="tozeroy",
+                fillcolor=_rgba(color, 0.7),
                 name=label,
-                hovertemplate="Size: %{x}<extra></extra>",
+                customdata=np.column_stack(
+                    [edges, np.r_[edges[1:], edges[-1]], np.r_[counts, counts[-1]]]
+                ),
+                hovertemplate=(
+                    "%{customdata[0]:,.6~g} to %{customdata[1]:,.6~g}: "
+                    "%{customdata[2]:,} trades"
+                ),
             )
         )
-    fig.update_xaxes(title_text="Trade size (log)", type="log")
-    fig.update_yaxes(tickvals=[0.0, 1.0], ticktext=["sell", "buy"], range=[-0.6, 1.6])
+    fig.add_hline(y=0, line_color=pal.rule, line_width=1)
+    fig.update_xaxes(
+        title_text="Trade size (log scale)",
+        type="log",
+        tickvals=data["x_ticks"],
+        ticktext=data["x_tick_labels"],
+        range=[float(np.log10(edges[0])), float(np.log10(edges[-1]))],
+    )
+    fig.update_yaxes(
+        title_text="Trades (buys up, sells down)",
+        tickvals=data["y_ticks"],
+        ticktext=data["y_tick_labels"],
+        range=list(data["y_range"]),
+    )
     fig.update_layout(hovermode="closest")
+    return fig
+
+
+@renders("volume_profile", L2)
+def plotly_volume_profile(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
+    """Volume profile: size traded per price range, buys and sells stacked."""
+    pal = theme.palette
+    go = _import_plotly()
+    title = "Volume profile"
+    if data["too_few"]:
+        return _too_few_figure(go, theme, title, data["too_few"])
+    fig = _base_figure(go, theme, title=title)
+    profile = data["profile"]
+    custom = profile[["price_low", "price_high", "n_trades"]].to_numpy()
+    for column, color, label in (
+        ("buy_volume", pal.buy, "buy"),
+        ("sell_volume", pal.sell, "sell"),
+    ):
+        fig.add_trace(
+            go.Bar(
+                x=profile[column],
+                y=profile["price_mid"],
+                width=data["bin_height"],
+                orientation="h",
+                marker={"color": color},
+                opacity=0.8,
+                name=label,
+                customdata=custom,
+                hovertemplate=(
+                    "%{customdata[0]:,~f} to %{customdata[1]:,~f}: %{x:,.6~g} "
+                    "traded<extra>" + label + "</extra>"
+                ),
+            )
+        )
+    fig.update_xaxes(
+        title_text="Volume traded",
+        tickformat=_PLAIN_TICKS,
+        range=[0, float(profile["volume"].max()) * 1.05],
+    )
+    fig.update_yaxes(title_text="Price", tickformat=_PLAIN_TICKS)
+    _apply_y_range(fig, data.get("y_range"))
+    fig.update_layout(barmode="stack", bargap=0, hovermode="closest")
+    return fig
+
+
+@renders("cumulative_signed_volume", L2)
+def plotly_cumulative_signed_volume(
+    data: dict, *, theme: PlotTheme = DEFAULT_THEME
+) -> Any:
+    """Cumulative signed volume: running buy volume minus sell volume."""
+    pal = theme.palette
+    go = _import_plotly()
+    title = "Cumulative signed volume"
+    if data["too_few"]:
+        return _too_few_figure(go, theme, title, data["too_few"])
+    fig = _base_figure(go, theme, title=title)
+    x, y = data["timestamp"], data["cumulative_signed_volume"]
+    for values, color, label in (
+        (np.maximum(y, 0), pal.buy, "net buying"),
+        (np.minimum(y, 0), pal.sell, "net selling"),
+    ):
+        fig.add_trace(
+            go.Scatter(
+                x=x,
+                y=values,
+                mode="lines",
+                line={"width": 0, "shape": "hv"},
+                fill="tozeroy",
+                fillcolor=_rgba(color, 0.25),
+                name=label,
+                hoverinfo="skip",
+            )
+        )
+    fig.add_trace(
+        go.Scatter(
+            x=x,
+            y=y,
+            mode="lines",
+            line={"color": pal.price_line, "width": 1.2, "shape": "hv"},
+            name="buys minus sells",
+            hovertemplate="%{y:,.6~g}",
+        )
+    )
+    fig.add_hline(y=0, line_color=pal.rule, line_width=1)
+    fig.update_xaxes(title_text="Time")
+    fig.update_yaxes(
+        title_text="Signed volume (buys minus sells)", tickformat=_PLAIN_TICKS
+    )
+    _apply_y_range(fig, data.get("y_range"))
     return fig
 
 
@@ -2081,53 +2259,64 @@ def plotly_trade_size(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
 def plotly_order_outcome_per_order(
     data: dict, *, theme: PlotTheme = DEFAULT_THEME
 ) -> Any:
-    """L3 (MBO) order outcome: each order as placement distance x size, by fate.
-
-    Uses ``Scattergl`` (WebGL) because a per-order face draws one marker per limit
-    order, so the point cloud is large and the SVG ``Scatter`` path does not scale.
-    """
+    """L3 (MBO) order outcome: the share of orders that filled, per distance bin."""
     pal = theme.palette
     go = _import_plotly()
-    fig = _base_figure(go, theme, title="Order outcome by placement distance and size")
-    # Cancelled first (underneath) and faded; see the matplotlib backend.
-    # A distance-binned fate variant is a possible future enhancement.
-    for frame, color, label, pt_opacity in (
-        (data["cancelled"], pal.cancelled, "cancelled", 0.18),
-        (data["partial"], pal.partial, "partial", 0.6),
-        (data["filled"], pal.filled, "filled", 0.85),
-    ):
-        if frame.empty:
-            continue
-        fig.add_trace(
-            go.Scattergl(
-                x=frame["distance_bps"],
-                y=frame["placed"],
-                mode="markers",
-                marker={
-                    "size": mpl_marker_area_to_plotly_size(
-                        frame["marker_area"].to_numpy()
-                    ),
-                    "color": color,
-                    "opacity": pt_opacity,
-                    "line": {"width": 0},
-                },
-                name=label,
-            )
+    title = "Fill rate by placement distance"
+    if data["too_few"]:
+        return _too_few_figure(go, theme, title, data["too_few"])
+    fig = _base_figure(go, theme, title=title, notice=data.get("notice"))
+    bins = data["bins"]
+    opacity = np.where(bins["thin"], 0.3, 0.85)
+    custom = bins[["n_orders", "filled_pct", "partial_pct"]].to_numpy()
+    hover = (
+        "%{x} bps: %{customdata[0]:,} orders, %{customdata[1]:.3~f}% filled, "
+        "%{customdata[2]:.3~f}% partial<extra></extra>"
+    )
+    fig.add_trace(
+        go.Bar(
+            x=bins["label"],
+            y=bins["filled_pct"],
+            marker={"color": pal.filled, "opacity": opacity},
+            name="filled",
+            customdata=custom,
+            hovertemplate=hover,
         )
-    # The touch: points right of it improved the best quote (the aggressive
-    # tail the asymmetric clip in the prepare fn keeps visible).
-    fig.add_vline(
-        x=0,
-        line_dash="dash",
-        line_color=pal.reference_line,
-        line_width=1,
-        annotation_text="touch",
-        annotation_position="top",
     )
+    fig.add_trace(
+        go.Bar(
+            x=bins["label"],
+            y=bins["partial_pct"],
+            marker={"color": pal.partial, "opacity": opacity},
+            name="partial",
+            # The number of orders sits above the whole bar.
+            text=[f"{n:,}" for n in bins["n_orders"]],
+            textposition="outside",
+            textfont={"color": pal.label},
+            cliponaxis=False,
+            customdata=custom,
+            hovertemplate=hover,
+        )
+    )
+    if data.get("touch_at") is not None:
+        fig.add_vline(
+            x=data["touch_at"],
+            line_dash="dash",
+            line_color=pal.reference_line,
+            line_width=1,
+            annotation_text="touch",
+            annotation_position="top",
+        )
+    top = (bins["filled_pct"] + bins["partial_pct"]).max()
     fig.update_xaxes(
-        title_text="Placement distance from touch (bps)  -  >0 improved the touch"
+        title_text="Distance from the touch at placement (bps); 0 joined it, above 0 improved it",
+        type="category",
     )
-    fig.update_yaxes(title_text="Order size")
+    fig.update_yaxes(
+        title_text="Orders that traded (%)",
+        range=[0, float(top) * 1.15 if top > 0 else 1.0],
+    )
+    fig.update_layout(barmode="stack", hovermode="closest")
     return fig
 
 

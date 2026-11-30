@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import math
 import warnings
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import timedelta
 from typing import Any
@@ -18,7 +18,12 @@ import numpy as np
 import pandas as pd
 from loguru import logger
 
-from ob_analytics._utils import _UNSET, require_per_order_events, window_start
+from ob_analytics._utils import (
+    _UNSET,
+    require_per_order_events,
+    size_scale,
+    window_start,
+)
 from ob_analytics.book import BookSnapshot
 from ob_analytics.depth import (
     _mid_price,
@@ -40,6 +45,7 @@ from ob_analytics.flow_toxicity import (
 )
 from ob_analytics.protocols import Level
 from ob_analytics.schemas import depth_bin_name, depth_bins, validate_columns
+from ob_analytics.trade_sign import resolve_direction
 from ob_analytics.visualization._palette import iceberg_opacity
 
 
@@ -1700,6 +1706,122 @@ def prepare_price_view_data(
     return thin_payload(payload, time_bins)
 
 
+#: Window lengths the spread face can average over, shortest first: a
+#: window of round length reads more easily than one of 7.3 seconds.
+_SPREAD_WINDOWS = tuple(
+    pd.Timedelta(w)
+    for w in (
+        "1s",
+        "2s",
+        "5s",
+        "10s",
+        "15s",
+        "30s",
+        "1min",
+        "2min",
+        "5min",
+        "10min",
+        "15min",
+        "30min",
+        "1h",
+        "2h",
+        "6h",
+        "1D",
+    )
+)
+
+
+def _duration_text(step: pd.Timedelta) -> str:
+    """*step* in words: ``"10 s"``, ``"5 min"``, ``"1 h"``."""
+    seconds = int(step.total_seconds())
+    for unit, size in (("d", 86400), ("h", 3600), ("min", 60)):
+        if seconds >= size and seconds % size == 0:
+            return f"{seconds // size} {unit}"
+    return f"{seconds} s"
+
+
+def prepare_spread_data(
+    depth_summary: pd.DataFrame,
+    *,
+    start_time: pd.Timestamp | None = None,
+    end_time: pd.Timestamp | None = None,
+    level: Level | str | None = _UNSET,
+    time_bins: int | None = SERIES_BINS,
+) -> dict[str, Any]:
+    """Spread through time: best ask minus best bid, from the depth summary.
+
+    The spread comes from :func:`~ob_analytics.depth.quoted_spread`, so only
+    quotes that can be read as a price count.  When the window holds more
+    than four quotes per time bin, the face draws one point per window of
+    round length (at least the window's span divided by *time_bins*): the
+    mean spread over the window, weighted by time, with a band from the
+    smallest to the largest spread in it, so every spike is still drawn.
+    Otherwise it draws every quote as a step line.  ``None`` keeps every
+    quote.
+
+    The payload holds ``timestamp``, ``spread`` (in the quote currency),
+    ``spread_min`` and ``spread_max`` (the band, or ``None`` when every quote
+    is drawn), ``window`` (the window length, or ``None``), ``y_range``,
+    ``notice`` and ``too_few``.  A windowed series ends with one more point,
+    at the end of the last window, so the last window is drawn its full
+    length.  With no readable quote, ``too_few`` says so and the face draws
+    that message in place of the line.
+    """
+    from ob_analytics.depth import quoted_spread
+
+    resolve_level("spread", level)
+    start_time, end_time = _default_start_end(depth_summary, start_time, end_time)
+    win = depth_summary[
+        (depth_summary["timestamp"] >= start_time)
+        & (depth_summary["timestamp"] <= end_time)
+    ]
+    raw = quoted_spread(win)
+    payload: dict[str, Any] = {
+        "timestamp": raw["timestamp"],
+        "spread": raw["spread"].to_numpy(),
+        "spread_min": None,
+        "spread_max": None,
+        "window": None,
+        "y_range": None,
+        "notice": None,
+        "too_few": "",
+    }
+    if raw.empty:
+        payload["too_few"] = (
+            "No spread to draw.\nNo quote in this window has both a bid and "
+            "an ask below it."
+        )
+        return payload
+    if time_bins is not None and len(raw) > 4 * time_bins:
+        span = raw["timestamp"].iloc[-1] - raw["timestamp"].iloc[0]
+        step = next(
+            (w for w in _SPREAD_WINDOWS if w >= span / time_bins), _SPREAD_WINDOWS[-1]
+        )
+        windowed = quoted_spread(win, window=step)
+        # A closing point at the end of the last window, holding its values,
+        # so the steps draw that window its full length.
+        closing = windowed.iloc[-1:].assign(
+            timestamp=windowed["timestamp"].iloc[-1] + step
+        )
+        windowed = pd.concat([windowed, closing], ignore_index=True)
+        payload.update(
+            timestamp=windowed["timestamp"],
+            spread=windowed["spread"].to_numpy(),
+            spread_min=windowed["spread_min"].to_numpy(),
+            spread_max=windowed["spread_max"].to_numpy(),
+            window=step,
+            notice=(
+                f"Each point is the mean spread over {_duration_text(step)}, "
+                "weighted by time; the band runs from the smallest to the "
+                "largest spread."
+            ),
+        )
+    highest = payload["spread_max"]
+    top = float(np.nanmax(payload["spread"] if highest is None else highest))
+    payload["y_range"] = (0.0, top * 1.08 if top > 0 else 1.0)
+    return payload
+
+
 def prepare_l1_ticker_data(
     l1: pd.DataFrame,
     *,
@@ -1923,123 +2045,282 @@ def prepare_book_signals_data(
     return thin_payload(payload, time_bins)
 
 
+def _plain_number(value: float, digits: int | None = None) -> str:
+    """*value* written out in full, with no exponent and no trailing zeros.
+
+    With *digits*, rounded to that many significant figures first.
+    """
+    if digits is not None:
+        value = float(f"{value:.{digits}g}")
+    return np.format_float_positional(float(value), unique=True, trim="-")
+
+
+def _nice_step(span: float, ticks: int = 4) -> float:
+    """A round step (1, 2 or 5 times a power of ten) that cuts *span* into about *ticks*."""
+    if not span > 0:
+        return 1.0
+    raw = span / ticks
+    power = 10 ** math.floor(math.log10(raw))
+    return next(m * power for m in (1, 2, 5, 10) if m * power >= raw)
+
+
+def _log_ticks(lo: float, hi: float) -> tuple[list[float], list[str]]:
+    """Ticks for a log axis from ``10**lo`` to ``10**hi``, with plain labels.
+
+    One tick per power of ten; when the range holds fewer than two, the 2s
+    and 5s between them too; and when it holds fewer than two of those,
+    round steps between its ends.
+    """
+    decades = range(math.floor(lo), math.ceil(hi) + 1)
+    values = [10.0**d for d in decades]
+    if sum(lo <= math.log10(v) <= hi for v in values) < 2:
+        values = [m * 10.0**d for d in decades for m in (1, 2, 5)]
+    inside = [v for v in values if lo - 1e-9 <= math.log10(v) <= hi + 1e-9]
+    if len(inside) < 2:
+        first, last = 10.0**lo, 10.0**hi
+        step = _nice_step(last - first, 3)
+        start = math.ceil(first / step) * step
+        inside = [float(f"{v:.12g}") for v in np.arange(start, last + step / 2, step)]
+    return inside, [_plain_number(v, 6) for v in inside]
+
+
+def _too_few_trades(count: int, needed: int, what: str) -> str:
+    """The card text of a trade face with *count* trades, when *what* needs *needed*."""
+    if count == 0:
+        return "No trades to draw.\nNo trade in this window."
+    return f"Too few trades to draw.\n{count:,} trades; {what} needs {needed:,}."
+
+
+#: How many bars the trade-size distribution draws on each side.
+TRADE_SIZE_BINS = 30
+
+#: The share of the smallest trades the trade-size axis starts above, so a few
+#: tiny trades do not stretch it across many powers of ten.
+TRADE_SIZE_LOW_QUANTILE = 0.01
+
+
 def prepare_trade_size_data(
     trades: pd.DataFrame,
     *,
     start_time: pd.Timestamp | None = None,
     end_time: pd.Timestamp | None = None,
     level: Level | str | None = _UNSET,
+    size_bins: int = TRADE_SIZE_BINS,
+    min_trades: int | None = None,
 ) -> dict[str, Any]:
-    """Trade-size strip: each execution as a jittered dot on a log size axis.
+    """Trade-size distribution: how many trades fell in each size range, by side.
 
-    A distribution view of *how big* trades are -- heavy-tailed, so the x-axis
-    is logarithmic; buys and sells sit in two jittered bands so their size
-    profiles are directly comparable.
+    Trade sizes are heavy-tailed, so the bins are of equal width in the
+    logarithm of the size, and the axis is drawn in powers of ten with the
+    sizes written out in full, in the instrument's units whether the trades
+    hold integer lots or display sizes.  The axis starts at the size of the
+    smallest 1% of trades (:data:`TRADE_SIZE_LOW_QUANTILE`), so a few one-lot
+    trades do not stretch it; trades below that size are left out, and
+    ``notice`` says how many.  Buys are drawn above the zero line and sells
+    below it, so the two distributions can be compared bar by bar.  A trade
+    with no aggressor side gets one from the tick rule
+    (:func:`~ob_analytics.trade_sign.resolve_direction`).
+
+    The payload holds ``size_edges`` (the *size_bins* + 1 bin edges, in the
+    instrument's units), ``buy_counts`` and ``sell_counts`` (trades per bin),
+    ``x_ticks`` / ``x_tick_labels`` (tick sizes and their plain labels),
+    ``y_ticks`` / ``y_tick_labels`` (count positions, sells negative, and
+    their labels without a sign), ``y_range``, ``notice`` and ``too_few``.
+    With fewer than *min_trades* trades (default :data:`MIN_TRADES`),
+    ``too_few`` says so and the face draws that message in place of the bars.
     """
     resolve_level("trade_size", level)
     start_time, end_time = _default_start_end(trades, start_time, end_time)
     win = trades[
         (trades["timestamp"] >= start_time) & (trades["timestamp"] <= end_time)
-    ].copy()
-    win["size"] = win["volume"]
-    win = win[win["size"] > 0]  # log axis can't show zero/negative sizes
-    rng = np.random.default_rng(0)
-    win["jitter"] = rng.uniform(-0.4, 0.4, len(win))
-    return {
-        "buys": win[win["direction"] == "buy"],
-        "sells": win[win["direction"] == "sell"],
+    ]
+    win = win[win["volume"] > 0]  # a size of zero has no logarithm
+    min_trades = MIN_TRADES if min_trades is None else min_trades
+    sizes = size_scale(trades, "trade_size")
+    payload: dict[str, Any] = {
+        "size_edges": None,
+        "buy_counts": None,
+        "sell_counts": None,
+        "x_ticks": [],
+        "x_tick_labels": [],
+        "y_ticks": [],
+        "y_tick_labels": [],
+        "notice": None,
+        "too_few": "",
     }
+    if len(win) < min_trades:
+        payload["too_few"] = _too_few_trades(len(win), min_trades, "the distribution")
+        return payload
+    win = resolve_direction(win, sign_method=None, quotes=None, context="trade_size")
+    size = np.log10(win["volume"].to_numpy(dtype=float) / sizes)
+    # "lower" picks a size that some trade has, so no more than 1% fall below.
+    lo = float(np.quantile(size, TRADE_SIZE_LOW_QUANTILE, method="lower"))
+    hi = float(size.max())
+    if not hi > lo:  # every trade the same size
+        lo, hi = lo - 0.05, hi + 0.05
+    edges = np.linspace(lo, hi, size_bins + 1)
+    below = int((size < lo).sum())
+    shown = size >= lo
+    buy = (win["direction"] == "buy").to_numpy()
+    sell = (win["direction"] == "sell").to_numpy()
+    buy_counts = np.histogram(size[buy & shown], edges)[0]
+    sell_counts = np.histogram(size[sell & shown], edges)[0]
+    peak = int(max(buy_counts.max(initial=0), sell_counts.max(initial=0), 1))
+    step = max(1, int(_nice_step(peak, 3)))
+    up = np.arange(0, peak + step, step)
+    y_ticks = [-int(v) for v in up[:0:-1]] + [int(v) for v in up]
+    x_ticks, x_labels = _log_ticks(lo, hi)
+    if below:
+        payload["notice"] = (
+            f"{below:,} {'trade' if below == 1 else 'trades'} smaller than "
+            f"{_plain_number(10**lo, 2)} left out."
+        )
+    payload.update(
+        size_edges=10.0**edges,
+        buy_counts=buy_counts,
+        sell_counts=sell_counts,
+        x_ticks=x_ticks,
+        x_tick_labels=x_labels,
+        y_ticks=y_ticks,
+        y_tick_labels=[f"{abs(v):,}" for v in y_ticks],
+        y_range=(-peak * 1.1, peak * 1.1),
+    )
+    return payload
+
+
+def prepare_volume_profile_data(
+    trades: pd.DataFrame,
+    *,
+    start_time: pd.Timestamp | None = None,
+    end_time: pd.Timestamp | None = None,
+    level: Level | str | None = _UNSET,
+    price_bins: int = 50,
+    min_trades: int = 1,
+) -> dict[str, Any]:
+    """Volume profile: the size traded at each price, buys and sells stacked.
+
+    The bins come from :func:`~ob_analytics.bars.volume_profile`, which cuts
+    the traded price range into at most *price_bins* bins.  The payload holds
+    ``profile`` (that table, with ``price_mid``, the centre of each bin),
+    ``bin_height`` (the width of a bin in price), ``y_range`` and
+    ``too_few``.  With fewer than *min_trades* trades (by default, none),
+    ``too_few`` says so and the face draws that message in place of the bars.
+    """
+    from ob_analytics.bars import volume_profile
+
+    resolve_level("volume_profile", level)
+    start_time, end_time = _default_start_end(trades, start_time, end_time)
+    win = trades[
+        (trades["timestamp"] >= start_time) & (trades["timestamp"] <= end_time)
+    ]
+    if len(win) < min_trades:
+        return {
+            "profile": None,
+            "bin_height": None,
+            "y_range": None,
+            "too_few": (_too_few_trades(len(win), min_trades, "the profile")),
+        }
+    profile = volume_profile(win, price_bins=price_bins)
+    profile["price_mid"] = (profile["price_low"] + profile["price_high"]) / 2
+    lo = float(profile["price_low"].iloc[0])
+    hi = float(profile["price_high"].iloc[-1])
+    return {
+        "profile": profile,
+        "bin_height": float(profile["price_high"].iloc[0] - lo),
+        "y_range": padded_range((lo, hi), 0.02),
+        "too_few": "",
+    }
+
+
+#: The fewest ended orders a placement-distance bin of the order outcome
+#: needs before its bar is drawn at full strength; a bar of fewer is faded.
+MIN_BIN_ORDERS = 30
+
+
+def _distance_label(low: float, high: float) -> str:
+    """The x label of one placement-distance bin, in basis points."""
+    if np.isinf(low):
+        return f"< {high:g}"
+    if np.isinf(high):
+        return f"\u2265 {low:g}"
+    return f"{low:g} to {high:g}"
 
 
 def prepare_order_outcome_data(
     events: pd.DataFrame,
     start_time: pd.Timestamp | None = None,
     end_time: pd.Timestamp | None = None,
-    bps_quantiles: tuple[float, float] = (0.05, 0.99),
-    min_positive_bps: float = 5.0,
     *,
     level: Level | str | None = _UNSET,
-    bins: int | None = SERIES_BINS,
+    distance_bins: int | Sequence[float] = 10,
+    min_bin_orders: int = MIN_BIN_ORDERS,
     lifecycles: pd.DataFrame | None = None,
 ) -> dict[str, Any]:
-    """L3 (MBO) order outcome: each limit order as outcome vs placement.
+    """L3 (MBO) order outcome: how often orders filled, by placement distance.
 
-    For every order created in the window, one point at its placement --
-    ``x = aggressiveness_bps`` (signed distance from the prevailing best at
-    creation; ``>0`` improved the touch) against ``y = size`` -- coloured by a
-    competing-risks *outcome* from
-    :func:`~ob_analytics.book.order_lifecycles`:
+    Takes every order placed in the window whose life has ended, from
+    :func:`~ob_analytics.book.order_lifecycles`, and groups it by placement
+    distance (``aggressiveness_bps``: the distance from the best price on
+    its own side at placement, positive when it improved the touch) with
+    :func:`~ob_analytics.book.fill_rate_by_distance`.  Each bar is one
+    distance bin: the share of its orders that filled in full, with the
+    share that filled in part stacked on top.  The rest were cancelled.
+    Orders still resting are left out.
 
-    - **filled**: the whole order executed.
-    - **partial**: some volume executed, the remainder was removed.
-    - **cancelled**: removed without any execution.
-
-    Orders still resting at window end are censored and dropped.  Outcomes
-    derive from the canonical ``fill`` column (the order's own executions),
-    so they reflect the *visible* book on every format.
-
-    Placement distance is heavy-tailed on *both* tails, but the two tails are
-    not equally interesting: the deep (negative) tail is plentiful noise, while
-    the touch-improving (positive) tail is the rare, most-aggressive,
-    most-informative liquidity.  A *symmetric* clip would land
-    the upper bound at roughly the median and erase that positive tail, so the
-    clip is **asymmetric**: ``lo = quantile(bps_quantiles[0])`` trims the deep
-    noise, while ``hi = max(quantile(bps_quantiles[1]), min_positive_bps)`` keeps
-    the touch-improving placements visible even when they sit far above the bulk.
-    Non-finite distances (an occasional ``inf`` from a near-zero touch reference)
-    are dropped before clipping so they neither distort the quantiles nor the
-    axis.
-
-    Many orders can fall on one spot of the screen.  With *bins*, the
-    distance axis is split into that many columns and the size axis into
-    rows, and each spot keeps only its largest order of each outcome
-    (:func:`thin_points`); ``None`` keeps every order.  The payload's
-    ``thinned`` says how many orders were kept.
+    The payload holds ``bins`` (the
+    :func:`~ob_analytics.book.fill_rate_by_distance` table, with ``label``,
+    the bin's x label, ``filled_pct`` and ``partial_pct``, the two shares in
+    percent, and ``thin``, whether the bin holds fewer than *min_bin_orders*
+    orders), ``min_bin_orders``, ``touch_at`` (the x position of the bin
+    edge at a distance of 0, between two bars, or ``None`` when no edge is
+    at 0), ``notice`` and ``too_few``.  A thin bar is
+    drawn faded, and every bar is labelled with its number of orders, so a
+    high rate from a few orders is not over-read.  With fewer than
+    *min_bin_orders* orders in all, ``too_few`` says so and the face draws
+    that message in place of the bars.
 
     *lifecycles* is ``order_lifecycles(events)`` when the caller already has
     it; ``None`` (the default) builds it here.
     """
+    from ob_analytics.book import fill_rate_by_distance
+
     resolve_level("order_outcome", level)
     start_time, end_time = _default_start_end(events, start_time, end_time)
-
     life = _lifecycles_of(events, lifecycles)
-    created = life[
-        (life["placed_ts"] >= start_time) & (life["placed_ts"] <= end_time)
-    ].rename(
-        columns={
-            "aggressiveness_bps": "distance_bps",
-            "placed_vol": "placed",
-            "placed_ts": "timestamp",
-        }
-    )
-    created = created[created["outcome"] != "resting"].dropna(subset=["distance_bps"])
-    created = created[np.isfinite(created["distance_bps"])]
-
-    created = created.copy()
-
-    if not created.empty:
-        lo_q, hi_q = bps_quantiles
-        bps_lo = created["distance_bps"].quantile(lo_q)
-        bps_hi = max(created["distance_bps"].quantile(hi_q), min_positive_bps)
-        created = created[
-            (created["distance_bps"] >= bps_lo) & (created["distance_bps"] <= bps_hi)
-        ]
-
-    created["marker_area"] = normalized_marker_areas(created["placed"])
-    created, thinned = thin_points(
-        created,
-        x="distance_bps",
-        y="placed",
-        by=["outcome"],
-        size="placed",
-        bins=bins,
-    )
-    return {
-        "filled": created[created["outcome"] == "filled"],
-        "partial": created[created["outcome"] == "partial"],
-        "cancelled": created[created["outcome"] == "cancelled"],
-        "thinned": thinned,
+    placed = life[(life["placed_ts"] >= start_time) & (life["placed_ts"] <= end_time)]
+    bins = fill_rate_by_distance(placed, distance_bins=distance_bins)
+    total = int(bins["n_orders"].sum())
+    payload: dict[str, Any] = {
+        "bins": None,
+        "min_bin_orders": min_bin_orders,
+        "touch_at": None,
+        "notice": None,
+        "too_few": "",
     }
+    if total < min_bin_orders:
+        payload["too_few"] = (
+            f"Too few orders to draw.\n{total:,} orders ended in this window; "
+            f"the fill rates need {min_bin_orders:,}."
+        )
+        return payload
+    bins = bins[bins["n_orders"] > 0].reset_index(drop=True)
+    bins["label"] = [
+        _distance_label(lo, hi)
+        for lo, hi in zip(bins["distance_low"], bins["distance_high"], strict=True)
+    ]
+    bins["filled_pct"] = 100 * bins["fill_rate"]
+    bins["partial_pct"] = 100 * bins["partial_rate"]
+    bins["thin"] = bins["n_orders"] < min_bin_orders
+    # The touch sits on the edge at 0 between two bars, when one is there.
+    at_touch = np.flatnonzero(bins["distance_low"].to_numpy() == 0)
+    payload["touch_at"] = float(at_touch[0]) - 0.5 if at_touch.size else None
+    if bins["thin"].any():
+        payload["notice"] = (
+            f"Faded bars hold fewer than {min_bin_orders} orders, too few to "
+            "read a rate from."
+        )
+    payload["bins"] = bins
+    return payload
 
 
 def _per_second_vwap(tr: pd.DataFrame) -> pd.DataFrame:
@@ -3272,6 +3553,59 @@ def prepare_trade_imbalance_data(
         "too_few": too_few,
         "bar_gap": bar_gap,
     }
+
+
+def prepare_cumulative_signed_volume_data(
+    trades: pd.DataFrame,
+    *,
+    start_time: pd.Timestamp | None = None,
+    end_time: pd.Timestamp | None = None,
+    level: Level | str | None = _UNSET,
+    min_trades: int = 1,
+    time_bins: int | None = SERIES_BINS,
+) -> dict[str, Any]:
+    """Cumulative signed volume: the running sum of buy volume minus sell volume.
+
+    The running sum comes from
+    :func:`~ob_analytics.flow_toxicity.cumulative_signed_volume`, which
+    infers the aggressor side of a trade that has none.  The sum starts at
+    zero at the start of the window.  A long series is thinned to
+    *time_bins* time steps by :func:`thin_positions`, which keeps the lowest
+    and highest value of each step; ``None`` keeps every trade.
+
+    The payload holds ``timestamp`` and ``cumulative_signed_volume`` (in the
+    instrument's own units), ``thinned``, ``y_range`` and ``too_few``.  With
+    fewer than *min_trades* trades (by default, none), ``too_few`` says so and
+    the face draws that message in place of the line.
+    """
+    from ob_analytics.flow_toxicity import cumulative_signed_volume
+
+    resolve_level("cumulative_signed_volume", level)
+    start_time, end_time = _default_start_end(trades, start_time, end_time)
+    win = trades[
+        (trades["timestamp"] >= start_time) & (trades["timestamp"] <= end_time)
+    ]
+    if len(win) < min_trades:
+        return {
+            "timestamp": pd.Series(dtype="datetime64[ns, UTC]"),
+            "cumulative_signed_volume": np.empty(0),
+            "thinned": None,
+            "y_range": None,
+            "too_few": (_too_few_trades(len(win), min_trades, "the running sum")),
+        }
+    flow = cumulative_signed_volume(win)
+    # The line starts from zero at the first trade, not at its size.
+    timestamp = pd.concat(
+        [flow["timestamp"].iloc[:1], flow["timestamp"]], ignore_index=True
+    )
+    cumulative = np.r_[0.0, flow["cumulative_signed_volume"].to_numpy()]
+    payload = thin_payload(
+        {"timestamp": timestamp, "cumulative_signed_volume": cumulative, "too_few": ""},
+        time_bins,
+    )
+    lo, hi = float(min(cumulative.min(), 0.0)), float(max(cumulative.max(), 0.0))
+    payload["y_range"] = padded_range((lo, hi), 0.06)
+    return payload
 
 
 def prepare_trade_imbalance_by_window_data(

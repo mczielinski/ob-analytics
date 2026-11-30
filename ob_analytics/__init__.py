@@ -70,12 +70,18 @@ from ob_analytics.bars import (
     list_bar_rules,
     load_bar_rule_plugins,
     register_bar_rule,
+    volume_profile,
 )
 
 # Importing the source modules fires their register_source(...) self-registration
 # at import time; the Source classes are also the public per-venue entry points.
 from ob_analytics.bitstamp import BitstampSource
-from ob_analytics.book import BookSnapshot, order_book, order_lifecycles
+from ob_analytics.book import (
+    BookSnapshot,
+    fill_rate_by_distance,
+    order_book,
+    order_lifecycles,
+)
 from ob_analytics.config import (
     Credential,
     InstrumentGrid,
@@ -122,6 +128,7 @@ from ob_analytics.features import (
 from ob_analytics.flow_toxicity import (
     KyleLambdaResult,
     VpinResult,
+    cumulative_signed_volume,
     kyle_lambda,
     trade_imbalance,
     trade_imbalance_by_window,
@@ -301,12 +308,14 @@ __all__ = [
     "bulk_volume_classification",
     "classify_trade_sign",
     "cost_summary",
+    "cumulative_signed_volume",
     "data_quality_summary",
     "detect_icebergs",
     "detect_sequence_gaps",
     "detect_stale_orders",
     "display_result",
     "features",
+    "fill_rate_by_distance",
     "get_bar_rule",
     "get_feature",
     "get_metric",
@@ -352,6 +361,7 @@ __all__ = [
     "trade_imbalance",
     "trade_imbalance_by_window",
     "transaction_costs",
+    "volume_profile",
     "vpin",
     "vpin_bucket_volume",
 ]

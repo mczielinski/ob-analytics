@@ -30,7 +30,7 @@ class TestPlotResult:
     def test_one_level_resolves(self, result: PipelineResult) -> None:
         # An L2-only and an L3-only concept need no level.
         assert drawn(plot_result(result, "depth_heatmap"))
-        assert drawn(plot_result(result, "order_outcome"))
+        assert drawn(plot_result(result, "queue_position"))
 
     def test_two_levels_require_level(self, result: PipelineResult) -> None:
         # This L3 run has the trade tape at L2 and at L3: no default.

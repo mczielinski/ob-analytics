@@ -26,7 +26,7 @@ Optional extras:
 
 ```bash
 pip install "ob-analytics[interactive]"   # Plotly figures
-pip install "ob-analytics[bokeh]"         # Bokeh figures (four of the plots)
+pip install "ob-analytics[bokeh]"         # Bokeh figures (nine of the plots)
 pip install "ob-analytics[databento]"     # read Databento DBN files
 pip install "ob-analytics[live]"          # live Bitstamp and Kraken capture (websockets; Kraken needs a key)
 pip install "ob-analytics[kalshi]"        # live Kalshi capture from its WebSocket (needs a key)
@@ -111,8 +111,9 @@ also take `ax=` to draw on a Matplotlib axes of your own.
 
 Overrides flow through to the underlying prepare function, and
 `backend="plotly"` gives an interactive figure (with the `[interactive]`
-extra); `backend="bokeh"` (with the `[bokeh]` extra) gives another, suited
-to Bokeh / Panel server dashboards and streaming views:
+extra); `backend="bokeh"` (with the `[bokeh]` extra) gives another, to save
+as HTML or put in a Bokeh or Panel page. A Bokeh figure is drawn once: it does
+not update as new data arrives.
 
 ```python
 fig = result.plot("depth_heatmap", col_bias=0.1, backend="plotly")

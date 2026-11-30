@@ -369,20 +369,19 @@ class TestPlotlyTradeImbalanceByWindow:
 
 
 class TestPlotlyOrderOutcomeL3:
-    def test_returns_plotly_figure(self, sample_executed_orders) -> None:
+    def test_draws_one_bar_per_distance_bin(self, sample_executed_orders) -> None:
         events, _trades = sample_executed_orders
-        data = prepare.order_outcome(events, bps_quantiles=(0.0, 1.0))
+        data = prepare.order_outcome(events, min_bin_orders=1, distance_bins=[0.0])
         fig = plotly_order_outcome_per_order(data)
-        # Every order but the one still resting has an outcome.
-        assert drawn(fig)["scattergl markers"] == 5
+        # Two bins, each a filled bar with a partial bar stacked on top.
+        assert drawn(fig)["bar"] == 4
+        assert fig.layout.barmode == "stack"
 
-    def test_uses_webgl_scattergl(self, sample_executed_orders) -> None:
-        # One marker per order -> the WebGL Scattergl path, like the other
-        # per-order faces.
+    def test_too_few_orders_draws_the_reason(self, sample_executed_orders) -> None:
         events, _trades = sample_executed_orders
-        data = prepare.order_outcome(events, bps_quantiles=(0.0, 1.0))
-        fig = plotly_order_outcome_per_order(data)
-        assert all(trace.type == "scattergl" for trace in fig.data)
+        fig = plotly_order_outcome_per_order(prepare.order_outcome(events))
+        assert not drawn(fig)
+        assert "Too few orders" in fig.layout.annotations[0].text
 
 
 class TestPlotlyTradeTapeL3:
@@ -672,6 +671,7 @@ class TestPlotlyTradeSize:
         from ob_analytics.visualization import prepare
         from ob_analytics.visualization._plotly import plotly_trade_size
 
-        fig = plotly_trade_size(prepare.trade_size(plot_trades))
+        plot_trades.attrs["lot_size"] = 1.0  # whole units
+        fig = plotly_trade_size(prepare.trade_size(plot_trades, min_trades=1))
         assert isinstance(fig, go.Figure)
         assert fig.layout.xaxis.type == "log"

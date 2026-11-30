@@ -182,6 +182,8 @@ the size resting there.
 **Spread**:
 The best ask price minus the best bid price. Named `get_spread` where it is
 extracted.
+Its width through time, in the quote currency and in basis points, is
+measured by `quoted_spread`.
 
 **Mid-price**:
 The average of the best bid and the best ask, and the reference point distances

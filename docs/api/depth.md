@@ -35,6 +35,8 @@ after every event, as integer arrays.
 
 ::: ob_analytics.depth.get_spread
 
+::: ob_analytics.depth.quoted_spread
+
 ::: ob_analytics.depth.book_signals
 
 ::: ob_analytics.depth.micro_price

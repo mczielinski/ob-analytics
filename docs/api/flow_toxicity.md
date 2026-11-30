@@ -19,6 +19,8 @@ quantifying price impact.
 
 ::: ob_analytics.flow_toxicity.trade_imbalance_by_window
 
+::: ob_analytics.flow_toxicity.cumulative_signed_volume
+
 ## Models
 
 ::: ob_analytics.flow_toxicity.KyleLambdaResult

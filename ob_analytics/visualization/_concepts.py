@@ -480,6 +480,12 @@ def _depth_bands(s: Scene) -> Binding:
     )
 
 
+def _spread(s: Scene) -> Binding:
+    # The whole run, not the zoom window: the face reads how the spread
+    # changed over the day, and it averages a long run into short windows.
+    return _bound(_data.prepare_spread_data, depth_summary=s.depth_summary)
+
+
 def _price_view(s: Scene) -> Binding:
     return _bound(
         _data.prepare_price_view_data,
@@ -531,6 +537,14 @@ def _events_histogram(s: Scene) -> Binding:
 
 def _trade_size(s: Scene) -> Binding:
     return _bound(_data.prepare_trade_size_data, trades=s.trades)
+
+
+def _volume_profile(s: Scene) -> Binding:
+    return _bound(_data.prepare_volume_profile_data, trades=s.trades)
+
+
+def _cumulative_signed_volume(s: Scene) -> Binding:
+    return _bound(_data.prepare_cumulative_signed_volume_data, trades=s.trades)
 
 
 def _hidden_executions(s: Scene) -> Binding:
@@ -673,16 +687,19 @@ CONCEPTS: tuple[Concept, ...] = (
         "order_outcome",
         {
             L3: Face(
-                _MPL_PLOTLY,
+                _ALL,
                 Needs(("events",), columns=("aggressiveness_bps",)),
                 _order_outcome,
             )
         },
         "Order Outcome",
-        "Where orders were placed vs how they ended. x = signed distance from "
-        "the best price at placement (right of 0 improved the touch), y = "
-        "size; green filled, purple partial, orange cancelled. Still-resting "
-        "orders are not shown.",
+        "How often orders filled, by how far from the touch they were placed. "
+        "Each bar is one placement-distance bin (in bps; above 0 improved the "
+        "touch), cut so the bins hold about the same number of orders: green "
+        "is the share that filled in full, purple the share that filled in "
+        "part, and the rest were cancelled. The number on each bar is its "
+        "orders; a faded bar holds too few to read a rate from. Orders still "
+        "resting are left out.",
     ),
     Concept(
         "queue_position",
@@ -735,6 +752,16 @@ CONCEPTS: tuple[Concept, ...] = (
         "in that bps ring.",
     ),
     Concept(
+        "spread",
+        {L2: Face(_ALL, Needs(("depth_summary",)), _spread)},
+        "Spread",
+        "The quoted spread through time: best ask minus best bid, in the quote "
+        "currency. Quotes with an empty side or a crossed book are skipped. On "
+        "a long run each point is the mean over a short window, weighted by "
+        "time, and the band runs from the smallest to the largest spread in "
+        "it, so a brief widening still shows.",
+    ),
+    Concept(
         "price_view",
         {
             L2: Face(
@@ -758,12 +785,31 @@ CONCEPTS: tuple[Concept, ...] = (
     ),
     Concept(
         "trade_size",
-        {L2: Face(_MPL_PLOTLY, Needs(("trades",)), _trade_size)},
+        {L2: Face(_ALL, Needs(("trades",)), _trade_size)},
         "Trade Size",
-        "How big trades are: each execution a jittered dot on a log size "
-        "axis, buys and sells in separate bands. Trade size is heavy-tailed, "
-        "so the log axis spreads the bulk while keeping the rare block trades "
-        "on-scale.",
+        "How big trades are: the number of trades in each size range, buys "
+        "above the line and sells below it. Trade size is heavy-tailed, so the "
+        "size axis is in powers of ten. It starts above the smallest 1% of "
+        "trades, so a few tiny trades do not stretch it; the card says how "
+        "many it leaves out.",
+    ),
+    Concept(
+        "volume_profile",
+        {L2: Face(_ALL, Needs(("trades",)), _volume_profile)},
+        "Volume Profile",
+        "Where the volume traded: the size traded in each price range, buys "
+        "and sells stacked. Long bars mark the prices where most business was "
+        "done; a gap is a price range that traded nothing. A trade with no "
+        "aggressor side has one inferred by the tick rule.",
+    ),
+    Concept(
+        "cumulative_signed_volume",
+        {L2: Face(_ALL, Needs(("trades",)), _cumulative_signed_volume)},
+        "Cumulative Signed Volume",
+        "Who took liquidity over the run: the running sum of buy volume minus "
+        "sell volume, from zero at the first trade. It rises while buyers "
+        "take liquidity and falls while sellers do. A trade with no aggressor "
+        "side has one inferred by the tick rule.",
     ),
     Concept(
         "hidden_executions",

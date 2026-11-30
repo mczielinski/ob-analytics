@@ -590,9 +590,11 @@ fig = plot("cumvol", backend="altair", **prepare_cumvol_data(result.trades))
 ```
 
 Matplotlib (static, default), Plotly, and Bokeh already ship first-party this
-way — `backend="bokeh"` covers the core concepts (`trade_tape`,
-`depth_heatmap`, `book_snapshot`, `depth_chart`) for Bokeh / Panel server
-dashboards and streaming views (`pip install ob-analytics[bokeh]`).
+way. `backend="bokeh"` covers nine concepts (`trade_tape`,
+`depth_heatmap`, `book_snapshot`, `depth_chart`, `order_outcome`,
+`trade_size`, `volume_profile`, `cumulative_signed_volume` and `spread`), as
+interactive figures for a Bokeh or Panel page
+(`pip install ob-analytics[bokeh]`).
 
 **In the gallery.** There is no panel registry. Build the model, add a card
 for the plot, and render that model instead of a bare result — see the
