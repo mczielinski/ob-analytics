@@ -139,6 +139,12 @@ def _comparable_concept(key="stub", title="Stub") -> PlotConcept:
     )
 
 
+def _overlay(result) -> dict[str, pd.DataFrame]:
+    """The hidden-liquidity overlay of *result*'s gallery scene, built on demand."""
+    build_gallery_model(result)
+    return result._kept["gallery_scene"].overlay
+
+
 def _metric_spec() -> PlotSpec:
     return PlotSpec("stubmetric", "Stub Metric", "stubmetric", dict, {})
 
@@ -884,10 +890,11 @@ class TestBuildGalleryModel:
             Level.L3
         )
         assert heatmap is not None and activity_l3 is not None
+        # #580: the overlay is handed over when the face is drawn, not bound.
         for spec in (heatmap, activity_l3):
-            assert {"iceberg_lines", "iceberg_refills", "hidden_trades"} <= set(
-                spec.prep_kwargs
-            )
+            data = spec.prepare(**spec.prep_kwargs)
+            for key in ("iceberg_lines", "iceberg_refills", "hidden_trades"):
+                assert data[key] is not None
 
         # No icebergs / no hidden trades on this fixture -- draws without error
         # (#272 acceptance: a run with neither must not raise).
@@ -957,13 +964,11 @@ class TestBuildGalleryModel:
             result.events, result.trades, result.depth_summary
         )
         assert full_hidden.empty
-        assert heatmap.prep_kwargs["hidden_trades"].empty
+        overlay = _overlay(result)
+        assert overlay["hidden_trades"].empty
 
         zoom_start, zoom_end = _zoom_window(result.trades, result.events)
-        for frame in (
-            heatmap.prep_kwargs["iceberg_lines"],
-            heatmap.prep_kwargs["iceberg_refills"],
-        ):
+        for frame in (overlay["iceberg_lines"], overlay["iceberg_refills"]):
             assert frame["timestamp"].between(zoom_start, zoom_end).all()
 
     def test_a_failed_hidden_liquidity_overlay_warns_and_is_left_out(
@@ -980,14 +985,15 @@ class TestBuildGalleryModel:
             raise RuntimeError("detector broke")
 
         monkeypatch.setattr(hidden_liquidity, "iceberg_slices", broken)
-        with pytest.warns(UserWarning, match="hidden-liquidity overlay.*detector"):
-            model = build_gallery_model(result)
-
+        model = build_gallery_model(result)
         heatmap = next(c for c in model.concepts if c.key == "depth_heatmap").at(
             Level.L2
         )
         assert heatmap is not None
-        assert "iceberg_lines" not in heatmap.prep_kwargs
+        # #580: the detectors run when the face is drawn.
+        with pytest.warns(UserWarning, match="hidden-liquidity overlay.*detector"):
+            data = heatmap.prepare(**heatmap.prep_kwargs)
+        assert data["iceberg_lines"] is None
 
     def test_hidden_liquidity_overlay_is_not_rescaled_on_a_legacy_float_result(
         self,
@@ -1143,8 +1149,8 @@ class TestBuildGalleryModel:
             Level.L2
         )
         assert heatmap is not None
-        refills = heatmap.prep_kwargs["iceberg_refills"]
-        hidden = heatmap.prep_kwargs["hidden_trades"]
+        refills = _overlay(result)["iceberg_refills"]
+        hidden = _overlay(result)["hidden_trades"]
 
         assert not refills.empty
         assert refills["price"].iloc[0] == pytest.approx(236.50)

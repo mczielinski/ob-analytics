@@ -395,10 +395,14 @@ def build_gallery_model(result: PipelineResult) -> GalleryModel:
     Notes
     -----
     What every face is drawn from (the run in display units, its busiest
-    window and price band, the per-order tables) is built on the first call
-    and kept on *result*, so a later call, :func:`plot_result` and
+    window and price band) is built on the first call and kept on *result*,
+    so a later call, :func:`plot_result` and
     :meth:`~ob_analytics.pipeline.PipelineResult.plot` reuse it.  Each call
     returns a new model, so adding cards to one does not change the next.
+    The per-order tables come from
+    :meth:`~ob_analytics.pipeline.PipelineResult.lifecycles` and
+    :meth:`~ob_analytics.pipeline.PipelineResult.queue`, so a face uses a
+    table the result already holds, and builds one only when it is drawn.
     """
     # The metrics report in the instrument's own units, so they read the
     # result before it is converted to display units.
@@ -407,9 +411,15 @@ def build_gallery_model(result: PipelineResult) -> GalleryModel:
 
 
 def _scene(raw_result: PipelineResult) -> _concepts.Scene:
-    """Build what every gallery face of *raw_result* is drawn from."""
-    # The overlay detectors need integer-tick prices (exact equality), so
-    # they read the result before it is converted to display units.
+    """Build what every gallery face of *raw_result* is drawn from.
+
+    The per-order tables come from the result's own accessors, so the plots
+    and a caller share one copy, and a table loaded from disk is used as it
+    is.  The scene converts each to display units when a face first reads it.
+    The overlay detectors need integer-tick prices (exact equality), so they
+    read *raw_result*, and they run only when a face that draws the overlay
+    asks for it.
+    """
     result = _display(raw_result)
 
     events = result.events
@@ -446,7 +456,15 @@ def _scene(raw_result: PipelineResult) -> _concepts.Scene:
         summary_start=summary_start,
         summary_end=summary_end,
         focus=focus,
-        overlay=_hidden_liquidity_overlay(raw_result, zoom_start, zoom_end, focus),
+        build_lifecycles=lambda: display_result(
+            raw_result.lifecycles(), table="lifecycles", config=raw_result.config
+        ),
+        build_queue=lambda: display_result(
+            raw_result.queue(), table="queue", config=raw_result.config
+        ),
+        build_overlay=lambda: _hidden_liquidity_overlay(
+            raw_result, zoom_start, zoom_end, focus
+        ),
     )
 
 

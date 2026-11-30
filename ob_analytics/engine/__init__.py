@@ -31,7 +31,9 @@ The interface
 * :func:`order_lifecycles` — one row per order: placement to outcome.
 * :func:`queue_positions` — each order's FIFO place, event by event.
 * :func:`queue_age_grid` — the touch queue's composition over time.
-* :class:`PriceLevelBook` — the book at L2, one depth row at a time.
+* :class:`PriceLevelBook` — the book at L2, one depth row at a time.  The
+  same class is exported from :mod:`ob_analytics.depth`, where it is
+  documented.
 * :func:`crossed_prefix_counts` — how much of a crossed touch to evict.
 
 Time, price, and codes
