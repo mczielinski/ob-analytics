@@ -197,6 +197,11 @@ _INTERNAL_RAISES = {
     ("visualization/_renderers.py", "_kind_text", "ValueError"),
 }
 
+# ``TypeError`` is not listed on purpose. A wrong type stays a plain
+# ``TypeError``, as in the standard library, and is outside the package's error
+# tree (see docs/api/exceptions.md). Only ValueError and KeyError have a
+# package type to use instead.
+#
 # The base class says nothing about the kind of mistake, so it is never raised.
 _PLAIN = ("ValueError", "KeyError", "ObAnalyticsError")
 
@@ -239,6 +244,12 @@ def _plain_raises() -> list[tuple[str, str, int, str]]:
 
 def test_no_plain_value_key_or_base_error_is_raised() -> None:
     assert _plain_raises() == []
+
+
+def test_wrong_type_errors_are_outside_the_error_tree() -> None:
+    """A wrong type is a plain TypeError on purpose, not an ObAnalyticsError."""
+    assert not issubclass(TypeError, ObAnalyticsError)
+    assert "TypeError" not in _PLAIN
 
 
 def test_every_allowed_internal_raise_still_exists() -> None:
