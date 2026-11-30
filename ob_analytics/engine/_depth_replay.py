@@ -7,6 +7,9 @@ a dozen small numpy calls when it ran in Python.  Almost all of that time was
 the cost of the calls, not the work in them.  Here each row is a few loops over
 the arrays, with no Python in between.
 
+The file also holds :func:`crossed_prefix_counts`, the crossed-touch rule,
+which :func:`~ob_analytics.engine.order_book` calls as well.
+
 The book state
 --------------
 Each side is three arrays of the same length: the prices, the volumes, and the
