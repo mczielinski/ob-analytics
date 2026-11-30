@@ -17,7 +17,6 @@ from typing import TYPE_CHECKING, Any, TypeVar, overload
 import pandas as pd
 
 from ob_analytics._utils import lots_to_size, ticks_to_price
-from ob_analytics.book import BookSnapshot
 from ob_analytics.exceptions import ConfigError, UnknownNameError
 from ob_analytics.schemas import PRICE, SIZE, TABLES, TURNOVER, Kind, Table
 
@@ -41,12 +40,8 @@ def display_result(
 
 @overload
 def display_result(
-    result: BookSnapshot, *, config: PipelineConfig | None = None
-) -> BookSnapshot: ...
-
-
-@overload
-def display_result(result: _ResultT) -> _ResultT: ...
+    result: _ResultT, *, config: PipelineConfig | None = None
+) -> _ResultT: ...
 
 
 def display_result(
@@ -139,7 +134,7 @@ def display_result(
             "display_result takes table= only for a single table, not for "
             f"a {type(result).__name__}."
         )
-    if isinstance(result, BookSnapshot):
+    if _is_book(result):
         book = TABLES["book"]
         return dataclasses.replace(
             result,
@@ -226,6 +221,21 @@ def _step(
             f"or set frame.attrs[{key!r}]."
         )
     return step, decimals
+
+
+def _is_book(obj: Any) -> bool:
+    """Whether *obj* is a book snapshot: a dataclass of ``bids`` and ``asks``.
+
+    This module is in the shared layer and may not import
+    :mod:`ob_analytics.book`, so it knows a snapshot by its shape.  A pipeline
+    result has a ``config`` and no ``bids``, so it is never taken for one.
+    """
+    return (
+        dataclasses.is_dataclass(obj)
+        and not isinstance(obj, type)
+        and isinstance(getattr(obj, "bids", None), pd.DataFrame)
+        and isinstance(getattr(obj, "asks", None), pd.DataFrame)
+    )
 
 
 def _dataclass(result: Any) -> Any:
