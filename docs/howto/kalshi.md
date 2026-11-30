@@ -91,7 +91,10 @@ of the most traded markets use tenths of a cent below 0.10 and above 0.90, and
 whole cents in between. A few use tenths of a cent everywhere.
 
 A capture records the market's price step as `tick_size` in `meta.json`, and
-its size step as `lot_size`. The pipeline reads both from there, in Python and
+its size step as `lot_size`, each marked as stated by Kalshi
+(`tick_size_stated`, `lot_size_stated`). A market with no price ranges, or a
+price or size off its step, gets a step fitted to the data instead, marked as
+fitted. The pipeline reads both from there, in Python and
 in `ob-analytics process` and `ob-analytics audit`:
 
 <!-- docs-test: skip needs a Kalshi capture -->

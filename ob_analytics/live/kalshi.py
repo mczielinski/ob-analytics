@@ -48,15 +48,14 @@ import pandas as pd
 from loguru import logger
 from pydantic import SecretStr
 
-from ob_analytics.capture_record import LOT_SIZE, TICK_SIZE
 from ob_analytics.config import Credential, SourceSettings
 from ob_analytics.exceptions import ConfigError
 from ob_analytics.live._base import (
     CaptureConfig,
     EventDict,
+    RecordedGrid,
     UnmappedMessageError,
     epoch_ms_to_ts,
-    step_for,
 )
 from ob_analytics.protocols import (
     Clocks,
@@ -233,6 +232,8 @@ class KalshiSource:
     # Each change carries Kalshi's time, and the opening book the time Kalshi
     # sent it; the capture adds the receive time.
     clocks = Clocks.BOTH
+    # The capture writes depth.csv and trades.csv in the price-level format.
+    replay_source = "depth_csv"
 
     def __init__(self, settings: KalshiSettings | None = None) -> None:
         # Typed as the protocol's SourceSettings so the source satisfies it;
@@ -250,11 +251,12 @@ class KalshiSource:
         # included; stream() hands them to the runner first, for raw.jsonl.
         self._early_frames: list[dict[str, Any]] = []
 
+        # The tick and lot size every written price and size sits on, for
+        # meta.json.  The market's data states the tick, and the feed's
+        # fixed-point sizes state the lot; a value off either makes it finer.
+        self.recorded_grid = RecordedGrid()
+
         # Diagnostics, written to meta.json.
-        self.tick_size: float | None = None
-        self.tick_size_changes = 0
-        self.lot_size: float | None = SIZE_STEP
-        self.lot_size_changes = 0
         self.snapshot_levels = 0
         self.book_updates = 0
         self.trade_events = 0
@@ -294,7 +296,7 @@ class KalshiSource:
         """
         self._ticker = config.pair
         market = await asyncio.to_thread(_fetch_market, self._ticker)
-        self.tick_size = _tick_size(market)
+        self.recorded_grid.state(tick_size=_tick_size(market), lot_size=SIZE_STEP)
         await self._connect()
         try:
             frame = await self._await_snapshot()
@@ -310,7 +312,7 @@ class KalshiSource:
             self._ticker,
             len(self._book["bid"]),
             len(self._book["ask"]),
-            self.tick_size,
+            self.recorded_grid.tick_size,
         )
 
     async def _await_snapshot(self) -> dict[str, Any]:
@@ -566,20 +568,16 @@ class KalshiSource:
 
     def _fit(self, price: float, size: float) -> None:
         """Make the recorded tick and lot size fine enough for *price* and *size*."""
-        tick = step_for(price, self.tick_size)
-        if tick != self.tick_size:
+        grid = self.recorded_grid
+        tick = grid.tick_size
+        grid.fit({"price": price, "volume": size})
+        if grid.tick_size != tick:
             logger.info(
                 "[kalshi] price {} is between ticks of {}; recording tick size {}",
                 price,
-                self.tick_size,
                 tick,
+                grid.tick_size,
             )
-            self.tick_size = tick
-            self.tick_size_changes += 1
-        lot = step_for(size, self.lot_size)
-        if lot != self.lot_size:
-            self.lot_size = lot
-            self.lot_size_changes += 1
 
     async def _connect(self) -> None:
         """Open the signed WebSocket and subscribe to the market's channels."""
@@ -664,10 +662,7 @@ class KalshiSource:
         return {
             "market_ticker": self._ticker,
             "sequence_kind": self.sequence_kind.value,
-            TICK_SIZE: self.tick_size,
-            "tick_size_changes": self.tick_size_changes,
-            LOT_SIZE: self.lot_size,
-            "lot_size_changes": self.lot_size_changes,
+            **self.recorded_grid.fields(),
             "snapshot_levels": self.snapshot_levels,
             "last_book_seq": self._book_seq,
             "book_updates": self.book_updates,

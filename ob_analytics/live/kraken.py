@@ -15,6 +15,10 @@ What the capture does:
   sends the book, one row per order: an opening book (``snapshot``), then
   ``add``, ``modify`` and ``delete`` events.  The public ``trade`` channel on
   ``ws.kraken.com`` sends the trades.
+* Reads the pair's price step and size step from the public ``instrument``
+  channel before it asks for the book, and records them in ``meta.json`` as
+  stated.  If Kraken does not send them in time, the capture fits both steps
+  to the prices and sizes it writes instead.
 * Writes ``add`` as ``created``, ``modify`` as ``changed`` and ``delete`` as
   ``deleted``.  ``volume`` is the order's remaining visible size.
 * Writes an amend as one row where it can.  Kraken shows a change of price
@@ -46,8 +50,10 @@ What the capture does:
 * Writes each trade with the taker's side.  The trade channel names no
   orders, so ``buy_order_id`` and ``sell_order_id`` are empty.  Trades
   received before the opening book are left out.
-* Records the ``tick_size`` and ``lot_size`` every price and size it wrote
-  sits on, in ``meta.json``.
+* Records in ``meta.json`` the ``tick_size`` and ``lot_size`` every price and
+  size it wrote sits on, and whether each is the step Kraken stated
+  (``tick_size_stated``, ``lot_size_stated``).  A price or size off Kraken's
+  step makes that step finer, and it is then recorded as fitted.
 
 Requires the ``websockets`` package (install via the ``[live]`` extra).  It
 is imported when a capture starts, so importing this module never needs it.
@@ -63,6 +69,7 @@ import hashlib
 import heapq
 import hmac
 import json
+import math
 import time
 import urllib.error
 import urllib.parse
@@ -111,6 +118,10 @@ _INSTALL_HINT = (
 
 # How long to wait for the opening book after subscribing.
 SNAPSHOT_TIMEOUT_SECONDS = 30.0
+
+# How long to wait for the pair's price and size steps from the instrument
+# channel before the capture goes on and fits them instead.
+INSTRUMENT_TIMEOUT_SECONDS = 10.0
 
 # Kraken's checksum covers this many price levels a side, whatever the depth.
 CHECKSUM_LEVELS = 10
@@ -289,6 +300,20 @@ def _number(value: Any) -> Decimal:
     if not number.is_finite():
         raise InvalidOperation(f"not a finite number: {value!r}")
     return number
+
+
+def _step(value: Any) -> float | None:
+    """A price or size step Kraken gives, or ``None`` when it is not one.
+
+    A step is a finite number above zero.
+    """
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        step = float(value)
+    except (TypeError, ValueError):
+        return None
+    return step if math.isfinite(step) and step > 0 else None
 
 
 def _checksum_text(number: Decimal) -> str:
@@ -494,6 +519,8 @@ class KrakenSource:
     # Kraken quotes BTC/USD in tenths of a dollar and sizes in 1e-8 BTC; the
     # capture records the grid it wrote on in meta.json.
     grid = InstrumentGrid()
+    # The capture's orders.csv and trades.csv are in the Bitstamp format.
+    replay_source = "bitstamp"
 
     def __init__(self, settings: KrakenSettings | None = None) -> None:
         # Typed as the protocol's SourceSettings so the source satisfies it;
@@ -535,8 +562,12 @@ class KrakenSource:
         # included; stream() hands them to the runner first, for raw.jsonl.
         self._early_frames: list[dict[str, Any]] = []
 
+        # The tick and lot size every written price and size sits on, for
+        # meta.json: the steps the instrument channel states, made finer if
+        # a value is off them.
+        self.recorded_grid = RecordedGrid()
+
         # Diagnostics, written to meta.json.
-        self.grid_seen = RecordedGrid()
         self.snapshot_orders = 0
         self.adds = 0
         self.modifies = 0
@@ -582,9 +613,11 @@ class KrakenSource:
         self._symbol = config.pair
         api_key, api_secret = self._key()
         token = await asyncio.to_thread(_fetch_token, api_key, api_secret)
-        await self._connect(token)
+        await self._connect()
         mismatch: _BookMismatch | None = None
         try:
+            await self._await_instrument()
+            await self._subscribe(token)
             entry, received = await self._await_snapshot()
             try:
                 rows = self._apply_snapshot(entry, received)
@@ -609,6 +642,77 @@ class KrakenSource:
             self.snapshot_orders,
             len(self._book.sides["bid"]),
             len(self._book.sides["ask"]),
+        )
+
+    async def _await_instrument(self) -> None:
+        """Read frames until the instrument channel gives the pair's steps.
+
+        States them on :attr:`recorded_grid`, then leaves the channel, whose
+        later messages are about every Kraken pair.  When Kraken refuses the
+        channel, has no such pair, or sends nothing within
+        :data:`INSTRUMENT_TIMEOUT_SECONDS`, the capture goes on and the steps
+        are fitted to the values it writes.  The snapshot, which lists every
+        pair, is archived in ``raw.jsonl`` like any frame read before the
+        opening book.
+        """
+        try:
+            async with asyncio.timeout(INSTRUMENT_TIMEOUT_SECONDS):
+                while True:
+                    frame, _ = await self._next_frame()
+                    self._early_frames.append(frame)
+                    if (
+                        frame.get("method") == "subscribe"
+                        and frame.get("success") is False
+                    ):
+                        logger.warning(
+                            "[kraken] the instrument channel was refused ({}); "
+                            "the tick and lot size will be fitted to the data",
+                            frame.get("error") or "no reason given",
+                        )
+                        return
+                    if (
+                        frame.get("channel") == "instrument"
+                        and frame.get("type") == "snapshot"
+                    ):
+                        self._state_steps(frame)
+                        break
+        except TimeoutError:
+            logger.warning(
+                "[kraken] the instrument channel sent nothing within {:.0f} s; "
+                "the tick and lot size will be fitted to the data",
+                INSTRUMENT_TIMEOUT_SECONDS,
+            )
+        # Leave the channel either way: its later messages are about every
+        # Kraken pair, and would fill raw.jsonl.
+        await self._sockets["trade"].send(
+            json.dumps({"method": "unsubscribe", "params": {"channel": "instrument"}})
+        )
+
+    def _state_steps(self, msg: dict[str, Any]) -> None:
+        """State the pair's price and size steps from an instrument snapshot.
+
+        Kraken names the price step ``price_increment`` (``tick_size`` in
+        older messages) and the size step ``qty_increment``.  A step that is
+        missing or not a number above zero is left to be fitted.
+        """
+        data = msg.get("data")
+        pairs = data.get("pairs") if isinstance(data, dict) else None
+        for pair in pairs or ():
+            if isinstance(pair, dict) and pair.get("symbol") == self._symbol:
+                tick = _step(pair.get("price_increment", pair.get("tick_size")))
+                lot = _step(pair.get("qty_increment"))
+                self.recorded_grid.state(tick_size=tick, lot_size=lot)
+                logger.info(
+                    "[kraken] {} steps from the instrument channel: tick {}, lot {}",
+                    self._symbol,
+                    tick,
+                    lot,
+                )
+                return
+        logger.warning(
+            "[kraken] the instrument channel does not list {}; the tick and "
+            "lot size will be fitted to the data",
+            self._symbol,
         )
 
     async def _await_snapshot(self) -> tuple[dict[str, Any], pd.Timestamp]:
@@ -1061,7 +1165,7 @@ class KrakenSource:
                 "venue": self.name,
                 "symbol": self._symbol,
             }
-            self.grid_seen.fit(event)
+            self.recorded_grid.fit(event)
             self.trade_events += 1
             events.append(event)
         return events
@@ -1136,7 +1240,7 @@ class KrakenSource:
             "venue": self.name,
             "symbol": self._symbol,
         }
-        self.grid_seen.fit(event)
+        self.recorded_grid.fit(event)
         return event
 
     def _key(self) -> tuple[str, str]:
@@ -1156,8 +1260,12 @@ class KrakenSource:
             settings.api_secret.get_secret_value(),
         )
 
-    async def _connect(self, token: str) -> None:
-        """Open both connections, subscribe, and start reading them."""
+    async def _connect(self) -> None:
+        """Open both connections, start reading them, and ask for the instrument.
+
+        The book and the trades are asked for by :meth:`_subscribe`, once the
+        pair's steps are known.
+        """
         import websockets
 
         stack = AsyncExitStack()
@@ -1172,29 +1280,11 @@ class KrakenSource:
                         close_timeout=2,
                     )
                 )
-            await self._sockets["level3"].send(
-                json.dumps(
-                    {
-                        "method": "subscribe",
-                        "params": {
-                            "channel": "level3",
-                            "symbol": [self._symbol],
-                            "depth": self._depth,
-                            "snapshot": True,
-                            "token": token,
-                        },
-                    }
-                )
-            )
             await self._sockets["trade"].send(
                 json.dumps(
                     {
                         "method": "subscribe",
-                        "params": {
-                            "channel": "trade",
-                            "symbol": [self._symbol],
-                            "snapshot": False,
-                        },
+                        "params": {"channel": "instrument", "snapshot": True},
                     }
                 )
             )
@@ -1207,6 +1297,35 @@ class KrakenSource:
             asyncio.create_task(self._read(name, ws))
             for name, ws in self._sockets.items()
         ]
+
+    async def _subscribe(self, token: str) -> None:
+        """Ask for the book, with the token, and for the trades."""
+        await self._sockets["level3"].send(
+            json.dumps(
+                {
+                    "method": "subscribe",
+                    "params": {
+                        "channel": "level3",
+                        "symbol": [self._symbol],
+                        "depth": self._depth,
+                        "snapshot": True,
+                        "token": token,
+                    },
+                }
+            )
+        )
+        await self._sockets["trade"].send(
+            json.dumps(
+                {
+                    "method": "subscribe",
+                    "params": {
+                        "channel": "trade",
+                        "symbol": [self._symbol],
+                        "snapshot": False,
+                    },
+                }
+            )
+        )
 
     async def _read(self, name: str, ws: Any) -> None:
         """Put each frame from one connection on the queue, then its end."""
@@ -1284,7 +1403,7 @@ class KrakenSource:
             "pre_snapshot_trades_skipped": self.pre_snapshot_trades_skipped,
             "synthetic_deleted": self.synthetic_deleted,
             "dropped": self.dropped,
-            **self.grid_seen.fields(),
+            **self.recorded_grid.fields(),
         }
 
 

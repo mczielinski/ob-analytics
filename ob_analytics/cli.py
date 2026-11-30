@@ -27,6 +27,7 @@ lists them.
 from __future__ import annotations
 
 import argparse
+import math
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -91,7 +92,7 @@ def _cmd_process(args: argparse.Namespace) -> None:
     record = _capture_record(root, manifest)
     source_name = _reading_source(args, record)
     source = _build_source(args, source_name)
-    _check_level(args, source, record, root)
+    _check_source(args, source, record, root)
     if manifest is None:
         _process_one(args, source, source_name, args.path, Path(args.output))
         return
@@ -285,7 +286,7 @@ def _cmd_audit(args: argparse.Namespace) -> None:
     source = None
     if source_name is not None:
         source = _build_source(args, source_name)
-        _check_level(args, source, record, root)
+        _check_source(args, source, record, root)
     capture_checks: tuple[Any, ...]
     if manifest is None:
         summary = _audit_one(args, source, source_name, root)
@@ -354,7 +355,8 @@ def _audit_one(
     from ob_analytics.exceptions import ConfigError
 
     if args.from_parquet or source_name is None:
-        return _load_saved_result(path, source=source).audit()
+        saved = _load_saved_result(path, source=source)
+        return _with_tick_size_note(saved.audit(), path, saved.config.tick_size)
 
     # Dropped-message detection reads the venue sequence, which is off by
     # default elsewhere.  Only the fields given are set, so the source's own
@@ -372,7 +374,28 @@ def _audit_one(
     venue_book = None
     if read_venue_book is not None:
         venue_book = read_venue_book(path, result.config)
-    return result.audit(venue_book=venue_book)
+    return _with_tick_size_note(
+        result.audit(venue_book=venue_book), path, result.config.tick_size
+    )
+
+
+def _with_tick_size_note(summary: Any, path: Path, tick_size: float) -> Any:
+    """*summary*, with whether the capture at *path* had its tick size stated.
+
+    A live capture records it in ``meta.json``, and ``process`` keeps that
+    file beside its output.  The note is added only when the run used the
+    recorded tick (*tick_size* is the run's): a run given ``--tick-size``,
+    or a saved result made with it, does not.  Otherwise *summary* is left
+    as it is, and its ``tick_size_stated`` check is skipped.
+    """
+    from dataclasses import replace
+
+    from ob_analytics.capture_record import read_record
+
+    record = read_record(path)
+    if record.tick_size is None or not math.isclose(record.tick_size, tick_size):
+        return summary
+    return replace(summary, tick_size_stated=record.tick_size_stated)
 
 
 #: The source ``process`` and ``audit`` read with when neither ``--source``
@@ -421,27 +444,50 @@ def _saved_or_reading_source(args: argparse.Namespace, record: Any) -> str | Non
     return _reading_source(args, record)
 
 
-def _check_level(
+def _check_source(
     args: argparse.Namespace, source: Any, record: Any, path: Path
 ) -> None:
-    """Stop when ``--source`` reads another level than the capture records."""
+    """Check ``--source`` against what the capture records.
+
+    Stops when it reads another level than the capture's.  Warns when it is
+    not the source the capture records as its reader, and reads with it all
+    the same: a source of the right level may read the files, but a wrong
+    one gives wrong results or fails on them.  A saved result read with
+    ``--from-parquet`` is not read by the source, so only the level is
+    checked.
+    """
     from loguru import logger
 
-    if args.source is None or record.level is None:
+    if args.source is None:
         return
-    level = getattr(source, "level", None)
-    if level is None or str(level) == str(record.level):
+    if record.level is not None:
+        level = getattr(source, "level", None)
+        if level is not None and str(level) != str(record.level):
+            logger.error(
+                "--source {} reads {} data, but the capture in {} is {} (see its "
+                "meta.json); leave out --source to read it with {}",
+                args.source,
+                level,
+                path,
+                record.level,
+                record.reading_source(),
+            )
+            sys.exit(2)
+    reader = record.replay_source
+    if reader is None or getattr(args, "from_parquet", False):
         return
-    logger.error(
-        "--source {} reads {} data, but the capture in {} is {} (see its "
-        "meta.json); leave out --source to read it with {}",
+    if args.source.lower() == reader.lower():
+        return
+    logger.warning(
+        "--source {} is not the source that reads the capture in {}: its "
+        "meta.json names {}. Reading with {} anyway; leave out --source to "
+        "read it with {}",
         args.source,
-        level,
         path,
-        record.level,
-        record.reading_source(),
+        reader,
+        args.source,
+        reader,
     )
-    sys.exit(2)
 
 
 def _settings_flags_given(

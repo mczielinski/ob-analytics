@@ -13,7 +13,9 @@ back, and this module owns those:
 * how many times the venue's sequence started again
   (``sequence_restarts``), which ``audit`` does not count as faults;
 * the instrument's price and size steps (``tick_size``, ``lot_size``), which
-  a replay needs to put prices and sizes on the right grid;
+  a replay needs to put prices and sizes on the right grid, and whether the
+  venue stated each one or the capture fitted it to the values it saw
+  (``tick_size_stated``, ``lot_size_stated``);
 * the version of the file format (``capture_format``), which says the unit of
   the times in the CSV files, and the instrument (``venue``, ``symbol``),
   which a replay puts on every row (see :func:`read_format`).
@@ -87,6 +89,8 @@ TRADE_ORDER = "trade_order"
 SEQUENCE_RESTARTS = "sequence_restarts"
 TICK_SIZE = "tick_size"
 LOT_SIZE = "lot_size"
+TICK_SIZE_STATED = "tick_size_stated"
+LOT_SIZE_STATED = "lot_size_stated"
 LEVEL = "level"
 REPLAY_SOURCE = "replay_source"
 FORMAT = "capture_format"
@@ -154,6 +158,14 @@ class CaptureRecord:
         The instrument's price step, in the quote currency.
     lot_size : float or None
         The instrument's size step, in the base asset.
+    tick_size_stated, lot_size_stated : bool or None
+        ``True`` when the venue stated the step and every value the capture
+        wrote sat on it.  ``False`` when the capture fitted the step to the
+        values it saw: it started from the default grid, or from the venue's
+        step, and made it finer until every value sat on it.  A fitted tick
+        can be finer than the venue's real tick.  A capture written before
+        captures recorded this reads as ``False``, since nothing says the
+        venue stated its step.  ``None`` when the capture records no step.
     level : Level or None
         The capture's resolution (see :class:`~ob_analytics.protocols.Level`).
     replay_source : str or None
@@ -171,6 +183,8 @@ class CaptureRecord:
     sequence_restarts: int = 0
     tick_size: float | None = None
     lot_size: float | None = None
+    tick_size_stated: bool | None = None
+    lot_size_stated: bool | None = None
     level: Level | None = None
     replay_source: str | None = None
 
@@ -243,6 +257,8 @@ def read_record(path: Any) -> CaptureRecord:
     where = record_path(path)
     source = fields.get(SOURCE)
     replay_source = fields.get(REPLAY_SOURCE)
+    tick_size = _step(fields, TICK_SIZE)
+    lot_size = _step(fields, LOT_SIZE)
     return CaptureRecord(
         source=str(source) if source else None,
         feed_type=_enum(fields, FEED_TYPE, FeedType, where),
@@ -251,8 +267,10 @@ def read_record(path: Any) -> CaptureRecord:
         clocks=_enum(fields, CLOCKS, Clocks, where),
         trade_order=_enum(fields, TRADE_ORDER, TradeOrder, where),
         sequence_restarts=_count(fields, SEQUENCE_RESTARTS),
-        tick_size=_step(fields, TICK_SIZE),
-        lot_size=_step(fields, LOT_SIZE),
+        tick_size=tick_size,
+        lot_size=lot_size,
+        tick_size_stated=_stated(fields, TICK_SIZE_STATED, tick_size),
+        lot_size_stated=_stated(fields, LOT_SIZE_STATED, lot_size),
         level=_enum(fields, LEVEL, Level, where),
         replay_source=replay_source
         if isinstance(replay_source, str) and replay_source
@@ -488,6 +506,17 @@ def _step(fields: dict[str, Any], key: str) -> float | None:
     except (TypeError, ValueError):
         return None
     return step if step is not None and math.isfinite(step) and step > 0 else None
+
+
+def _stated(fields: dict[str, Any], key: str, step: float | None) -> bool | None:
+    """Whether the venue stated a recorded step: ``None`` when none is recorded.
+
+    Only ``true`` reads as stated.  A record without the field, written
+    before captures recorded it, reads as fitted.
+    """
+    if step is None:
+        return None
+    return fields.get(key) is True
 
 
 def write_record(folder: Path, fields: dict[str, Any]) -> None:

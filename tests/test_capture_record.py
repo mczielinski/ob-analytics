@@ -78,7 +78,9 @@ class TestReadRecord:
                     "trade_order": "venue",
                     "sequence_restarts": 2,
                     "tick_size": 0.001,
+                    "tick_size_stated": True,
                     "lot_size": 1.0,
+                    "lot_size_stated": False,
                     "level": "L2",
                     "replay_source": "depth_csv",
                     "book_updates": 7,
@@ -95,9 +97,31 @@ class TestReadRecord:
             sequence_restarts=2,
             tick_size=0.001,
             lot_size=1.0,
+            tick_size_stated=True,
+            lot_size_stated=False,
             level=Level.L2,
             replay_source="depth_csv",
         )
+
+    def test_a_record_from_before_stated_steps_reads_as_fitted(self, tmp_path):
+        # Issue #578: nothing says the venue stated an older capture's steps.
+        (tmp_path / "meta.json").write_text('{"tick_size": 0.01, "lot_size": 1e-8}')
+        record = read_record(tmp_path)
+        assert record.tick_size_stated is False
+        assert record.lot_size_stated is False
+
+    @pytest.mark.parametrize("value", ['"yes"', "1", "null"])
+    def test_only_true_reads_as_stated(self, tmp_path, value):
+        (tmp_path / "meta.json").write_text(
+            f'{{"tick_size": 0.01, "tick_size_stated": {value}}}'
+        )
+        assert read_record(tmp_path).tick_size_stated is False
+
+    def test_no_step_recorded_says_nothing_about_stating_it(self, tmp_path):
+        (tmp_path / "meta.json").write_text('{"tick_size_stated": true}')
+        record = read_record(tmp_path)
+        assert record.tick_size_stated is None
+        assert record.lot_size_stated is None
 
     def test_a_file_in_the_capture_finds_it(self, tmp_path):
         (tmp_path / "meta.json").write_text('{"tick_size": 0.001}')
@@ -202,6 +226,9 @@ class TestWriteRecord:
             trade_order=TradeOrder.VENUE,
             tick_size=0.5,
             lot_size=0.1,
+            # The record gives no tick_size_stated, so the steps read as fitted.
+            tick_size_stated=False,
+            lot_size_stated=False,
             level=Level.L2,
             replay_source="depth_csv",
         )

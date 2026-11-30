@@ -73,6 +73,15 @@ The capture writes `orders.csv`, `trades.csv`, `raw.jsonl` and `meta.json`,
 the same files as a [Bitstamp capture](live-capture.md), and replays through
 the same pipeline. The order ids are Kraken's, such as `OTCFZG-YOE2Q-LQKNM3`.
 
+Before it asks for the book, the capture reads the pair's price step and size
+step from Kraken's public `instrument` channel: 0.1 and `1e-8` for BTC/USD.
+`meta.json` records them as `tick_size` and `lot_size`, with
+`tick_size_stated` and `lot_size_stated` set to `true`. If Kraken does not send
+them within 10 seconds, the capture goes on and fits the steps to the prices and
+sizes it writes, and records them as fitted (`false`). The instrument
+message lists every Kraken pair, and `raw.jsonl` keeps it with the other
+frames read before the opening book.
+
 | Kraken sends | `orders.csv` holds |
 |---|---|
 | an order in the opening book | `created` |

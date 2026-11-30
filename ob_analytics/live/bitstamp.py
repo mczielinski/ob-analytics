@@ -142,7 +142,7 @@ class BitstampCapturer:
         self.snapshot_overlap = False
         # The tick and lot size every written price and size sits on, for
         # meta.json: the feed gives neither.
-        self.grid = RecordedGrid()
+        self.recorded_grid = RecordedGrid()
 
     # ---------------------------------------------------------------
     # snapshot
@@ -245,7 +245,7 @@ class BitstampCapturer:
                     "direction": direction,
                     **self._identity,
                 }
-                self.grid.fit(created)
+                self.recorded_grid.fit(created)
                 yield created
 
         logger.info(
@@ -497,7 +497,7 @@ class BitstampCapturer:
             "direction": direction,
             **self._identity,
         }
-        self.grid.fit(ev)
+        self.recorded_grid.fit(ev)
 
         if action == "deleted":
             self._open_orders.pop(order_id, None)
@@ -542,7 +542,7 @@ class BitstampCapturer:
             "direction": side,
             **self._identity,
         }
-        self.grid.fit(trade)
+        self.recorded_grid.fit(trade)
         return trade
 
     # ---------------------------------------------------------------
@@ -564,5 +564,5 @@ class BitstampCapturer:
             "pre_snapshot_skipped": self.pre_snapshot_skipped,
             "pre_snapshot_trades_skipped": self.pre_snapshot_trades_skipped,
             "dropped": self.dropped,
-            **self.grid.fields(),
+            **self.recorded_grid.fields(),
         }

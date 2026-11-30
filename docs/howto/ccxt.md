@@ -68,7 +68,10 @@ A capture is a directory of segments with a `manifest.json` (see
 | `meta.json` | Counts + per-run diagnostics (exchange, tick size, lot size, book updates, errors) |
 
 The tick size and the size step (recorded as `lot_size`) come from CCXT's
-market data. The pipeline reads them from `meta.json`, in Python and in
+market data, and `meta.json` records each as stated (`tick_size_stated`,
+`lot_size_stated`). A venue whose market data gives no step gets one fitted to
+the prices and sizes the capture writes, recorded as fitted, so every capture
+records a tick that its prices sit on. The pipeline reads them from `meta.json`, in Python and in
 `ob-analytics process` and `ob-analytics audit`, so a coin quoted in steps finer
 than a cent keeps its real prices, and a token with a very large supply keeps
 its sizes. If a file's prices are finer than the tick size in use, the loader

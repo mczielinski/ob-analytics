@@ -63,7 +63,7 @@ complete capture on its own, so it replays alone:
 | `seg-NNNN/depth.csv` | L2 captures only, in place of `orders.csv`: one row per price-level change |
 | `seg-NNNN/trades.csv` | Venue-reported trades (informational; pipeline infers fills itself) |
 | `seg-NNNN/raw.jsonl` | The raw WebSocket frames, one per line (omit with `--no-raw`). A value or dict key that JSON cannot hold is written as text (`str(value)`). A frame that JSON cannot hold at all, such as one that refers to itself, is skipped. Neither stops the capture |
-| `seg-NNNN/meta.json` | Segment metadata, the capture record: start/end, counts, per-capturer diagnostics, the source and what it declares about its feed, and the instrument's `tick_size` and `lot_size`, the file format version (`capture_format`), and the instrument's `venue` and `symbol`. When the venue does not give a step, the capture starts from 0.01 and `1e-8` and makes each step finer until every price and size written fits. With `raw.jsonl` on, `raw_text_types` names the types written as text and `n_raw_frames_skipped` counts the skipped frames. `n_raw_frames` counts every frame, skipped ones included, so `raw.jsonl` has `n_raw_frames - n_raw_frames_skipped` lines. The capture logs a warning the first time each happens |
+| `seg-NNNN/meta.json` | Segment metadata, the capture record: start/end, counts, per-capturer diagnostics, the source and what it declares about its feed, and the instrument's `tick_size` and `lot_size`, the file format version (`capture_format`), and the instrument's `venue` and `symbol`. When the venue gives a step, the capture uses it and records it as stated (`tick_size_stated` or `lot_size_stated` is `true`). When the venue does not give a step, the capture starts from 0.01 and `1e-8` and makes each step finer until every price and size written fits, and records it as fitted (`false`). A stated step that a price or size does not fit is made finer too, and is then recorded as fitted. A fitted tick can be finer than the venue's real tick, which makes every count in ticks too large; `audit` says which the capture has. A capture made before captures recorded this reads as fitted. With `raw.jsonl` on, `raw_text_types` names the types written as text and `n_raw_frames_skipped` counts the skipped frames. `n_raw_frames` counts every frame, skipped ones included, so `raw.jsonl` has `n_raw_frames - n_raw_frames_skipped` lines. The capture logs a warning the first time each happens |
 
 ## The file format
 
@@ -98,6 +98,8 @@ They need no `--source`: the capture records the source that reads it back
 (`replay_source`, in `meta.json` and `manifest.json`), such as `depth_csv` for
 a ccxt capture. A capture made by an older version records none and is read
 by the source for its level, or by `bitstamp` when it records no level either.
+A `--source` of another level is refused. A `--source` of the same level that
+is not the recorded one is used, with a warning that names the recorded one.
 `process` writes each segment's results to the folder of the same name under
 `--output` and copies `manifest.json` there. To read one segment in Python,
 pass its book file: `Pipeline().run("/tmp/cap/seg-0001/orders.csv")`.
@@ -114,7 +116,7 @@ yourself, use
 from ob_analytics.capture_record import read_record
 
 record = read_record("/tmp/cap/seg-0001")
-record.tick_size, record.lot_size, record.feed_type
+record.tick_size, record.tick_size_stated, record.lot_size, record.feed_type
 ```
 
 The Bitstamp capturer also pulls a REST order-book snapshot at startup

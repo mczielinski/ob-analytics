@@ -992,6 +992,15 @@ class DataQualitySummary:
         (:data:`~ob_analytics.schemas.SET_ASIDE_ORDERS_ATTR`).  ``None`` when
         the events carry no count, as from a source that does not set orders
         aside or a run saved by an older version, and the check does not run.
+    tick_size_stated : bool or None
+        Whether the venue stated the tick size a live capture recorded
+        (``True``), or the capture fitted it to the prices it saw
+        (``False``).  A fitted tick can be finer than the venue's real tick,
+        and then every count in ticks is too large.  Read from the capture's
+        ``meta.json`` (``tick_size_stated``); a capture written before
+        captures recorded it reads as fitted.  ``None`` when the data records
+        no tick size, as input that is not a live capture, and the check
+        does not run.
     """
 
     feed_type: FeedType
@@ -1031,6 +1040,7 @@ class DataQualitySummary:
     venue_book_first_difference: BookDifference | None = None
     maybe_bad_book_records: int | None = None
     set_aside_orders: int | None = None
+    tick_size_stated: bool | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Return the summary as a plain, JSON-serialisable dict."""
@@ -1075,6 +1085,7 @@ class DataQualitySummary:
             "trades_matched_by_order": self.trades_matched_by_order,
             "maybe_bad_book_records": self.maybe_bad_book_records,
             "set_aside_orders": self.set_aside_orders,
+            "tick_size_stated": self.tick_size_stated,
             "ok": self.ok,
             "checks": [c.to_dict() for c in self.checks],
         }
@@ -1225,6 +1236,29 @@ class DataQualitySummary:
                 "version has no count)"
             )
         return f"{self.set_aside_orders} order(s) off the tick grid"
+
+    def _tick_size(self) -> str:
+        """Where the recorded tick size came from, in words."""
+        if self.tick_size_stated is None:
+            return (
+                "not checked: no capture record was given (ob-analytics audit "
+                "reads it from a live capture's meta.json)"
+            )
+        if self.tick_size_stated:
+            return "stated by the venue"
+        return (
+            "fitted to the prices the capture saw, not stated by the venue; "
+            "it can be finer than the venue's tick, and then counts in ticks "
+            "are too large"
+        )
+
+    def _tick_size_check(self) -> QualityCheck:
+        """The tick-size note, or a skipped one when no tick size is recorded."""
+        if self.tick_size_stated is None:
+            return QualityCheck.skip("tick_size_stated", self._tick_size())
+        return QualityCheck(
+            "tick_size_stated", True, Severity.INFO, f"tick size {self._tick_size()}"
+        )
 
     def _set_aside_check(self) -> QualityCheck:
         """The set-aside-orders check, or a skipped one when nothing was counted."""
@@ -1412,6 +1446,7 @@ class DataQualitySummary:
             *self._clock_checks(),
             self._maybe_bad_book_check(),
             self._set_aside_check(),
+            self._tick_size_check(),
         ]
         order = {Severity.ERROR: 0, Severity.WARNING: 1, Severity.INFO: 2}
         return tuple(sorted(checks, key=lambda c: order[c.severity]))
@@ -1514,6 +1549,7 @@ class DataQualitySummary:
             f"  clock order           : {clock_order}",
             f"  records after a gap   : {self._maybe_bad_book()}",
             f"  orders set aside      : {self._set_aside()}",
+            f"  tick size             : {self._tick_size()}",
             (
                 f"  venue sequence        : {missing} / "
                 f"{self.sequence_out_of_order} out-of-order "
@@ -1713,6 +1749,7 @@ def data_quality_summary(
     clocks: Clocks = Clocks.BOTH,
     trade_order: TradeOrder = TradeOrder.RECEIVE,
     venue_book: BookLevels | None = None,
+    tick_size_stated: bool | None = None,
 ) -> DataQualitySummary:
     """Summarise the data quality of one reconstructed session.
 
@@ -1804,6 +1841,11 @@ def data_quality_summary(
         tables (integer ticks and lots).  The book rebuilt from *events* is
         then compared with it on every price and size of the levels it
         states.  Without it, the ``venue_book`` check is skipped.
+    tick_size_stated : bool or None, optional
+        Whether the venue stated the tick size, as a live capture records it
+        (read it with :func:`~ob_analytics.capture_record.read_record`).
+        ``None``, the default, when the data records no tick size; the
+        ``tick_size_stated`` check is then skipped.
 
     Returns
     -------
@@ -2015,4 +2057,5 @@ def data_quality_summary(
             None if maybe_bad_book is None else int(maybe_bad_book)
         ),
         set_aside_orders=None if set_aside is None else int(set_aside),
+        tick_size_stated=tick_size_stated,
     )

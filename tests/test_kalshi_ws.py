@@ -311,10 +311,10 @@ class TestGrid:
 
     def test_a_price_between_ticks_makes_the_tick_finer(self):
         source = _seeded()
-        source.tick_size = 0.01
+        source.recorded_grid.tick_size = 0.01
         source._apply_delta(_delta(2, "yes", "0.4050", "1.00"))
-        assert source.tick_size == 0.001
-        assert source.tick_size_changes == 1
+        assert source.recorded_grid.tick_size == 0.001
+        assert source.recorded_grid.tick_size_changes == 1
 
 
 class TestSigning:

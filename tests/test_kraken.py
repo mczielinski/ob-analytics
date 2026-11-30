@@ -760,30 +760,52 @@ class TestTrades:
 
 
 class _FakeWs:
-    """One connection: records what is sent, yields *frames*, then stays open."""
+    """One connection: records what is sent, and sends each channel's frames
+    once it is subscribed to, as Kraken does; then stays open.
 
-    def __init__(self, frames: list[str]) -> None:
+    The trades wait a moment after their subscription, so they arrive after
+    the opening book, as on the venue.
+    """
+
+    def __init__(self, frames: dict[str, list[str]]) -> None:
         self.frames = frames
         self.sent: list[dict[str, Any]] = []
+        self._ready: asyncio.Queue[str] = asyncio.Queue()
+        self._later: list[asyncio.Task[None]] = []
 
     async def send(self, text: str) -> None:
-        self.sent.append(json.loads(text))
+        msg = json.loads(text)
+        self.sent.append(msg)
+        if msg["method"] == "subscribe":
+            channel = msg["params"]["channel"]
+            frames = self.frames.get(channel, ())
+            if channel == "trade":
+                self._later.append(asyncio.create_task(self._send_later(frames)))
+            else:
+                for frame in frames:
+                    self._ready.put_nowait(frame)
+
+    async def _send_later(self, frames: Sequence[str]) -> None:
+        await asyncio.sleep(0.05)
+        for frame in frames:
+            self._ready.put_nowait(frame)
 
     def __aiter__(self):
         return self._frames()
 
     async def _frames(self):
-        for frame in self.frames:
-            yield frame
+        while True:
+            yield await self._ready.get()
             await asyncio.sleep(0)
-        await asyncio.Event().wait()
 
 
 class _FakeVenue:
-    def __init__(self, l3: list[str], trades: list[str]) -> None:
+    def __init__(self, l3: list[str], trades: list[str], instrument: list[str]) -> None:
         self.ws = {
-            live_kraken.L3_WS_URL: _FakeWs(l3),
-            live_kraken.TRADE_WS_URL: _FakeWs(trades),
+            live_kraken.L3_WS_URL: _FakeWs({"level3": l3}),
+            live_kraken.TRADE_WS_URL: _FakeWs(
+                {"instrument": instrument, "trade": trades}
+            ),
         }
 
     def connect(self, url: str, **_: Any):
@@ -806,13 +828,58 @@ def _subscribed(channel: str) -> str:
     )
 
 
+def _instrument(**steps: Any) -> str:
+    """An instrument channel snapshot, shaped as Kraken's documentation shows it.
+
+    BTC/USD has a price step of 0.1 and a size step of 1e-8 unless *steps*
+    replaces them; ETH/USD is there so the capture must pick its own pair.
+    The numbers are JSON numbers, as Kraken sends them.
+    """
+    btc = {
+        "symbol": SYMBOL,
+        "base": "BTC",
+        "quote": "USD",
+        "status": "online",
+        "qty_precision": 8,
+        "qty_increment": 0.00000001,
+        "price_precision": 1,
+        "price_increment": 0.1,
+        "cost_precision": 5,
+        "cost_min": 0.5,
+        "marginable": True,
+        "has_index": True,
+        "qty_min": 0.00005,
+        **steps,
+    }
+    eth = {**btc, "symbol": "ETH/USD", "base": "ETH", "price_increment": 0.01}
+    return json.dumps(
+        {
+            "channel": "instrument",
+            "type": "snapshot",
+            "data": {"assets": [], "pairs": [eth, btc]},
+        }
+    )
+
+
 def _run_capture(
-    monkeypatch, out: Path, l3: list[str], trades: Sequence[str] = ()
+    monkeypatch,
+    out: Path,
+    l3: list[str],
+    trades: Sequence[str] = (),
+    instrument: Sequence[str] | None = None,
 ) -> tuple[_FakeVenue, Any]:
-    """Run one capture segment against a fake Kraken sending *l3* and *trades*."""
+    """Run one capture segment against a fake Kraken sending *l3* and *trades*.
+
+    The instrument channel sends *instrument*: by default, a snapshot that
+    gives BTC/USD a tick of 0.1.
+    """
     import websockets
 
-    venue = _FakeVenue(l3=l3, trades=[_subscribed("trade"), *trades])
+    if instrument is None:
+        instrument = [_subscribed("instrument"), _instrument()]
+    venue = _FakeVenue(
+        l3=l3, trades=[_subscribed("trade"), *trades], instrument=list(instrument)
+    )
     monkeypatch.setattr(websockets, "connect", venue.connect)
 
     def fetch_token(api_key: str, api_secret: str) -> str:
@@ -948,7 +1015,15 @@ class TestCapture:
             "snapshot": True,
             "token": TOKEN,
         }
-        (trade,) = venue.ws[live_kraken.TRADE_WS_URL].sent
+        instrument, leave, trade = venue.ws[live_kraken.TRADE_WS_URL].sent
+        assert instrument == {
+            "method": "subscribe",
+            "params": {"channel": "instrument", "snapshot": True},
+        }
+        assert leave == {
+            "method": "unsubscribe",
+            "params": {"channel": "instrument"},
+        }
         assert trade["params"]["channel"] == "trade"
         assert "token" not in trade["params"]
 
@@ -974,8 +1049,12 @@ class TestCapture:
         assert meta["trade_attribution"] == "maker_only"
         assert meta["checksum_checks"] == 3
         assert meta["checksum_failures"] == 0
-        # Every price sits on the default cent grid, so it stays.
-        assert meta["tick_size"] == 0.01
+        # The instrument channel gives BTC/USD a tick of 0.1, and every price
+        # sits on it, so the tick is recorded as stated.
+        assert meta["tick_size"] == 0.1
+        assert meta["tick_size_stated"] is True
+        assert meta["lot_size"] == 1e-8
+        assert meta["lot_size_stated"] is True
 
     def test_the_capture_replays_through_the_pipeline(self, capture):
         out, _ = capture
@@ -996,3 +1075,86 @@ class TestCapture:
                 text = path.read_text(errors="replace")
                 for secret in (API_KEY, API_SECRET, TOKEN):
                     assert secret not in text, path.name
+
+
+class TestStatedSteps:
+    """Issue #578: the capture records the pair's tick and lot from Kraken's
+    instrument channel, and says whether each was stated or fitted."""
+
+    BOOK_FRAMES = (_subscribed("level3"), json.dumps(_snapshot(BOOK)))
+
+    def _meta(self, monkeypatch, tmp_path, **kwargs: Any) -> dict[str, Any]:
+        out = tmp_path / "cap"
+        _, result = _run_capture(monkeypatch, out, l3=list(self.BOOK_FRAMES), **kwargs)
+        assert result.capture_error is None, result.capture_error
+        return json.loads((out / "meta.json").read_text())
+
+    def test_the_stated_tick_reaches_the_record(self, monkeypatch, tmp_path):
+        from ob_analytics.capture_record import read_record
+
+        self._meta(monkeypatch, tmp_path)
+        record = read_record(tmp_path / "cap")
+        assert record.tick_size == 0.1
+        assert record.tick_size_stated is True
+        assert record.lot_size_stated is True
+
+    def test_the_older_tick_size_name_is_read_too(self, monkeypatch, tmp_path):
+        text = json.loads(_instrument(tick_size=0.1))
+        for pair in text["data"]["pairs"]:
+            del pair["price_increment"]
+        meta = self._meta(
+            monkeypatch,
+            tmp_path,
+            instrument=[_subscribed("instrument"), json.dumps(text)],
+        )
+        assert meta["tick_size"] == 0.1
+        assert meta["tick_size_stated"] is True
+
+    def test_a_price_off_the_stated_tick_makes_it_fitted(self, monkeypatch, tmp_path):
+        meta = self._meta(
+            monkeypatch,
+            tmp_path,
+            instrument=[_subscribed("instrument"), _instrument(price_increment=1)],
+        )
+        # BOOK has 100.5, which is not on a tick of 1.
+        assert meta["tick_size"] == 0.1
+        assert meta["tick_size_changes"] == 1
+        assert meta["tick_size_stated"] is False
+        assert meta["lot_size_stated"] is True
+
+    def test_a_pair_not_listed_is_fitted(self, monkeypatch, tmp_path):
+        text = json.loads(_instrument())
+        text["data"]["pairs"] = text["data"]["pairs"][:1]
+        meta = self._meta(
+            monkeypatch,
+            tmp_path,
+            instrument=[_subscribed("instrument"), json.dumps(text)],
+        )
+        assert meta["tick_size"] == 0.01
+        assert meta["tick_size_stated"] is False
+        assert meta["lot_size_stated"] is False
+
+    def test_a_refused_instrument_channel_is_fitted(self, monkeypatch, tmp_path):
+        refused = json.dumps(
+            {"method": "subscribe", "success": False, "error": "Unavailable"}
+        )
+        meta = self._meta(monkeypatch, tmp_path, instrument=[refused])
+        assert meta["tick_size"] == 0.01
+        assert meta["tick_size_stated"] is False
+
+    def test_no_instrument_message_in_time_is_fitted(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(live_kraken, "INSTRUMENT_TIMEOUT_SECONDS", 0.05)
+        meta = self._meta(monkeypatch, tmp_path, instrument=[])
+        assert meta["tick_size"] == 0.01
+        assert meta["tick_size_stated"] is False
+
+    def test_the_audit_says_the_tick_was_stated(
+        self, monkeypatch, tmp_path, cli_runner
+    ):
+        self._meta(monkeypatch, tmp_path)
+        r = cli_runner("audit", str(tmp_path / "cap" / "orders.csv"), "--json")
+        assert r.returncode == 0, r.stdout + r.stderr
+        report = json.loads(r.stdout)
+        assert report["tick_size_stated"] is True
+        (check,) = [c for c in report["checks"] if c["name"] == "tick_size_stated"]
+        assert "stated" in check["detail"]

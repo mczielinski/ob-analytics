@@ -9,6 +9,7 @@ or a socket.
 from __future__ import annotations
 
 import importlib.util
+from collections.abc import Callable
 from pathlib import Path
 
 import pandas as pd
@@ -2656,6 +2657,17 @@ class TestUnmappableMessages:
         assert json.loads((out / "meta.json").read_text())["dropped"] == 1
 
 
+class _VenueWithInfo(_FakeExchangeCls):
+    """An L2 venue whose ``info()`` (cryptofeed's venue data) is *info*."""
+
+    def __init__(self, info: Callable[[], dict]) -> None:
+        super().__init__("fakel2", {"l2_book": "depth", "trades": "trade"})
+        self._info = info
+
+    def info(self) -> dict:
+        return self._info()
+
+
 class TestRecordedGrid:
     """cryptofeed gives no tick or lot size, so a capture records the grid
     every written price and size sits on, and the replay reads it (#500)."""
@@ -2680,6 +2692,38 @@ class TestRecordedGrid:
         assert meta["lot_size"] == 1e-8
         assert meta["tick_size_changes"] == 0
         assert meta["lot_size_changes"] == 0
+
+    def test_a_tick_cryptofeed_knows_is_stated(self, tmp_path):
+        # Issue #578: cryptofeed keeps some venues' ticks, from their symbol
+        # lists (Coinbase's quote_increment, say).
+        venue = _VenueWithInfo(
+            lambda: {"tick_size": {"BTC-USD": "0.1", "ETH-USD": "0.01"}}
+        )
+        script = [
+            ("l2_book", _FakeBook({"bid": {100.5: 5.0}, "ask": {}}, delta=None)),
+        ]
+        meta, _ = self._capture(tmp_path, venue, script)
+        assert (meta["tick_size"], meta["tick_size_stated"]) == (0.1, True)
+        assert meta["lot_size_stated"] is False
+
+    def test_a_venue_with_no_tick_is_fitted(self, tmp_path):
+        venue = _VenueWithInfo(lambda: {"instrument_type": {}})
+        script = [
+            ("l2_book", _FakeBook({"bid": {100.5: 5.0}, "ask": {}}, delta=None)),
+        ]
+        meta, _ = self._capture(tmp_path, venue, script)
+        assert (meta["tick_size"], meta["tick_size_stated"]) == (0.01, False)
+
+    def test_a_tick_that_cannot_be_read_is_fitted(self, tmp_path):
+        def broken():
+            raise RuntimeError("no symbols")
+
+        venue = _VenueWithInfo(broken)
+        script = [
+            ("l2_book", _FakeBook({"bid": {100.5: 5.0}, "ask": {}}, delta=None)),
+        ]
+        meta, _ = self._capture(tmp_path, venue, script)
+        assert meta["tick_size_stated"] is False
 
     def test_a_finer_trade_price_makes_the_l3_tick_finer(self, tmp_path):
         from ob_analytics.pipeline import Pipeline

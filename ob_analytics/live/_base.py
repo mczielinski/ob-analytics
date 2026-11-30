@@ -9,6 +9,7 @@ benefits.
 
 from __future__ import annotations
 
+import math
 from collections.abc import AsyncIterator, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -17,7 +18,12 @@ from typing import Any, Protocol, runtime_checkable
 import pandas as pd
 
 from ob_analytics._utils import off_tick_grid
-from ob_analytics.capture_record import LOT_SIZE, TICK_SIZE
+from ob_analytics.capture_record import (
+    LOT_SIZE,
+    LOT_SIZE_STATED,
+    TICK_SIZE,
+    TICK_SIZE_STATED,
+)
 from ob_analytics.config import InstrumentGrid
 from ob_analytics.exceptions import ObAnalyticsError
 from ob_analytics.protocols import Clocks, Source
@@ -256,55 +262,113 @@ def step_for(value: float, step: float | None) -> float | None:
     return current
 
 
+def _a_step(value: float | None) -> float | None:
+    """*value* as a step, or ``None`` when it is not a finite number above zero."""
+    if value is None or isinstance(value, bool):
+        return None
+    step = float(value)
+    return step if math.isfinite(step) and step > 0 else None
+
+
 @dataclass
 class RecordedGrid:
     """The tick and lot size a live source records in ``meta.json``.
 
-    For a source whose venue gives no tick or lot size.  The steps start at
-    the grid the replay would use without them (:class:`InstrumentGrid`), and
-    :meth:`fit` makes them finer, as :func:`step_for` does, until every price
-    and size the capture writes sits on them.  :meth:`fields` gives the
-    ``meta.json`` fields, so the replay reads every value on the right grid.
+    A source whose venue gives its instrument's tick or lot size states it
+    with :meth:`state`.  A step the venue does not give starts at the grid
+    the replay would use without one (:class:`InstrumentGrid`).  :meth:`fit`
+    makes a step finer, as :func:`step_for` does, until every price and size
+    the capture writes sits on it.  :meth:`fields` gives the ``meta.json``
+    fields, so the replay reads every value on the right grid.
+
+    A step is recorded as stated only when the venue gave it and every value
+    sat on it.  A step made finer to fit a value is recorded as fitted, even
+    when it started from the venue's step, since the venue's step was then
+    wrong for this capture.
 
     Attributes
     ----------
     tick_size, lot_size : float
-        The steps fitted so far.
+        The steps so far.
     tick_size_changes, lot_size_changes : int
         How many times each step was made finer.
+    tick_size_stated, lot_size_stated : bool
+        Whether each step is the one the venue stated.
     """
 
     tick_size: float = InstrumentGrid.tick_size
     lot_size: float = InstrumentGrid.lot_size
     tick_size_changes: int = 0
     lot_size_changes: int = 0
+    tick_size_stated: bool = False
+    lot_size_stated: bool = False
+    _fitted_any: bool = field(default=False, init=False, repr=False, compare=False)
+
+    def state(
+        self, *, tick_size: float | None = None, lot_size: float | None = None
+    ) -> None:
+        """Set the steps the venue gives for the instrument.
+
+        A step given as ``None``, or that is not a finite number above zero,
+        is left as it is, and stays fitted.  A lot size finer than
+        :data:`FINEST_STEP` is recorded as that step, and as fitted, since it
+        is then not the venue's: the replay counts sizes in whole lots in an
+        int64, and a finer lot holds too few units.
+
+        Raises
+        ------
+        RuntimeError
+            If a value was fitted already: the stated step could then miss a
+            value written before it.
+        """
+        if self._fitted_any:
+            raise RuntimeError(
+                "RecordedGrid.state() must be called before fit(): a value "
+                "was written before the venue's step was known."
+            )
+        tick = _a_step(tick_size)
+        if tick is not None:
+            self.tick_size = tick
+            self.tick_size_stated = True
+        lot = _a_step(lot_size)
+        if lot is not None:
+            self.lot_size = max(lot, FINEST_STEP)
+            self.lot_size_stated = lot >= FINEST_STEP
 
     def fit(self, event: EventDict) -> None:
         """Make the steps fine enough for *event*'s price and size.
 
         The size is ``volume`` on every row.  A row with neither price nor
-        size (a raw frame) changes nothing.
+        size (a raw frame) changes nothing.  A step made finer is no longer
+        the stated one.
         """
         price = event.get("price")
+        size = event.get("volume")
+        if price is None and size is None:
+            return
+        self._fitted_any = True
         if price is not None:
             tick = step_for(price, self.tick_size)
             if tick is not None and tick != self.tick_size:
                 self.tick_size = tick
                 self.tick_size_changes += 1
-        size = event.get("volume")
+                self.tick_size_stated = False
         if size is not None:
             lot = step_for(size, self.lot_size)
             if lot is not None and lot != self.lot_size:
                 self.lot_size = lot
                 self.lot_size_changes += 1
+                self.lot_size_stated = False
 
     def fields(self) -> dict[str, Any]:
-        """Return the ``meta.json`` fields: both steps and their change counts."""
+        """Return the ``meta.json`` fields: each step, its changes, and whether it was stated."""
         return {
             TICK_SIZE: self.tick_size,
             "tick_size_changes": self.tick_size_changes,
+            TICK_SIZE_STATED: self.tick_size_stated,
             LOT_SIZE: self.lot_size,
             "lot_size_changes": self.lot_size_changes,
+            LOT_SIZE_STATED: self.lot_size_stated,
         }
 
 
@@ -352,13 +416,20 @@ class LiveSource(Source, Protocol):
     to ``orders.csv``; :attr:`~ob_analytics.protocols.Level.L2` → price-level
     depth updates to ``depth.csv``.
 
-    A live source MAY declare ``replay_source``: the name of the offline
-    source that reads its capture back.  The capture writes it to
-    ``meta.json``, and ``ob-analytics process`` and ``audit`` read with that
-    source when ``--source`` is not given.  Without it, the reader is the
+    A live source SHOULD declare ``replay_source``: the name of the offline
+    source that reads its capture back.  Every built-in live-only source
+    does; Bitstamp, which also replays files, reads its own captures.  The
+    capture writes it to ``meta.json``.  ``ob-analytics process`` and
+    ``audit`` read with that source when ``--source`` is not given, and warn
+    when ``--source`` names another one.  Without it, the reader is the
     source itself when it also replays files, and otherwise the source that
     reads the capture's files at its level (see
     :func:`~ob_analytics.capture_record.replay_source_of`).
+
+    A live source whose venue gives its instrument's tick and lot size
+    states them on a :class:`RecordedGrid` before it writes any row, and
+    ``meta.json`` records each as stated.  A step the venue does not give is
+    fitted to the values the capture writes, and recorded as fitted.
 
     Implementors only worry about parsing. Persistence, raw-frame archival,
     and signal handling live in ``ob_analytics.live._runner``.
