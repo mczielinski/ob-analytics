@@ -128,10 +128,31 @@ class Scene:
 
     @cached_property
     def per_order_book(self) -> Any:
-        """The book at ``zoom_end`` rebuilt from the events, or ``None``."""
+        """The book at ``zoom_end`` rebuilt from the events, or ``None``.
+
+        Uncrossed: an order on the wrong side of the touch is left out, as
+        on the L2 book (see :attr:`crossed_note`).
+        """
         if not self.classified:
             return None
-        return order_book(self.events, at=self.zoom_end)
+        return order_book(self.events, at=self.zoom_end, uncross=True)
+
+    @cached_property
+    def crossed_note(self) -> str:
+        """What uncrossing :attr:`per_order_book` left out, or ``""``."""
+        book = self.per_order_book
+        if book is None:
+            return ""
+        crossed = order_book(self.events, at=self.zoom_end)
+        left_out = [
+            f"{n} {side} order{'s' if n > 1 else ''} priced {where}"
+            for n, side, where in (
+                (len(crossed.asks) - len(book.asks), "ask", "below the best bid"),
+                (len(crossed.bids) - len(book.bids), "bid", "above the best ask"),
+            )
+            if n
+        ]
+        return f"The L3 book leaves out {' and '.join(left_out)}." if left_out else ""
 
     @cached_property
     def lifecycles(self) -> pd.DataFrame:
@@ -368,12 +389,22 @@ def _book(level: Level) -> Binder:
     """The book faces read the book of their own level (see ``book_snapshot``)."""
 
     def bind(s: Scene) -> Binding:
-        book = s.price_level_book if level is L2 else s.per_order_book
-        return _bound(
-            _data.prepare_book_snapshot_data,
-            order_book=book,
-            level=level,
-        )
+        if level is L2:
+            return _bound(
+                _data.prepare_book_snapshot_data,
+                order_book=s.price_level_book,
+                level=level,
+            )
+
+        def prepare(**kwargs: Any) -> dict:
+            data = _data.prepare_book_snapshot_data(**kwargs)
+            # The card says which crossed orders the scene's book left out; a
+            # book the caller passed in its place is drawn as it is.
+            if kwargs.get("order_book") is s.per_order_book:
+                data["note"] = s.crossed_note
+            return data
+
+        return _bound(prepare, order_book=s.per_order_book, level=level)
 
     return bind
 

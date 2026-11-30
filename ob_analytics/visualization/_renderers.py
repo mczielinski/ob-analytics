@@ -156,9 +156,9 @@ def renders(concept: str, level: Level | None, backend: str) -> Callable[[_Fn], 
 
     The decorator returns the function unchanged, so one function can be
     registered at more than one coordinate by stacking the decorator.  A
-    built-in backend module binds *backend* once with
-    :func:`functools.partial` and writes ``@renders("trade_tape", L2)``
-    above each renderer.
+    built-in backend module binds *backend* once, with
+    :func:`functools.partial` or a decorator of its own, and writes
+    ``@renders("trade_tape", L2)`` above each renderer.
 
     Parameters
     ----------

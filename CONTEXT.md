@@ -136,9 +136,10 @@ _Avoid_: raw, unmodified, as-is
 
 **Uncross**:
 Remove crossed resting orders so a book reads `best_bid < best_ask`. A display
-choice, never the default, with one exception: the L3 face of a book replay
-uncrosses by default, so that it shows the same market as the L2 face, which
-the depth table already uncrosses.
+choice, never the default, with two exceptions: the L3 face of a book replay,
+and the L3 book snapshot and depth chart drawn by the gallery and
+`plot_result`, uncross by default. So they show the same market as the L2
+faces, which the depth table already uncrosses.
 
 ## The book
 

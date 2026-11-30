@@ -629,12 +629,14 @@ duplicate ids, pre-existing orders and sequence faults.
 
 **Faithful**
 : Replayed exactly as the feed states it, crossed resting orders included.
-The default, except on the L3 face of a book replay (see *Uncross*).
+The default, except on the L3 faces of the book replay, and of the book
+snapshot and depth chart in the gallery (see *Uncross*).
 
 **Uncross**
 : Remove crossed resting orders so a book reads `best_bid < best_ask`. A
 display choice (`uncross=`), never the default, except on the L3 face of a
-book replay.
+book replay and on the L3 book snapshot and depth chart that the gallery and
+`plot_result` draw. The gallery card says how many orders were left out.
 
 **Stale order**
 : A resting order that a trade printed through, and that the venue did not

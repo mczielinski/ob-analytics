@@ -1201,7 +1201,9 @@ class TestBookFacesReadTheirOwnLevel:
     """The L2 book snapshot and depth chart read the depth table; the L3 faces
     read the per-order book.  On a LOBSTER file with too few levels the
     per-order book keeps orders that were cancelled outside those levels and
-    crosses, while the depth table, read from the orderbook file, does not."""
+    crosses, while the depth table, read from the orderbook file, does not.
+    The L3 faces draw the uncrossed per-order book, and their card says what
+    it left out (#585)."""
 
     @staticmethod
     def _crossing_lobster_result(tmp_path):
@@ -1229,15 +1231,29 @@ class TestBookFacesReadTheirOwnLevel:
         assert list(data["asks"]["price"]) == [pytest.approx(102.00)]
 
     @pytest.mark.parametrize("key", ["book_snapshot", "depth_chart"])
-    def test_the_l3_face_still_shows_the_per_order_book(self, tmp_path, key) -> None:
+    def test_the_l3_face_leaves_out_the_stale_order(self, tmp_path, key) -> None:
         model = build_gallery_model(self._crossing_lobster_result(tmp_path))
 
         data = self._face(model, key, Level.L3)
 
         # The ask at 101.00 was cancelled outside the one requested level, so
-        # the per-order book still holds it, under the bid at 101.50.
-        assert pytest.approx(101.00) in list(data["asks"]["price"])
+        # the per-order book still holds it, under the bid at 101.50.  The
+        # face leaves it out, older than the bid, and the card says so.
+        assert pytest.approx(101.00) not in list(data["asks"]["price"])
         assert pytest.approx(101.50) in list(data["bids"]["price"])
+        assert (
+            data["note"]
+            == "The L3 book leaves out 1 ask order priced below the best bid."
+        )
+
+    def test_the_card_says_what_the_l3_faces_left_out(self, tmp_path) -> None:
+        result = self._crossing_lobster_result(tmp_path)
+
+        page = generate_gallery(result, tmp_path / "g", backends=["matplotlib"])
+
+        # Once on the book snapshot card and once on the depth chart card.
+        text = page.read_text()
+        assert text.count("The L3 book leaves out 1 ask order priced below") == 2
 
 
 class TestDisplayUnitsPreserveFaces:

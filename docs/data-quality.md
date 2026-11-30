@@ -224,6 +224,9 @@ fig = plot("book_snapshot", level="L3",
            **prepare.book_snapshot(order_book=display, level="L3"))
 ```
 
+The gallery and `plot_result` do this for you on the L3 book snapshot and
+depth chart, and the gallery card says how many orders it left out.
+
 Uncrossing applies to orders the rule the depth summary applies to price
 levels: at the crossed (or locked) touch it **trusts the fresher quote** and
 evicts the older, stale opposing order, repeating until the sides no longer

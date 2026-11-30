@@ -336,7 +336,12 @@ def bokeh_depth_heatmap(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
                 "y": depth["price"],
                 "t": color_t,
                 "volume": vol,
-                "alpha": np.where(vol > 0, 0.8, 0.1),
+                # Faint under one unit, as on the other backends.  The
+                # constant is temporary: a limit read from the data replaces
+                # it on all three (#581).
+                "alpha": np.where(
+                    depth["volume"].isna(), 0.0, np.where(vol < 1, 0.1, 0.8)
+                ),
             }
         )
         fig.scatter(
@@ -437,6 +442,12 @@ def bokeh_depth_heatmap(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
         fig.yaxis.ticker = FixedTicker(ticks=list(price_ticks))
 
     _maybe_legend(fig)
+    if fig.legend:
+        # The levels fill the plot, so the legend goes outside it, in one row
+        # under the time axis; the colour bar takes the right.
+        legend = fig.legend[0]
+        legend.orientation = "horizontal"
+        fig.add_layout(legend, "below")
     return fig
 
 
