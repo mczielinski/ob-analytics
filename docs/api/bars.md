@@ -39,6 +39,8 @@ of your own.
 
 ::: ob_analytics.bars.bars
 
+::: ob_analytics.bars.volume_profile
+
 ::: ob_analytics.bars.register_bar_rule
 
 ::: ob_analytics.bars.list_bar_rules

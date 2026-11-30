@@ -65,6 +65,7 @@ __all__ = [
     "VPIN_BUCKETS_PER_DAY",
     "KyleLambdaResult",
     "VpinResult",
+    "cumulative_signed_volume",
     "kyle_lambda",
     "trade_imbalance",
     "trade_imbalance_by_window",
@@ -816,6 +817,72 @@ def trade_imbalance(
         Also if *trades* is empty.
     """
     return _trade_imbalance_windows(trades, window, sign_method, quotes)[0]
+
+
+def cumulative_signed_volume(
+    trades: pd.DataFrame,
+    *,
+    sign_method: str | None = None,
+    quotes: pd.DataFrame | None = None,
+) -> pd.DataFrame:
+    """Compute the running sum of buy volume minus sell volume, trade by trade.
+
+    Each trade adds its size when the taker bought and subtracts it when the
+    taker sold, so the running sum rises while buyers take liquidity and
+    falls while sellers do.  It is the cumulative form of the
+    ``signed_volume`` of :func:`trade_imbalance`, without windows.
+
+    Works on feeds without a native aggressor side, as
+    :func:`trade_imbalance` does (see *sign_method*).
+
+    Parameters
+    ----------
+    trades : pandas.DataFrame
+        Trades with ``timestamp``, ``price`` and ``volume``.  A ``direction``
+        column (``"buy"`` / ``"sell"``) is used when present; otherwise it is
+        inferred — see *sign_method*.
+    sign_method : str, optional
+        How to obtain the buy/sell split, as in :func:`trade_imbalance`.
+    quotes : pandas.DataFrame, optional
+        Quote frame for ``sign_method="lee_ready"``, as in
+        :func:`trade_imbalance`.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per trade, in time order: ``timestamp``, ``signed_volume``
+        (the trade's size, positive for a buy and negative for a sell) and
+        ``cumulative_signed_volume`` (the running sum up to and including the
+        trade).  Both sizes are in the instrument's own units (BTC, shares or
+        contracts), whether the trades hold integer lots or display sizes.
+
+    Raises
+    ------
+    ConfigError
+        If required columns are missing, or the sizes are integer lots and
+        the frame carries no ``lot_size``.  Also if *trades* is empty.
+    """
+    validate_columns(
+        trades, {"timestamp", "price", "volume"}, "cumulative_signed_volume"
+    )
+    validate_non_empty(trades, "cumulative_signed_volume")
+    sizes = size_scale(trades, "cumulative_signed_volume")
+    trades = resolve_direction(
+        trades,
+        sign_method=sign_method,
+        quotes=quotes,
+        context="cumulative_signed_volume",
+    )
+    trades = trades.sort_values("timestamp", kind="stable")
+    sign = np.where(trades["direction"].to_numpy() == "buy", 1.0, -1.0)
+    signed = trades["volume"].to_numpy(dtype=np.float64) * sign / sizes
+    return pd.DataFrame(
+        {
+            "timestamp": trades["timestamp"].to_numpy(),
+            "signed_volume": signed,
+            "cumulative_signed_volume": np.cumsum(signed),
+        }
+    )
 
 
 def _trade_imbalance_windows(

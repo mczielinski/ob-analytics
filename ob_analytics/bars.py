@@ -37,6 +37,7 @@ by name, with no edit to this module.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from importlib.metadata import EntryPoint
@@ -67,6 +68,7 @@ __all__ = [
     "list_bar_rules",
     "load_bar_rule_plugins",
     "register_bar_rule",
+    "volume_profile",
 ]
 
 #: The entry-point group a third-party package advertises a bar rule under,
@@ -504,6 +506,129 @@ def bars(
         if step in trades.attrs:
             out.attrs[step] = trades.attrs[step]
     return out
+
+
+def volume_profile(
+    trades: pd.DataFrame,
+    *,
+    price_bins: int = 50,
+    sign_method: str | None = None,
+    quotes: pd.DataFrame | None = None,
+) -> pd.DataFrame:
+    """Measure the traded volume at each price: the volume profile.
+
+    The traded price range is cut into at most *price_bins* bins of equal
+    width, and each bin sums the size traded at its prices, split by
+    aggressor side.  The width is a whole number of price steps, so every
+    bin holds the same number of prices.  The step is the tick size when the
+    frame says it (integer ticks always do; display prices do when
+    ``tick_size`` is on the frame's ``attrs``), and otherwise the smallest
+    gap between two traded prices.  Every bin from the lowest traded price
+    to the highest is returned, so a price range where nothing traded shows
+    as zero.
+
+    Parameters
+    ----------
+    trades : pandas.DataFrame
+        Trades with ``timestamp``, ``price`` and ``volume``.  A
+        ``direction`` column (``"buy"`` / ``"sell"``) is used when present;
+        otherwise it is inferred, as in
+        :func:`~ob_analytics.flow_toxicity.trade_imbalance` (see
+        *sign_method*).
+    price_bins : int, optional
+        The most bins to cut the traded price range into.  Default ``50``.
+        Fewer are returned when the range holds fewer price steps.
+    sign_method : str or None, optional
+        How to classify the aggressor side: ``None`` (the default) keeps a
+        ``direction`` column if the frame has one and otherwise classifies,
+        ``"tick"`` or ``"lee_ready"`` always classify.  See
+        :func:`~ob_analytics.trade_sign.resolve_direction`.
+    quotes : pandas.DataFrame, optional
+        Book snapshots for the Lee–Ready classifier, such as a pipeline
+        ``depth_summary``.  Only read when the aggressor side has to be
+        classified.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per price bin, lowest price first:
+
+        * ``price_low`` / ``price_high`` — the bin's edges, in the quote
+          currency.  A bin holds the prices from ``price_low`` up to, but
+          not including, ``price_high``.
+        * ``buy_volume`` / ``sell_volume`` / ``volume`` — the size traded in
+          the bin by buyers, by sellers and in total, in the instrument's
+          own units (BTC, shares or contracts).
+        * ``n_trades`` — the number of trades in the bin.
+
+        Prices and sizes are in the instrument's units whether the trades
+        hold integer ticks and lots or display prices and sizes.
+
+    Raises
+    ------
+    ConfigError
+        If required columns are missing, *trades* is empty, *price_bins* is
+        below one, or the trades hold integer ticks or lots and the frame
+        carries no ``tick_size`` or ``lot_size``.
+    """
+    validate_columns(trades, {"timestamp", "price", "volume"}, "volume_profile")
+    validate_non_empty(trades, "volume_profile")
+    if int(price_bins) < 1:
+        raise ConfigError(
+            f"volume_profile: price_bins must be at least 1, not {price_bins}."
+        )
+    prices = price_scale(trades, "volume_profile")
+    sizes = size_scale(trades, "volume_profile")
+    trades = resolve_direction(
+        trades, sign_method=sign_method, quotes=quotes, context="volume_profile"
+    )
+
+    price = trades["price"].to_numpy(dtype=np.float64)
+    step = _price_step(trades, price)
+    # Whole steps from the lowest price: rounding to the step, not dividing
+    # by a bin width, so a display price a rounding error off its tick still
+    # lands in its own bin.
+    low = float(price.min())
+    steps = np.rint((price - low) / step).astype(np.int64)
+    span = int(steps.max())
+    steps_per_bin = max(1, -(-(span + 1) // int(price_bins)))
+    count = span // steps_per_bin + 1
+    index = steps // steps_per_bin
+    edges = low + step * steps_per_bin * np.arange(count + 1)
+
+    volume = trades["volume"].to_numpy(dtype=np.float64) / sizes
+    buy = (trades["direction"] == "buy").to_numpy()
+    return pd.DataFrame(
+        {
+            "price_low": edges[:-1] / prices,
+            "price_high": edges[1:] / prices,
+            "buy_volume": np.bincount(index, weights=volume * buy, minlength=count),
+            "sell_volume": np.bincount(index, weights=volume * ~buy, minlength=count),
+            "volume": np.bincount(index, weights=volume, minlength=count),
+            "n_trades": np.bincount(index, minlength=count),
+        }
+    )
+
+
+def _price_step(trades: pd.DataFrame, price: np.ndarray) -> float:
+    """The price step of *trades*, in the frame's own units.
+
+    One for integer ticks; the frame's ``tick_size`` for display prices that
+    carry one.  Otherwise the smallest gap between two traded prices, or, for
+    a single price, a ten-thousandth of its size.
+    """
+    if pd.api.types.is_integer_dtype(trades["price"]):
+        return 1.0
+    tick_size = trades.attrs.get("tick_size")
+    if tick_size is not None:
+        return float(tick_size)
+    # Rounded first, so a float-noise gap such as 0.1 + 0.2 against 0.3 is no step.
+    distinct = np.unique([float(f"{p:.12g}") for p in price[np.isfinite(price)]])
+    gaps = np.diff(distinct)
+    if gaps.size:
+        return float(gaps.min())
+    size = abs(float(price[0]))
+    return 10.0 ** (math.floor(math.log10(size)) - 4) if size > 0 else 1.0
 
 
 def _threshold_scale(trades: pd.DataFrame, units: tuple[str, ...]) -> float:

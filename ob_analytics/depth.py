@@ -22,12 +22,14 @@ from ob_analytics import _depth_replay, _engine_frames
 from ob_analytics._utils import (
     decimal_places,
     epoch_ns,
+    fixed_window,
     lots_to_size,
     price_scale,
     require_per_order_events,
     size_scale,
     size_to_lots,
     validate_non_empty,
+    window_start,
 )
 from ob_analytics.book import BookSnapshot
 from ob_analytics.config import PipelineConfig
@@ -56,6 +58,7 @@ __all__ = [
     "micro_price",
     "price_level_snapshots",
     "price_level_volume",
+    "quoted_spread",
     "readable_quotes",
     "summarize_depth",
 ]
@@ -1138,6 +1141,9 @@ def price_level_snapshots(
 def get_spread(quotes: pd.DataFrame) -> pd.DataFrame:
     """Extract the bid/ask spread from the quotes.
 
+    This function returns the best bid and ask quotes, one row each time
+    they change; :func:`quoted_spread` returns the width of the spread.
+
     Parameters
     ----------
     quotes : pandas.DataFrame
@@ -1178,6 +1184,115 @@ def get_spread(quotes: pd.DataFrame) -> pd.DataFrame:
         != 0
     ).any(axis=1)
     return spread[changes]
+
+
+def quoted_spread(
+    quotes: pd.DataFrame, *, window: str | pd.Timedelta | None = None
+) -> pd.DataFrame:
+    """Measure the quoted spread, best ask minus best bid, through time.
+
+    :func:`get_spread` returns the best bid and ask quotes as they change;
+    this function returns the width of the spread itself, in the quote
+    currency and in basis points of the mid-price.
+
+    Only quotes that can be read as a price count
+    (:func:`readable_quotes`): a side with nothing resting on it or a
+    crossed book has no spread, so the last readable spread holds until the
+    next one.
+
+    Parameters
+    ----------
+    quotes : pandas.DataFrame
+        A depth summary, or any frame with ``timestamp``,
+        ``best_bid_price`` and ``best_ask_price``.  Prices may be integer
+        ticks, with ``tick_size`` on the frame's ``attrs`` (as on a
+        pipeline result), or display prices.
+    window : str or pandas.Timedelta, optional
+        A fixed duration such as ``"1min"``.  ``None`` (the default) returns
+        one row per readable quote.  With a window, the result has one row
+        per window from the first quote to the last, and each spread is
+        weighted by how long it held.  A window with no quote of its own
+        holds the spread that stood when it began.  Windows count from the
+        Unix epoch.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Rows are in time order.  Without *window*: ``timestamp``, ``spread``
+        (in the quote currency, whether the frame holds integer ticks or
+        display prices) and ``spread_bps`` (the spread in basis points of
+        the mid-price).
+
+        With *window*: ``timestamp`` (the start of the window), ``spread``
+        and ``spread_bps`` (each the mean over the window, weighted by
+        time), and ``spread_min`` and ``spread_max`` (the smallest and
+        largest spread in the window, in the quote currency).
+
+    Raises
+    ------
+    ConfigError
+        If required columns are missing, *window* is not a fixed duration,
+        or the prices are integer ticks and the frame carries no
+        ``tick_size``.
+    """
+    validate_columns(
+        quotes, {"timestamp", "best_bid_price", "best_ask_price"}, "quoted_spread"
+    )
+    step = None if window is None else fixed_window(window, "quoted_spread: window")
+    scale = price_scale(quotes, "quoted_spread", "best_bid_price")
+    quotes = readable_quotes(quotes).sort_values("timestamp", kind="stable")
+    bid, ask = _bid_ask(quotes)
+    width = ask - bid
+    out = pd.DataFrame(
+        {
+            "timestamp": quotes["timestamp"].to_numpy(),
+            "spread": width / scale,
+            "spread_bps": 1e4 * width / _mid_price(bid, ask),
+        }
+    )
+    if step is None:
+        return out
+    if out.empty:
+        return pd.DataFrame(
+            {
+                "timestamp": out["timestamp"],
+                "spread": pd.Series(dtype=float),
+                "spread_bps": pd.Series(dtype=float),
+                "spread_min": pd.Series(dtype=float),
+                "spread_max": pd.Series(dtype=float),
+            }
+        )
+    return _windowed_spread(out, step)
+
+
+def _windowed_spread(spread: pd.DataFrame, step: pd.Timedelta) -> pd.DataFrame:
+    """The :func:`quoted_spread` rows, as time-weighted means per window.
+
+    The spread is a step function: each value holds until the next.  Adding
+    a point at every window start, carrying the value that held there,
+    splits the steps at the window edges, so each window weighs exactly the
+    time inside it.
+    """
+    held = spread.sort_values("timestamp", kind="stable").groupby("timestamp").last()
+    first = window_start(pd.Series(held.index[:1]), step).iloc[0]
+    edges = pd.date_range(first + step, held.index[-1], freq=step)
+    held = held.reindex(held.index.union(edges)).ffill()
+    stamps = pd.DatetimeIndex(held.index).asi8
+    # The last point closes the data, so it holds for no time.
+    held["weight"] = np.diff(stamps, append=stamps[-1]).astype(float)
+    held["window"] = window_start(pd.Series(held.index), step).to_numpy()
+    for column in ("spread", "spread_bps"):
+        held[f"{column}_x_weight"] = held[column] * held["weight"]
+    by_window = held.groupby("window", sort=True)
+    weight = by_window["weight"].sum()
+    out = pd.DataFrame({"timestamp": weight.index})
+    for column in ("spread", "spread_bps"):
+        weighted = by_window[f"{column}_x_weight"].sum() / weight.replace(0, np.nan)
+        # A window that holds only the closing point has no time to weigh.
+        out[column] = weighted.fillna(by_window[column].mean()).to_numpy()
+    out["spread_min"] = by_window["spread"].min().to_numpy()
+    out["spread_max"] = by_window["spread"].max().to_numpy()
+    return out
 
 
 #: The accepted spellings of a quote frame's best bid and best ask, most

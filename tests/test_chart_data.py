@@ -414,85 +414,55 @@ class TestPrepareLiquidityAtTouch:
 
 
 class TestPrepareOrderOutcomeL3:
-    def test_returns_outcome_frames(
+    # The fixture has five ended orders (ids 1, 5, 6 filled; 2 partial; 3
+    # cancelled) and one still resting (id 4), placed at -3 to +3 bps.
+
+    def test_too_few_orders_says_so(
         self, sample_executed_orders: tuple[pd.DataFrame, pd.DataFrame]
     ) -> None:
         events, _trades = sample_executed_orders
-        data = prepare.order_outcome(events, bps_quantiles=(0.0, 1.0))
-        assert set(data) == {"filled", "partial", "cancelled", "thinned"}
-        for frame in (data["filled"], data["partial"], data["cancelled"]):
-            assert {"distance_bps", "placed", "marker_area"} <= set(frame.columns)
+        data = prepare.order_outcome(events)
+        assert data["bins"] is None
+        assert "Too few orders" in data["too_few"]
 
-    def test_competing_risks_classification(
+    def test_counts_each_ended_order_once(
         self, sample_executed_orders: tuple[pd.DataFrame, pd.DataFrame]
     ) -> None:
         events, _trades = sample_executed_orders
-        data = prepare.order_outcome(events, bps_quantiles=(0.0, 1.0))
-        # filled via maker (1, 6) + via taker (5); partial=2; cancelled=3.
-        assert set(data["filled"]["id"]) == {1, 5, 6}
-        assert set(data["partial"]["id"]) == {2}
-        assert set(data["cancelled"]["id"]) == {3}
+        data = prepare.order_outcome(events, min_bin_orders=1, distance_bins=[0.0])
+        bins = data["bins"]
+        assert not data["too_few"]
+        # The resting order (id 4) is left out.
+        assert bins["n_orders"].sum() == 5
+        assert bins["n_filled"].sum() == 3
+        assert bins["n_partial"].sum() == 1
+        assert bins["n_cancelled"].sum() == 1
+        assert list(bins["label"]) == ["< 0", "\u2265 0"]
+        # Above the touch: ids 1, 3 and 5, of which 1 and 5 filled.
+        above = bins.iloc[1]
+        assert above["n_orders"] == 3
+        assert above["filled_pct"] == pytest.approx(200 / 3)
+        assert data["touch_at"] == 0.5
 
-    def test_censored_orders_dropped(
+    def test_thin_bins_are_marked(
         self, sample_executed_orders: tuple[pd.DataFrame, pd.DataFrame]
     ) -> None:
         events, _trades = sample_executed_orders
-        data = prepare.order_outcome(events, bps_quantiles=(0.0, 1.0))
-        all_ids = pd.concat([data["filled"], data["partial"], data["cancelled"]])["id"]
-        # id 4 never filled and never deleted -> censored -> absent.
-        assert 4 not in all_ids.to_numpy()
-
-    def test_bounded_markers(
-        self, sample_executed_orders: tuple[pd.DataFrame, pd.DataFrame]
-    ) -> None:
-        events, _trades = sample_executed_orders
-        data = prepare.order_outcome(events, bps_quantiles=(0.0, 1.0))
-        both = pd.concat([data["filled"], data["partial"], data["cancelled"]])
-        assert both["marker_area"].between(10.0, 120.0).all()
-
-    def test_asymmetric_clip_keeps_touch_improving_tail(
-        self, sample_executed_orders: tuple[pd.DataFrame, pd.DataFrame]
-    ) -> None:
-        # §3.8: the upper bound is max(quantile, min_positive_bps), so the rare
-        # touch-improving placements survive even when they sit above the bulk.
-        # The fixture's most aggressive order (id 5, +3 bps) is above the q95 a
-        # symmetric clip would land at but below the positive-bps floor.
-        events, _ = sample_executed_orders
-        data = prepare.order_outcome(
-            events, bps_quantiles=(0.05, 0.95), min_positive_bps=5.0
-        )
-        both = pd.concat([data["filled"], data["partial"], data["cancelled"]])
-        assert (both["distance_bps"] > 0).any()
-        assert 5 in both["id"].to_numpy()
-        assert both["distance_bps"].max() >= 3.0
+        data = prepare.order_outcome(events, min_bin_orders=3, distance_bins=[0.0])
+        # Two orders below the touch, three above.
+        assert list(data["bins"]["thin"]) == [True, False]
+        assert "fewer than 3 orders" in data["notice"]
 
     def test_drops_non_finite_distance(
         self, sample_executed_orders: tuple[pd.DataFrame, pd.DataFrame]
     ) -> None:
         # A near-zero touch reference can yield an inf placement distance; it
-        # must not reach the axis or distort the clip quantiles.
+        # has no bin.
         events, _ = sample_executed_orders
         events = events.copy()
         events.loc[events["id"] == 1, "aggressiveness_bps"] = np.inf
-        data = prepare.order_outcome(events, bps_quantiles=(0.0, 1.0))
-        both = pd.concat([data["filled"], data["partial"], data["cancelled"]])
-        assert np.isfinite(both["distance_bps"]).all()
-        assert 1 not in both["id"].to_numpy()
-
-    def test_clip_trims_deep_negative_tail(
-        self, sample_executed_orders: tuple[pd.DataFrame, pd.DataFrame]
-    ) -> None:
-        # The lower bound still trims the deep (negative) noise tail: a far-below
-        # placement is dropped while the touch-improving orders are retained.
-        events, _ = sample_executed_orders
-        events = events.copy()
-        events.loc[events["id"] == 6, "aggressiveness_bps"] = -1000.0
-        data = prepare.order_outcome(
-            events, bps_quantiles=(0.05, 0.99), min_positive_bps=5.0
-        )
-        both = pd.concat([data["filled"], data["partial"], data["cancelled"]])
-        assert 6 not in both["id"].to_numpy()
-        assert (both["distance_bps"] > 0).any()
+        data = prepare.order_outcome(events, min_bin_orders=1)
+        assert data["bins"]["n_orders"].sum() == 4
 
 
 class TestPrepareTradeTapeL3:
@@ -925,12 +895,27 @@ class TestPrepareTradeSize:
             }
         )
 
-    def test_splits_by_side_and_drops_nonpositive(self) -> None:
+    def test_too_few_trades_says_so(self) -> None:
         data = prepare.trade_size(self._trades())
-        assert set(data) >= {"buys", "sells"}
-        # buys: the two positive-size buys; the zero-volume sell is dropped.
-        assert len(data["buys"]) == 2
-        assert len(data["sells"]) == 1
-        for side in (data["buys"], data["sells"]):
-            assert (side["size"] > 0).all()
-            assert side["jitter"].between(-0.4, 0.4).all()
+        assert data["size_edges"] is None
+        assert "Too few trades" in data["too_few"]
+
+    def test_counts_by_side_and_drops_nonpositive(self) -> None:
+        data = prepare.trade_size(self._trades(), min_trades=1)
+        assert not data["too_few"]
+        # The zero-size sell has no logarithm and is dropped.  With three
+        # trades the 1% floor is the smallest one, so none is left out.
+        assert data["buy_counts"].sum() == 2
+        assert data["sell_counts"].sum() == 1
+        assert data["notice"] is None
+        edges = data["size_edges"]
+        # Edges in the instrument's units, of equal width in log size.
+        assert (edges[0], edges[-1]) == pytest.approx((5.0, 20.0))
+        assert np.allclose(np.diff(np.log10(edges)), np.diff(np.log10(edges))[0])
+
+    def test_tick_labels_are_plain_numbers(self) -> None:
+        trades = self._trades()
+        trades["volume"] = [0.0001, 0.001, 0.01, 1.0]
+        data = prepare.trade_size(trades, min_trades=1)
+        assert data["x_tick_labels"] == ["0.0001", "0.001", "0.01", "0.1", "1"]
+        assert all("e" not in label for label in data["y_tick_labels"])

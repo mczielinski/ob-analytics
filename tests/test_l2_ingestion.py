@@ -653,6 +653,11 @@ class TestL2Gallery:
 
         pytest.importorskip(backend)
         fig = plot_result(toy_l2_result, key, "L2", backend=backend)
+        if key == "trade_size":
+            # Four trades are too few for a distribution; the face says so
+            # in place of the bars (see test_standard_plots.py).
+            assert not drawn(fig)
+            return
         assert drawn(fig)
 
     def test_a_card_says_what_an_l3_face_needs(self, toy_l2_result):

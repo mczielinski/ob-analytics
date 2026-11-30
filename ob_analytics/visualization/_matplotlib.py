@@ -20,6 +20,7 @@ import matplotlib as mpl
 import matplotlib.colors as mcolors
 import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
+import matplotlib.ticker as mticker
 import numpy as np
 import pandas as pd
 import seaborn as sns
@@ -1333,6 +1334,53 @@ def mpl_price_view(
     return fig
 
 
+@renders("spread", L2)
+@_themed
+def mpl_spread(
+    data: dict, ax: Axes | None = None, *, theme: PlotTheme = DEFAULT_THEME
+) -> Figure:
+    """Spread through time: best ask minus best bid, with its range per window."""
+    pal = theme.palette
+    own_figure = ax is None
+    fig, ax = _create_axes(ax, figsize=(11, 5))
+    title = "Quoted spread"
+    if data["too_few"]:
+        _too_few(ax, title, data["too_few"], pal)
+        return fig
+    x = mdates.date2num(data["timestamp"])
+    if data["spread_min"] is not None:
+        ax.fill_between(
+            x,
+            data["spread_min"],
+            data["spread_max"],
+            step="post",
+            color=pal.spread_fill,
+            alpha=0.35,
+            linewidth=0,
+            label="smallest to largest",
+        )
+        label = "mean, weighted by time"
+    else:
+        label = "spread"
+    ax.step(
+        x,
+        data["spread"],
+        where="post",
+        color=pal.price_line,
+        linewidth=1.2,
+        label=label,
+    )
+    format_time_axis(ax)
+    ax.set_ylim(data["y_range"])
+    ax.set_xlabel("Time")
+    ax.set_ylabel("Spread (quote currency)")
+    _set_title(ax, title, data.get("notice"), pal)
+    ax.legend(loc="upper right")
+    if own_figure:
+        fig.tight_layout()
+    return fig
+
+
 @renders("l1_ticker", None)
 @_themed
 def mpl_l1_ticker(
@@ -1527,42 +1575,142 @@ def mpl_book_signals(
     return fig
 
 
+def _too_few(ax: Axes, title: str, text: str, pal: Palette) -> None:
+    """Draw *title* and the reason a face has too little data, in place of the plot."""
+    ax.set_axis_off()
+    ax.set_title(title)
+    _draw_notice(ax, text, pal)
+
+
 @renders("trade_size", L2)
 @_themed
 def mpl_trade_size(
     data: dict, ax: Axes | None = None, *, theme: PlotTheme = DEFAULT_THEME
 ) -> Figure:
-    """Trade-size strip: jittered execution dots on a log size axis, by side."""
+    """Trade-size distribution: trades per size range, buys up and sells down."""
     pal = theme.palette
     own_figure = ax is None
-    fig, ax = _create_axes(ax, figsize=(11, 4.5))
-    drew = False
-    for side, color, base, label in (
-        (data["sells"], pal.sell, 0.0, "sell"),
-        (data["buys"], pal.buy, 1.0, "buy"),
+    fig, ax = _create_axes(ax, figsize=(11, 5))
+    title = "Trade-size distribution"
+    if data["too_few"]:
+        _too_few(ax, title, data["too_few"], pal)
+        return fig
+    edges = data["size_edges"]
+    left, width = edges[:-1], np.diff(edges)
+    ax.set_xscale("log")
+    for counts, color, label in (
+        (data["buy_counts"], pal.buy, "buy"),
+        (-data["sell_counts"], pal.sell, "sell"),
     ):
-        if side.empty:
-            continue
-        drew = True
-        ax.scatter(
-            side["size"],
-            base + side["jitter"],
-            s=10,
+        ax.bar(
+            left,
+            counts,
+            width=width,
+            align="edge",
             color=color,
-            alpha=0.4,
-            edgecolors="none",
+            alpha=0.8,
+            edgecolor="white",
+            linewidth=0.5,
             label=label,
         )
-    if drew:
-        ax.set_xscale("log")
-    ax.set_yticks([0.0, 1.0])
-    ax.set_yticklabels(["sell", "buy"])
-    ax.set_ylim(-0.6, 1.6)
-    ax.set_xlabel("Trade size (log)")
-    ax.set_title("Trade-size distribution")
-    ax.grid(True, axis="x", which="both", alpha=0.3)  # round-number decades
-    if drew:
-        ax.legend(loc="upper right")
+    ax.axhline(0, color=pal.rule, linewidth=0.8)
+    ax.set_xticks(data["x_ticks"], data["x_tick_labels"])
+    ax.xaxis.set_minor_formatter(mticker.NullFormatter())
+    ax.set_yticks(data["y_ticks"], data["y_tick_labels"])
+    ax.set_xlim(edges[0], edges[-1])
+    ax.set_ylim(data["y_range"])
+    ax.set_xlabel("Trade size (log scale)")
+    ax.set_ylabel("Trades (buys up, sells down)")
+    _set_title(ax, title, data.get("notice"), pal)
+    ax.legend(loc="upper right")
+    if own_figure:
+        fig.tight_layout()
+    return fig
+
+
+@renders("volume_profile", L2)
+@_themed
+def mpl_volume_profile(
+    data: dict, ax: Axes | None = None, *, theme: PlotTheme = DEFAULT_THEME
+) -> Figure:
+    """Volume profile: size traded per price range, buys and sells stacked."""
+    pal = theme.palette
+    own_figure = ax is None
+    fig, ax = _create_axes(ax, figsize=(9, 7))
+    title = "Volume profile"
+    if data["too_few"]:
+        _too_few(ax, title, data["too_few"], pal)
+        return fig
+    profile = data["profile"]
+    for left, width, color, label in (
+        (0.0, profile["buy_volume"], pal.buy, "buy"),
+        (profile["buy_volume"], profile["sell_volume"], pal.sell, "sell"),
+    ):
+        ax.barh(
+            profile["price_low"],
+            width,
+            height=data["bin_height"],
+            left=left,
+            align="edge",
+            alpha=0.8,
+            color=color,
+            label=label,
+        )
+    ax.set_ylim(data["y_range"])
+    ax.set_xlim(0, float(profile["volume"].max()) * 1.05)
+    ax.ticklabel_format(axis="y", style="plain", useOffset=False)
+    ax.set_xlabel("Volume traded")
+    ax.set_ylabel("Price")
+    ax.set_title(title)
+    ax.legend(loc="upper right")
+    if own_figure:
+        fig.tight_layout()
+    return fig
+
+
+@renders("cumulative_signed_volume", L2)
+@_themed
+def mpl_cumulative_signed_volume(
+    data: dict, ax: Axes | None = None, *, theme: PlotTheme = DEFAULT_THEME
+) -> Figure:
+    """Cumulative signed volume: running buy volume minus sell volume."""
+    pal = theme.palette
+    own_figure = ax is None
+    fig, ax = _create_axes(ax, figsize=(11, 5))
+    title = "Cumulative signed volume"
+    if data["too_few"]:
+        _too_few(ax, title, data["too_few"], pal)
+        return fig
+    x = mdates.date2num(data["timestamp"])
+    y = data["cumulative_signed_volume"]
+    ax.fill_between(
+        x,
+        0,
+        np.maximum(y, 0),
+        step="post",
+        color=pal.buy,
+        alpha=0.25,
+        linewidth=0,
+        label="net buying",
+    )
+    ax.fill_between(
+        x,
+        np.minimum(y, 0),
+        0,
+        step="post",
+        color=pal.sell,
+        alpha=0.25,
+        linewidth=0,
+        label="net selling",
+    )
+    ax.step(x, y, where="post", color=pal.price_line, linewidth=1.2)
+    ax.axhline(0, color=pal.rule, linewidth=0.8)
+    format_time_axis(ax)
+    ax.set_ylim(data["y_range"])
+    ax.set_xlabel("Time")
+    ax.set_ylabel("Signed volume (buys minus sells)")
+    ax.set_title(title)
+    ax.legend(loc="upper left")
     if own_figure:
         fig.tight_layout()
     return fig
@@ -1573,41 +1721,60 @@ def mpl_trade_size(
 def mpl_order_outcome_per_order(
     data: dict, ax: Axes | None = None, *, theme: PlotTheme = DEFAULT_THEME
 ) -> Figure:
-    """L3 (MBO) order outcome: each order as placement distance x size, by fate."""
+    """L3 (MBO) order outcome: the share of orders that filled, per distance bin."""
     pal = theme.palette
     own_figure = ax is None
-    fig, ax = _create_axes(ax, figsize=(12, 7))
-    any_pts = False
-    # Draw the dominant 'cancelled' class first (underneath) so the rarer
-    # filled/partial outcomes land on top instead of being buried, and fade it.
-    # A distance-binned fate variant is a possible future enhancement.
-    for frame, color, label, pt_alpha in (
-        (data["cancelled"], pal.cancelled, "cancelled", 0.18),
-        (data["partial"], pal.partial, "partial", 0.6),
-        (data["filled"], pal.filled, "filled", 0.85),
+    fig, ax = _create_axes(ax, figsize=(12, 6))
+    title = "Fill rate by placement distance"
+    if data["too_few"]:
+        _too_few(ax, title, data["too_few"], pal)
+        return fig
+    bins = data["bins"]
+    x = np.arange(len(bins))
+    alpha = np.where(bins["thin"], 0.3, 0.85)
+    filled = bins["filled_pct"].to_numpy()
+    partial = bins["partial_pct"].to_numpy()
+    for heights, bottom, color, label in (
+        (filled, 0.0, pal.filled, "filled"),
+        (partial, filled, pal.partial, "partial"),
     ):
-        if frame.empty:
-            continue
-        any_pts = True
-        ax.scatter(
-            frame["distance_bps"],
-            frame["placed"],
-            s=frame["marker_area"],
-            color=color,
-            alpha=pt_alpha,
-            edgecolors="none",
+        ax.bar(
+            x,
+            heights,
+            bottom=bottom,
+            width=0.8,
+            color=[mcolors.to_rgba(color, a) for a in alpha],
             label=label,
         )
-    # The touch: points right of it improved the best quote (the aggressive
-    # tail the asymmetric clip in the prepare fn keeps visible).
-    ax.axvline(
-        x=0, color=pal.reference_line, linestyle="--", linewidth=1, label="touch"
+    top = filled + partial
+    for xi, yi, n in zip(x, top, bins["n_orders"], strict=True):
+        ax.annotate(
+            f"{n:,}",
+            (xi, yi),
+            xytext=(0, 3),
+            textcoords="offset points",
+            ha="center",
+            va="bottom",
+            fontsize="small",
+            color=pal.label,
+        )
+    if data.get("touch_at") is not None:
+        ax.axvline(
+            data["touch_at"],
+            color=pal.reference_line,
+            linestyle="--",
+            linewidth=1,
+            label="touch",
+        )
+    ax.set_xticks(x, bins["label"], rotation=30, ha="right")
+    peak = float(top.max()) if len(top) else 0.0
+    ax.set_ylim(0, peak * 1.15 if peak > 0 else 1.0)
+    ax.set_xlabel(
+        "Distance from the touch at placement (bps); 0 joined it, above 0 improved it"
     )
-    ax.set_title("Order outcome by placement distance and size")
-    ax.set_xlabel("Placement distance from touch (bps)  -  >0 improved the touch")
-    ax.set_ylabel("Order size")
-    if any_pts:
-        ax.legend(loc="upper right")
+    ax.set_ylabel("Orders that traded (%)")
+    _set_title(ax, title, data.get("notice"), pal)
+    ax.legend(loc="upper left")
     if own_figure:
         fig.tight_layout()
     return fig

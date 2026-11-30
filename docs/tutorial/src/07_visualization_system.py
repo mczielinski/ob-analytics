@@ -22,8 +22,8 @@
 # - **level** — at what *resolution*, `L2` (aggregated) or `L3`
 #   (per-order), the distinction from [chapter 2](02_three_resolutions.md);
 # - **backend** — with which *renderer*: Matplotlib (static, default),
-#   Plotly (interactive), or Bokeh (interactive, suited to Bokeh / Panel
-#   server dashboards and streaming views).
+#   Plotly (interactive), or Bokeh (interactive, for a Bokeh or Panel
+#   page).
 #
 # Name a concept and a level; the system finds the data preparation and
 # the renderer for you.
@@ -130,8 +130,8 @@ fig.tight_layout()
 # | Question | Concepts | Introduced |
 # |---|---|---|
 # | What does the book look like? | `book_snapshot`, `depth_chart`, `depth_heatmap` | [1](01_from_price_to_book.md), [5](05_depth.md) |
-# | What traded? | `trade_tape`, `trade_size`, `events_histogram` | [1](01_from_price_to_book.md) |
-# | How much liquidity, and where? | `depth_bands`, `liquidity_at_touch`, `price_view` | [5](05_depth.md) |
+# | What traded? | `trade_tape`, `trade_size`, `volume_profile`, `cumulative_signed_volume`, `events_histogram` | [1](01_from_price_to_book.md) |
+# | How much liquidity, and where? | `depth_bands`, `liquidity_at_touch`, `price_view`, `spread` | [5](05_depth.md) |
 # | Who placed, waited, cancelled, filled? | `order_activity`, `order_outcome`, `queue_position`, `cancellations` | [2](02_three_resolutions.md), [4](04_lifecycles.md) |
 # | What do measurements of the run show? | `l1_ticker`, `vpin`, `kyle_lambda`, `trade_imbalance`, `trade_imbalance_by_window` | [1](01_from_price_to_book.md), [6](06_flow_toxicity.md) |
 #
@@ -213,10 +213,12 @@ type(fig).__module__.split(".")[0], type(fig).__name__
 # saves a standalone interactive file.
 #
 # `backend="bokeh"` renders the same concept a third way (Bokeh ships in
-# the `[bokeh]` extra) — it covers the core concepts (`trade_tape`,
-# `depth_heatmap`, `book_snapshot`, `depth_chart`), and is the one to
-# reach for when the figure is going into a Bokeh or Panel server app
-# rather than a notebook or a static page:
+# the `[bokeh]` extra). It covers nine concepts (`trade_tape`,
+# `depth_heatmap`, `book_snapshot`, `depth_chart`, `order_outcome`,
+# `trade_size`, `volume_profile`, `cumulative_signed_volume` and `spread`),
+# and is the one to reach for when the figure goes into a Bokeh or Panel
+# page rather than a notebook or a static image. Like the other two, the
+# figure is drawn once: it does not update as new data arrives.
 
 # %%
 fig = result.plot("depth_heatmap", backend="bokeh", col_bias=0.4)
@@ -229,7 +231,7 @@ type(fig).__module__.split(".")[0], type(fig).__name__
 # |---|---|
 # | A figure for a paper, README, or the docs | `matplotlib` (default) |
 # | To explore — zoom into a burst, read exact values on hover | `plotly` |
-# | A figure embedded in a Bokeh / Panel server app or streaming view | `bokeh` |
+# | A figure in a Bokeh or Panel page | `bokeh` |
 # | A fourth renderer | register your own (below) |
 #
 # Backends live in a registry, so a new one is a module path away —

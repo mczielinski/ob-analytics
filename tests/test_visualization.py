@@ -651,42 +651,45 @@ class TestPlotTradeImbalanceByWindow:
 
 
 class TestPlotOrderOutcomeL3:
+    @staticmethod
+    def _data(events):
+        return prepare.order_outcome(events, min_bin_orders=3, distance_bins=[0.0])
+
     def test_returns_figure(self, sample_executed_orders):
         events, _trades = sample_executed_orders
-        data = prepare.order_outcome(events, bps_quantiles=(0.0, 1.0))
-        fig = plot("order_outcome", Level.L3, **data)
-        # Every order but the one still resting has an outcome.
-        assert drawn(fig)["pathcollection"] == 5
+        fig = plot("order_outcome", Level.L3, **self._data(events))
+        # Two bins, each a filled bar with a partial bar stacked on top.
+        assert drawn(fig)["rectangle"] == 4
 
     def test_accepts_ax(self, sample_executed_orders):
         events, _trades = sample_executed_orders
         fig_orig, ax_orig = plt.subplots()
-        data = prepare.order_outcome(events, bps_quantiles=(0.0, 1.0))
-        fig = plot("order_outcome", Level.L3, ax=ax_orig, **data)
+        fig = plot("order_outcome", Level.L3, ax=ax_orig, **self._data(events))
         assert fig is fig_orig
 
     def test_resolves_single_level(self, sample_executed_orders):
         # L3-only: registered at exactly one level, so it resolves without level=.
         events, _trades = sample_executed_orders
-        data = prepare.order_outcome(events, bps_quantiles=(0.0, 1.0))
-        fig = plot("order_outcome", **data)
-        assert drawn(fig)["pathcollection"] == 5
+        fig = plot("order_outcome", **self._data(events))
+        assert drawn(fig)["rectangle"] == 4
 
-    def test_draws_cancelled_underneath(self, sample_executed_orders):
-        import matplotlib.colors as mcolors
-
-        from ob_analytics.visualization import DEFAULT_PALETTE
-
+    def test_labels_each_bar_with_its_orders_and_fades_thin_bars(
+        self, sample_executed_orders
+    ):
         events, _trades = sample_executed_orders
-        data = prepare.order_outcome(events, bps_quantiles=(0.0, 1.0))
-        fig = plot("order_outcome", Level.L3, **data)
+        fig = plot("order_outcome", Level.L3, **self._data(events))
         ax = fig.axes[0]
-        # The dominant cancelled class must be drawn first (underneath) so the
-        # rarer fills/partials are not buried; first collection == cancelled.
-        first_rgb = ax.collections[0].get_facecolor()[0][:3]
-        assert np.allclose(
-            first_rgb, mcolors.to_rgba(DEFAULT_PALETTE.cancelled)[:3], atol=0.01
-        )
+        # Two orders below the touch, three above.
+        assert [t.get_text() for t in ax.texts][:2] == ["2", "3"]
+        filled = ax.patches[:2]
+        assert filled[0].get_alpha() is None  # alpha is in the face colour
+        assert filled[0].get_facecolor()[3] < filled[1].get_facecolor()[3]
+
+    def test_too_few_orders_draws_the_reason(self, sample_executed_orders):
+        events, _trades = sample_executed_orders
+        fig = plot("order_outcome", Level.L3, **prepare.order_outcome(events))
+        assert not drawn(fig)
+        assert "Too few orders" in fig.axes[0].texts[0].get_text()
 
 
 class TestPlotBookSnapshot:
@@ -1590,15 +1593,18 @@ class TestPlotPriceView:
 
 
 class TestPlotTradeSize:
-    """§4.3 trade-size strip (log-x jittered dots by side)."""
+    """Trade-size distribution: bars on a log size axis, buys up, sells down."""
 
     def test_returns_figure_log_x(self, plot_trades):
-        data = prepare.trade_size(plot_trades)
+        plot_trades.attrs["lot_size"] = 1.0  # whole units
+        data = prepare.trade_size(plot_trades, min_trades=1)
         fig = plot("trade_size", Level.L2, **data)
         ax = fig.axes[0]
         assert isinstance(fig, Figure)
         assert ax.get_xscale() == "log"
-        assert [t.get_text() for t in ax.get_yticklabels()] == ["sell", "buy"]
+        # Count labels carry no sign below the line.
+        labels = [t.get_text() for t in ax.get_yticklabels()]
+        assert labels and not any(label.startswith(("-", "\u2212")) for label in labels)
 
 
 def _book_signals_payload(n: int) -> dict[str, Any]:

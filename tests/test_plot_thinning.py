@@ -241,24 +241,12 @@ class TestFacesKeepTheLargestPoints:
         )
 
     def test_order_outcome(self, bundled_sample_result) -> None:
+        # The face draws one bar per distance bin, however many orders: the
+        # sample's 156,000 orders make at most ten bars.
         events = bundled_sample_result.events
-        full = prepare_order_outcome_data(events, bins=None)
-        thin = prepare_order_outcome_data(events)
-        assert full["thinned"] is None
-        assert isinstance(thin["thinned"], Thinned) and thin["thinned"].points
-        outcomes = ("filled", "partial", "cancelled")
-        f = pd.concat([full[k] for k in outcomes])
-        t = pd.concat([thin[k] for k in outcomes])
-        assert thin["thinned"].total == len(f) > len(t)
-        cols = _cells(f["distance_bps"].to_numpy(dtype=float), 1000)
-        rows = _cells(f["placed"].to_numpy(dtype=float), 300)
-        expected = f.groupby(["outcome", cols, rows])["placed"].max()
-        np.testing.assert_array_equal(
-            np.sort(t["placed"].to_numpy(dtype=float)),
-            np.sort(expected.to_numpy(dtype=float)),
-        )
-        # The marker sizes still scale against every order, not the kept ones.
-        pd.testing.assert_series_equal(t["marker_area"], f.loc[t.index, "marker_area"])
+        bins = prepare_order_outcome_data(events)["bins"]
+        assert 1 < len(bins) <= 10
+        assert bins["n_orders"].sum() > 100_000
 
     def test_queue_position(self, bundled_sample_result) -> None:
         events = bundled_sample_result.events

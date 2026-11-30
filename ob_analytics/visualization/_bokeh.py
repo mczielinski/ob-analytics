@@ -7,10 +7,11 @@ figure is static once drawn: it does not update as new data arrives.  A
 gallery that asks for Bokeh saves each figure as its own HTML page and shows
 it in a frame on the gallery page.
 
-The backend draws four concepts -- ``trade_tape``, ``depth_heatmap``,
-``book_snapshot``, ``depth_chart`` -- at both L2 (aggregate) and L3
-(per-order) resolution where the other backends do.  Every other concept is
-drawn by the Matplotlib default or the Plotly backend.
+The backend draws ``trade_tape``, ``depth_heatmap``, ``book_snapshot``,
+``depth_chart``, ``order_outcome``, ``trade_size``, ``volume_profile``,
+``cumulative_signed_volume`` and ``spread``, at each level the other backends
+draw them.  Every other concept is drawn by the Matplotlib default or the
+Plotly backend.
 
 Install via ``pip install ob-analytics[bokeh]``.
 """
@@ -282,6 +283,381 @@ def bokeh_trade_tape_per_order(data: dict, *, theme: PlotTheme = DEFAULT_THEME) 
         _bokeh_lollipops(fig, side, color, label)
 
     _apply_y_range(fig, data.get("y_range"))
+    _maybe_legend(fig)
+    return fig
+
+
+# ---------------------------------------------------------------------------
+# Trades and quotes: trade size, volume profile, signed volume, spread
+# ---------------------------------------------------------------------------
+
+
+def _too_few_figure(bpl: Any, theme: PlotTheme, title: str, text: str) -> Any:
+    """A figure with *title* and the reason the face has too little data."""
+    from bokeh.models import Label, Range1d
+
+    fig = _base_figure(
+        bpl,
+        theme,
+        title=title,
+        x_axis_type="linear",
+        x_range=Range1d(start=0, end=1),
+        y_range=Range1d(start=0, end=1),
+    )
+    fig.axis.visible = False
+    fig.grid.visible = False
+    fig.add_layout(
+        Label(
+            x=0.5,
+            y=0.5,
+            text=text,
+            text_align="center",
+            text_baseline="middle",
+            text_color=theme.palette.reference_line,
+            text_font_size=f"{16 * theme.text_scale:g}px",
+        )
+    )
+    return fig
+
+
+def _plain_axis(axis: Any) -> None:
+    """Write *axis*'s tick labels in full: no exponent, whatever their size."""
+    from bokeh.models import BasicTickFormatter
+
+    axis.formatter = BasicTickFormatter(use_scientific=False)
+
+
+def _fixed_ticks(axis: Any, ticks: list[float], labels: list[str]) -> None:
+    """Put *axis*'s ticks at *ticks*, labelled with *labels*."""
+    from bokeh.models import FixedTicker
+
+    axis.ticker = FixedTicker(ticks=list(ticks))
+    axis.major_label_overrides = dict(zip(ticks, labels, strict=True))
+
+
+@renders("trade_size", L2)
+def bokeh_trade_size(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
+    """Trade-size distribution: trades per size range, buys up and sells down."""
+    pal = theme.palette
+    bpl = _import_bokeh()
+    from bokeh.models import ColumnDataSource, HoverTool, Range1d, Span
+
+    title = "Trade-size distribution"
+    if data["too_few"]:
+        return _too_few_figure(bpl, theme, title, data["too_few"])
+    edges = data["size_edges"]
+    fig = _base_figure(
+        bpl,
+        theme,
+        title=title,
+        notice=data.get("notice"),
+        x_axis_type="log",
+        x_axis_label="Trade size (log scale)",
+        y_axis_label="Trades (buys up, sells down)",
+        x_range=Range1d(start=edges[0], end=edges[-1]),
+        y_range=Range1d(start=data["y_range"][0], end=data["y_range"][1]),
+    )
+    renderers = []
+    for counts, sign, color, label in (
+        (data["buy_counts"], 1, pal.buy, "buy"),
+        (data["sell_counts"], -1, pal.sell, "sell"),
+    ):
+        source = ColumnDataSource(
+            {
+                "left": edges[:-1],
+                "right": edges[1:],
+                "top": sign * counts,
+                "count": counts,
+            }
+        )
+        renderers.append(
+            fig.quad(
+                left="left",
+                right="right",
+                bottom=0,
+                top="top",
+                source=source,
+                fill_color=color,
+                fill_alpha=0.8,
+                line_color="white",
+                line_width=0.5,
+                legend_label=label,
+            )
+        )
+    fig.add_layout(Span(location=0, dimension="width", line_color=pal.rule))
+    fig.add_tools(
+        HoverTool(
+            renderers=renderers,
+            tooltips=[
+                ("size", "@left{0,0.[000000]} to @right{0,0.[000000]}"),
+                ("trades", "@count{0,0}"),
+            ],
+        )
+    )
+    _fixed_ticks(fig.xaxis, data["x_ticks"], data["x_tick_labels"])
+    _fixed_ticks(fig.yaxis, data["y_ticks"], data["y_tick_labels"])
+    fig.xgrid.visible = False
+    _maybe_legend(fig)
+    fig.legend.location = "top_right"
+    return fig
+
+
+@renders("volume_profile", L2)
+def bokeh_volume_profile(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
+    """Volume profile: size traded per price range, buys and sells stacked."""
+    pal = theme.palette
+    bpl = _import_bokeh()
+    from bokeh.models import ColumnDataSource, HoverTool, Range1d
+
+    title = "Volume profile"
+    if data["too_few"]:
+        return _too_few_figure(bpl, theme, title, data["too_few"])
+    profile = data["profile"]
+    fig = _base_figure(
+        bpl,
+        theme,
+        title=title,
+        x_axis_type="linear",
+        x_axis_label="Volume traded",
+        y_axis_label="Price",
+        x_range=Range1d(start=0, end=float(profile["volume"].max()) * 1.05),
+        y_range=Range1d(start=data["y_range"][0], end=data["y_range"][1]),
+    )
+    source = ColumnDataSource(
+        {
+            "price": profile["price_mid"],
+            "low": profile["price_low"],
+            "high": profile["price_high"],
+            "buy": profile["buy_volume"],
+            "total": profile["buy_volume"] + profile["sell_volume"],
+            "sell": profile["sell_volume"],
+        }
+    )
+    height = data["bin_height"]
+    buys = fig.hbar(
+        y="price",
+        height=height,
+        left=0,
+        right="buy",
+        source=source,
+        fill_color=pal.buy,
+        fill_alpha=0.8,
+        line_color=None,
+        legend_label="buy",
+    )
+    sells = fig.hbar(
+        y="price",
+        height=height,
+        left="buy",
+        right="total",
+        source=source,
+        fill_color=pal.sell,
+        fill_alpha=0.8,
+        line_color=None,
+        legend_label="sell",
+    )
+    fig.add_tools(
+        HoverTool(
+            renderers=[buys, sells],
+            tooltips=[
+                ("price", "@low{0,0.[00000000]} to @high{0,0.[00000000]}"),
+                ("buy", "@buy{0,0.[000000]}"),
+                ("sell", "@sell{0,0.[000000]}"),
+            ],
+        )
+    )
+    _plain_axis(fig.xaxis)
+    _plain_axis(fig.yaxis)
+    _maybe_legend(fig)
+    fig.legend.location = "top_right"
+    return fig
+
+
+@renders("cumulative_signed_volume", L2)
+def bokeh_cumulative_signed_volume(
+    data: dict, *, theme: PlotTheme = DEFAULT_THEME
+) -> Any:
+    """Cumulative signed volume: running buy volume minus sell volume."""
+    pal = theme.palette
+    bpl = _import_bokeh()
+    from bokeh.models import Range1d, Span
+
+    title = "Cumulative signed volume"
+    if data["too_few"]:
+        return _too_few_figure(bpl, theme, title, data["too_few"])
+    fig = _base_figure(
+        bpl,
+        theme,
+        title=title,
+        x_axis_label="Time",
+        y_axis_label="Signed volume (buys minus sells)",
+        y_range=Range1d(start=data["y_range"][0], end=data["y_range"][1]),
+    )
+    x, y = data["timestamp"], data["cumulative_signed_volume"]
+    for low, high, color, label in (
+        (0, np.maximum(y, 0), pal.buy, "net buying"),
+        (np.minimum(y, 0), 0, pal.sell, "net selling"),
+    ):
+        fig.varea_step(
+            x=x,
+            y1=low,
+            y2=high,
+            step_mode="after",
+            fill_color=color,
+            fill_alpha=0.25,
+            legend_label=label,
+        )
+    fig.step(x=x, y=y, mode="after", line_color=pal.price_line, line_width=1.2)
+    fig.add_layout(Span(location=0, dimension="width", line_color=pal.rule))
+    _plain_axis(fig.yaxis)
+    _maybe_legend(fig)
+    return fig
+
+
+@renders("spread", L2)
+def bokeh_spread(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
+    """Spread through time: best ask minus best bid, with its range per window."""
+    pal = theme.palette
+    bpl = _import_bokeh()
+    from bokeh.models import Range1d
+
+    title = "Quoted spread"
+    if data["too_few"]:
+        return _too_few_figure(bpl, theme, title, data["too_few"])
+    fig = _base_figure(
+        bpl,
+        theme,
+        title=title,
+        notice=data.get("notice"),
+        x_axis_label="Time",
+        y_axis_label="Spread (quote currency)",
+        y_range=Range1d(start=data["y_range"][0], end=data["y_range"][1]),
+    )
+    x = data["timestamp"]
+    if data["spread_min"] is not None:
+        fig.varea_step(
+            x=x,
+            y1=data["spread_min"],
+            y2=data["spread_max"],
+            step_mode="after",
+            fill_color=pal.spread_fill,
+            fill_alpha=0.35,
+            legend_label="smallest to largest",
+        )
+        label = "mean, weighted by time"
+    else:
+        label = "spread"
+    fig.step(
+        x=x,
+        y=data["spread"],
+        mode="after",
+        line_color=pal.price_line,
+        line_width=1.2,
+        legend_label=label,
+    )
+    _plain_axis(fig.yaxis)
+    _maybe_legend(fig)
+    fig.legend.location = "top_right"
+    return fig
+
+
+@renders("order_outcome", L3)
+def bokeh_order_outcome_per_order(
+    data: dict, *, theme: PlotTheme = DEFAULT_THEME
+) -> Any:
+    """L3 (MBO) order outcome: the share of orders that filled, per distance bin."""
+    pal = theme.palette
+    bpl = _import_bokeh()
+    from bokeh.models import ColumnDataSource, HoverTool, Range1d, Span
+
+    title = "Fill rate by placement distance"
+    if data["too_few"]:
+        return _too_few_figure(bpl, theme, title, data["too_few"])
+    bins = data["bins"]
+    labels = list(bins["label"])
+    top = (bins["filled_pct"] + bins["partial_pct"]).to_numpy()
+    peak = float(top.max())
+    fig = _base_figure(
+        bpl,
+        theme,
+        title=title,
+        notice=data.get("notice"),
+        x_axis_type="auto",
+        x_range=labels,
+        y_range=Range1d(start=0, end=peak * 1.15 if peak > 0 else 1.0),
+        x_axis_label="Distance from the touch at placement (bps); 0 joined it, above 0 improved it",
+        y_axis_label="Orders that traded (%)",
+    )
+    source = ColumnDataSource(
+        {
+            "label": labels,
+            "filled": bins["filled_pct"],
+            "top": top,
+            "partial": bins["partial_pct"],
+            "n": bins["n_orders"],
+            "n_text": [f"{n:,}" for n in bins["n_orders"]],
+            "alpha": np.where(bins["thin"], 0.3, 0.85),
+        }
+    )
+    bars = [
+        fig.vbar(
+            x="label",
+            width=0.8,
+            bottom=0,
+            top="filled",
+            source=source,
+            fill_color=pal.filled,
+            fill_alpha="alpha",
+            line_color=None,
+            legend_label="filled",
+        ),
+        fig.vbar(
+            x="label",
+            width=0.8,
+            bottom="filled",
+            top="top",
+            source=source,
+            fill_color=pal.partial,
+            fill_alpha="alpha",
+            line_color=None,
+            legend_label="partial",
+        ),
+    ]
+    fig.text(
+        x="label",
+        y="top",
+        text="n_text",
+        source=source,
+        text_align="center",
+        text_baseline="bottom",
+        y_offset=-3,
+        text_color=pal.label,
+        text_font_size=f"{_TICK_LABEL_FONT_PX * theme.text_scale:g}px",
+    )
+    if data.get("touch_at") is not None:
+        # A categorical axis puts bar i at i + 0.5, so the edge between two
+        # bars sits on a whole number.
+        fig.add_layout(
+            Span(
+                location=data["touch_at"] + 0.5,
+                dimension="height",
+                line_color=pal.reference_line,
+                line_dash="dashed",
+            )
+        )
+    fig.add_tools(
+        HoverTool(
+            renderers=bars,
+            tooltips=[
+                ("distance (bps)", "@label"),
+                ("orders", "@n{0,0}"),
+                ("filled", "@filled{0.[000]}%"),
+                ("partial", "@partial{0.[000]}%"),
+            ],
+        )
+    )
+    fig.xaxis.major_label_orientation = 0.5
+    fig.xgrid.visible = False
     _maybe_legend(fig)
     return fig
 

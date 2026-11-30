@@ -33,10 +33,11 @@ fig = plot("trade_tape", level="L2", **prepare.trade_tape(result.trades, level="
 `backend="matplotlib"` (default) returns a Matplotlib figure;
 `backend="plotly"` returns an interactive Plotly figure (requires
 `pip install ob-analytics[interactive]`); `backend="bokeh"` returns a Bokeh
-figure (requires `pip install ob-analytics[bokeh]`), covering the core
-concepts — `trade_tape`, `depth_heatmap`, `book_snapshot`, `depth_chart` —
-for Bokeh / Panel server dashboards and streaming views. Renderers never
-call `plt.show()`.
+figure (requires `pip install ob-analytics[bokeh]`) for nine concepts:
+`trade_tape`, `depth_heatmap`, `book_snapshot`, `depth_chart`,
+`order_outcome`, `trade_size`, `volume_profile`,
+`cumulative_signed_volume` and `spread`. A Bokeh figure is drawn once and
+does not update as new data arrives. Renderers never call `plt.show()`.
 
 Every concept declares a resolution **level** — `Level.L2` (Market-By-Price
 aggregate) or `Level.L3` (Market-By-Order, per order). A concept registered at
@@ -48,9 +49,10 @@ needs `level="L2"` or `level="L3"`, with the arguments of that face.
 
 Concepts with both L2 and L3 faces: `trade_tape`, `order_activity`,
 `book_snapshot`, `depth_chart`, `book_replay`, `liquidity_at_touch`. L2-only:
-`depth_heatmap`, `depth_bands`, `events_histogram`, `price_view`,
-`trade_size`. L3-only: `cancellations`, `order_outcome`, `queue_position`,
-`hidden_executions`. Level-less: `time_series`, which only `plot` draws, and
+`depth_heatmap`, `depth_bands`, `events_histogram`, `price_view`, `spread`,
+`trade_size`, `volume_profile`, `cumulative_signed_volume`. L3-only:
+`cancellations`, `order_outcome`, `queue_position`, `hidden_executions`.
+Level-less: `time_series`, which only `plot` draws, and
 the analytics `vpin`, `trade_imbalance`,
 `kyle_lambda`, `trade_imbalance_by_window`, `l1_ticker`, `book_signals`,
 `transaction_costs`, `amihud`, `roll_spread`, `bars`, `trading_halts`. All
@@ -145,6 +147,8 @@ tables into the keyword arguments `plot()` takes for that concept.
 
 ::: ob_analytics.visualization.prepare.cancellations
 
+::: ob_analytics.visualization.prepare.cumulative_signed_volume
+
 ::: ob_analytics.visualization.prepare.depth_bands
 
 ::: ob_analytics.visualization.prepare.depth_chart
@@ -173,6 +177,8 @@ tables into the keyword arguments `plot()` takes for that concept.
 
 ::: ob_analytics.visualization.prepare.roll_spread
 
+::: ob_analytics.visualization.prepare.spread
+
 ::: ob_analytics.visualization.prepare.time_series
 
 ::: ob_analytics.visualization.prepare.trade_imbalance
@@ -186,6 +192,8 @@ tables into the keyword arguments `plot()` takes for that concept.
 ::: ob_analytics.visualization.prepare.trading_halts
 
 ::: ob_analytics.visualization.prepare.transaction_costs
+
+::: ob_analytics.visualization.prepare.volume_profile
 
 ::: ob_analytics.visualization.prepare.vpin
 
