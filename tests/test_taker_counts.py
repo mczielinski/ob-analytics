@@ -57,9 +57,6 @@ def _l2_tape() -> pd.DataFrame:
     return _l3_tape().drop(columns=["maker", "taker"])
 
 
-# ── Trade imbalance ──────────────────────────────────────────────────
-
-
 class TestImbalanceCountsTakers:
     def test_one_taker_filling_many_makers_counts_once(self) -> None:
         imbalance = trade_imbalance(_l3_tape(), window="1min")
@@ -123,9 +120,6 @@ class TestImbalanceCountsTakers:
         assert not kept.empty
         assert (kept["n_takers"] >= MIN_TRADES).all()
         assert "taker orders each" in payload["notice"]
-
-
-# ── VPIN and bulk volume classification ──────────────────────────────
 
 
 @pytest.mark.filterwarnings("ignore::UserWarning")

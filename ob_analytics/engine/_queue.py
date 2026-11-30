@@ -217,9 +217,6 @@ def queue_positions(events: OrderEvents, *, touch_only: bool = True) -> QueuePos
         action=action,
         rank=rank,
         queue_len=queue_len,
-        # Sizes keep the dtype they arrived in, so a canonical integer-lot
-        # stream gives exact queue totals: ``ahead_volume`` is a running sum
-        # down a level, which is precisely where a float drifts.
         ahead_volume=ahead.astype(events.volume.dtype),
         remaining=remaining.astype(events.volume.dtype),
         age_s=age,
@@ -265,7 +262,6 @@ def queue_age_grid(
     actions = events.action[visible].tolist()
 
     queues: dict[object, dict[int, float]] = {}  # price -> {order id: remaining}
-    # Order id -> the price it is queued at, for the orders in a queue now.
     order_level: dict[int, object] = {}
     placed_at: dict[int, int] = {}
     live = _LiveLevels(side)
@@ -285,7 +281,6 @@ def queue_age_grid(
     pending = 0
     n = len(order_ids)
     for sample in at.tolist():
-        # Apply every event at or before this sample instant.
         while pending < n and times[pending] <= sample:
             oid = order_ids[pending]
             when = times[pending]

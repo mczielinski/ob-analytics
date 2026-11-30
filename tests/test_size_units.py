@@ -66,9 +66,6 @@ def _lots_without_units() -> pd.DataFrame:
     )
 
 
-# ── A run's frames carry their units ─────────────────────────────────
-
-
 def test_a_run_puts_its_tick_and_lot_size_on_every_frame(sample) -> None:
     for name in FRAMES:
         frame = getattr(sample, name)
@@ -92,9 +89,6 @@ def test_a_price_level_run_puts_them_on_every_frame_too(tmp_path) -> None:
         frame = getattr(result, name)
         assert frame.attrs["tick_size"] == result.config.tick_size, name
         assert frame.attrs["lot_size"] == result.config.lot_size, name
-
-
-# ── VPIN: one bucket size, three ways to ask ─────────────────────────
 
 
 def test_the_three_vpin_calls_use_the_same_half_btc_buckets(sample, shown) -> None:
@@ -162,9 +156,6 @@ def test_a_bvc_sigma_is_in_the_quote_currency(sample, shown) -> None:
     np.testing.assert_allclose(raw["buy_fraction"], displayed["buy_fraction"])
 
 
-# ── Bars: size, turnover and signed-size thresholds ──────────────────
-
-
 @pytest.mark.parametrize(
     ("rule", "threshold"),
     [("volume", 0.5), ("dollar", 50_000.0), ("imbalance", 0.5)],
@@ -199,9 +190,6 @@ def test_features_pass_the_threshold_through_in_btc(sample, shown) -> None:
     assert raw.attrs["bar_threshold"] == 0.5
 
 
-# ── Price settings ───────────────────────────────────────────────────
-
-
 def test_a_stoikov_correction_is_in_the_quote_currency(sample) -> None:
     summary = sample.depth_summary
     plain = micro_price(summary)
@@ -209,9 +197,6 @@ def test_a_stoikov_correction_is_in_the_quote_currency(sample) -> None:
     corrected = micro_price(summary, stoikov_adjustment=0.01)
 
     np.testing.assert_allclose((corrected - plain).dropna(), 1.0)
-
-
-# ── Integer sizes with no lot size ───────────────────────────────────
 
 
 @pytest.mark.parametrize(
@@ -263,9 +248,6 @@ def test_float_sizes_are_used_as_given() -> None:
 
     assert out.attrs["bar_threshold"] == 30.0
     assert out["n_trades"].tolist() == [2, 1, 1]
-
-
-# ── Bar rules of your own ────────────────────────────────────────────
 
 
 class _RecordingRule:

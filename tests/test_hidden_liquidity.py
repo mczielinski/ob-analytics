@@ -69,9 +69,6 @@ class _Stream:
         return events, trades
 
 
-# ── detect_icebergs ──────────────────────────────────────────────────
-
-
 class TestDetectIcebergs:
     def test_three_slice_iceberg_is_one_chain(self):
         s = _Stream()
@@ -367,9 +364,6 @@ class TestOrderIdsDoNotMatter:
         pd.testing.assert_frame_equal(got, expected)
 
 
-# ── hidden_trades ────────────────────────────────────────────────────
-
-
 def _summary(rows):
     return pd.DataFrame(
         rows, columns=["timestamp", "best_bid_price", "best_ask_price"]
@@ -504,9 +498,6 @@ class TestHiddenTrades:
                 _trade_frame([]),
                 _summary([]).drop(columns="best_ask_price"),
             )
-
-
-# ── L2 runs ───────────────────────────────────────────────────────
 
 
 @pytest.mark.parametrize(

@@ -188,9 +188,6 @@ class TestReadBbo:
             check.read_bbo_frame(bbo_frame(), publisher_id=99)
 
 
-# ── Real .dbn files ───────────────────────────────────────────────────
-
-
 def _metadata(schema: str) -> bytes:
     from databento_dbn import Metadata, Schema, SType
 
@@ -298,8 +295,6 @@ def test_help_runs_through_argparse(capsys):
     assert exit_.value.code == 0
     assert "Databento's own BBO" in capsys.readouterr().out
 
-
-# ── Opt-in: a real Databento file pair ────────────────────────────────
 
 #: Paths to a real MBO file and its matching top-of-book file. The test below
 #: runs only when both are set; the files need a Databento account.

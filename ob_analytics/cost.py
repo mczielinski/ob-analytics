@@ -79,11 +79,8 @@ __all__ = [
     "transaction_costs",
 ]
 
-#: Basis points in one, the scale every ``_bps`` column is written on.
 _BPS = 10_000.0
 
-#: Columns :func:`transaction_costs` returns, in order (the contract
-#: :data:`ob_analytics.schemas.TABLES` holds under ``"costs"``).
 COST_COLUMNS: tuple[str, ...] = COSTS.names
 
 

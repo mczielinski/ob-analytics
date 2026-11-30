@@ -63,8 +63,6 @@ __all__ = [
 ]
 
 
-# ── Writer registry ───────────────────────────────────────────────────
-
 WriterFactory = Callable[[Any, "RunContext"], DataWriter]
 
 WRITERS: Registry[str, WriterFactory] = Registry("writer")
@@ -127,8 +125,6 @@ def load_writer_plugins(*, force: bool = False) -> list[str]:
     """
     return load_plugins(ENTRY_POINT_GROUP, _register_entry_point, force=force)
 
-
-# ── Canonical Parquet I/O (versioned) ─────────────────────────────────
 
 #: The most rows in one row group of a written file.  Parquet keeps each row
 #: group's smallest and largest value per column, so a reader with a time
@@ -505,7 +501,6 @@ def _read_versioned_parquet(path: Path) -> pd.DataFrame:
             f"{path} is not a Parquet file this build can read: {exc}"
         ) from exc
     metadata = table.schema.metadata or {}
-    # The caller of load_data, through _read_versioned_parquet.
     version = _checked_version(metadata, path, stacklevel=5)
     return _canonical_frame(table, path.stem, metadata, version)
 
@@ -773,7 +768,6 @@ def _check_target(path: Path, writer: DataWriter, label: str) -> None:
     )
 
 
-#: The tables a saved run holds, in the order :class:`PipelineResult` lists them.
 _RESULT_TABLES: tuple[str, ...] = ("events", "trades", "depth", "depth_summary")
 _CONFIG_ORDER: tuple[str, ...] = ("depth_summary", "events", "trades", "depth")
 
@@ -1041,6 +1035,4 @@ def _writes_a_format(name: str) -> bool:
     )
 
 
-# Built-in output formats self-register, the way sources and metrics do, so
-# ``save_data(fmt=...)`` has one resolution path and no special cases (#216).
 register_writer("parquet", lambda config, ctx: ParquetWriter(config))

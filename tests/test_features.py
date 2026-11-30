@@ -102,11 +102,6 @@ class ConstantFeature:
         return {"constant": np.full(len(frame), 7.0)}
 
 
-# ---------------------------------------------------------------------------
-# No look-ahead: the reason the table exists in this shape
-# ---------------------------------------------------------------------------
-
-
 class TestNoLookAhead:
     """Truncating the inputs must not change the rows that survive.
 
@@ -190,11 +185,6 @@ class TestNoLookAhead:
             pd.testing.assert_frame_equal(full.iloc[: len(part)], part)
 
 
-# ---------------------------------------------------------------------------
-# Shape
-# ---------------------------------------------------------------------------
-
-
 class TestShape:
     @pytest.mark.parametrize(("rule", "threshold"), CUTS)
     def test_columns_and_order(self, toy_trades, toy_quotes, rule, threshold):
@@ -251,11 +241,6 @@ def toy_trades_empty() -> pd.DataFrame:
             "volume": pd.Series(dtype=float),
         }
     )
-
-
-# ---------------------------------------------------------------------------
-# Selecting features, and what happens without quotes
-# ---------------------------------------------------------------------------
 
 
 class TestSelection:
@@ -317,11 +302,6 @@ class TestSelection:
     def test_quotes_without_a_timestamp_raise(self, toy_trades, toy_quotes):
         with pytest.raises(ConfigError, match="timestamp"):
             features(toy_trades, toy_quotes.drop(columns=["timestamp"]))
-
-
-# ---------------------------------------------------------------------------
-# The registry
-# ---------------------------------------------------------------------------
 
 
 class TestRegistry:
@@ -411,11 +391,6 @@ class TestRegistry:
         register_feature(TooShort())
         with pytest.raises(ConfigError, match="too_short"):
             features(toy_trades, toy_quotes, include=["too_short"])
-
-
-# ---------------------------------------------------------------------------
-# What each feature measures
-# ---------------------------------------------------------------------------
 
 
 class TestTradeFeatures:
@@ -821,11 +796,6 @@ def _book_at(table: pd.DataFrame, quotes: pd.DataFrame) -> pd.DataFrame:
         .drop(columns=["timestamp"])
         .reset_index(drop=True)
     )
-
-
-# ---------------------------------------------------------------------------
-# The bundled sample: one call, a documented table
-# ---------------------------------------------------------------------------
 
 
 class TestBundledSample:

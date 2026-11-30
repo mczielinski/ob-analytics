@@ -18,8 +18,6 @@ from ob_analytics.config import PipelineConfig
 from ob_analytics.datasets import toy_events
 from ob_analytics.interop import HFT_ARRAY_KEY, HftbacktestWriter
 
-# ── The contracts, as the engines publish them ────────────────────────
-
 #: ``hftbacktest.types.event_dtype`` (hftbacktest 2.4.4).
 HFT_DTYPE = np.dtype(
     {

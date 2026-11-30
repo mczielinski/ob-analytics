@@ -58,10 +58,6 @@ __all__ = [
     "detect_stale_orders",
 ]
 
-# ---------------------------------------------------------------------------
-# Venue sequence gap detection
-# ---------------------------------------------------------------------------
-
 
 _SEQUENCE_GROUP_COLUMNS: tuple[str, ...] = ("venue", "symbol")
 
@@ -220,11 +216,6 @@ def detect_sequence_gaps(
     return out
 
 
-# ---------------------------------------------------------------------------
-# Per-run data-quality summary
-# ---------------------------------------------------------------------------
-
-
 def _faithful_best_series(depth: pd.DataFrame) -> pd.DataFrame:
     """Faithful best bid / best ask over time from a price-level-volume frame.
 
@@ -265,8 +256,8 @@ def _faithful_best_series(depth: pd.DataFrame) -> pd.DataFrame:
 
     bid_vol: dict[float, float] = {}
     ask_vol: dict[float, float] = {}
-    bid_heap: list[float] = []  # max-heap by price, stored negated
-    ask_heap: list[float] = []  # min-heap by price
+    bid_heap: list[float] = []
+    ask_heap: list[float] = []
 
     for i, (p, v, bid) in enumerate(zip(prices, vols, is_bid, strict=True)):
         if bid:
@@ -311,7 +302,7 @@ def _crossed_time_fraction(best: pd.DataFrame) -> tuple[float, int]:
     if crossed.size < 2:
         return (1.0 if crossed[0] else 0.0), episodes
 
-    dt = np.diff(ts).astype(np.float64)  # interval lengths in ns
+    dt = np.diff(ts).astype(np.float64)
     total = float(dt.sum())
     if total <= 0:  # all events share a timestamp -> fall back to row share
         return float(crossed.mean()), episodes
@@ -350,10 +341,6 @@ def book_crossing(
     share, episodes = _crossed_time_fraction(best)
     return best, 100.0 * share, episodes
 
-
-# ---------------------------------------------------------------------------
-# Stale resting orders
-# ---------------------------------------------------------------------------
 
 # How long a venue may take to report an order after a trade shows it is gone.
 # A diff feed lags: a filled or cancelled order keeps resting until its own
@@ -1696,7 +1683,6 @@ def _compare_venue_book(
     mine = book_levels(ordered, rebuilt, num_levels=num_levels, quoted=False)
     venue = BookLevels(*(side[rows] for side in venue_book))
 
-    # Per side, which levels of each row differ in price or size.
     sides = {
         "ask": (mine.ask_prices != venue.ask_prices)
         | (mine.ask_volumes != venue.ask_volumes),

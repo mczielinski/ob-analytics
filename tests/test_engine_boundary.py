@@ -166,9 +166,6 @@ class TestCallersUseTheInterface:
         assert builders == ["_engine_frames.py"]
 
 
-# ── The interface itself ──────────────────────────────────────────────
-
-
 def _stream() -> OrderEvents:
     """Two bids and an ask: one filled, one cancelled, one still resting."""
     second = 1_000_000_000

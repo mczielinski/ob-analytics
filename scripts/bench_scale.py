@@ -123,9 +123,6 @@ REFERENCE_REPEATS = 5
 """How many times the reference workload is timed after each pass."""
 
 
-# ──── what one stage measurement is ─────────────────────────────────────
-
-
 @dataclass(frozen=True)
 class Measurement:
     """One stage of one run, timed and sized."""
@@ -184,8 +181,6 @@ class Regression:
     and for seconds when there is no reference to scale by.
     """
 
-
-# ──── measuring a run ───────────────────────────────────────────────────
 
 STAGES: tuple[str, ...] = (
     "load",
@@ -462,9 +457,6 @@ def measure_runs(names: list[str], *, repeats: int = REPEATS) -> list[Measuremen
     return measured
 
 
-# ──── grading it against the baseline ───────────────────────────────────
-
-
 def exit_code(regressions: list[Regression]) -> int:
     """Fail the run when a stage is slower or larger than the baseline allows.
 
@@ -585,9 +577,6 @@ def compare(
     return regressions
 
 
-# ──── the workloads ─────────────────────────────────────────────────────
-
-
 def _sample() -> tuple[pd.DataFrame, pd.DataFrame]:
     """The bundled Bitstamp sample: real capture, about 314k events."""
     path = sample_csv_path()
@@ -692,9 +681,6 @@ def check(
     return measured, exit_code(regressions)
 
 
-# ──── the scale envelope, for the docs ──────────────────────────────────
-
-
 def _tile(events: pd.DataFrame, mult: int) -> pd.DataFrame:
     """Replicate *events* *mult* times with offset ids and timestamps."""
     if mult == 1:
@@ -757,9 +743,6 @@ def envelope() -> None:
         print(
             f"\n~{per_event * 1e6:.0f} MiB / 1M events; 5M events extrapolates to ~{five_m:.1f} GiB"
         )
-
-
-# ──── reading saved runs in parts ───────────────────────────────────────
 
 
 def _save_sample_run(folder: Path) -> None:
@@ -871,9 +854,6 @@ def out_of_core(work: Path | None = None) -> None:
                     f"{rows:>12,}  {disk:>13,.0f}  {pandas_gib:>15}  "
                     f"{rss:>14,}  {wall:>8.1f}"
                 )
-
-
-# ──── the command ───────────────────────────────────────────────────────
 
 
 def main(argv: list[str] | None = None) -> int:

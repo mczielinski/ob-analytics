@@ -38,9 +38,8 @@ def _source_of(fn) -> str:
     """The function's source with its ``def`` line and docstring stripped —
     just the recipe body, dedented and ready to copy."""
     lines = inspect.getsource(fn).splitlines()
-    body = lines[1:]  # drop the `def ...:` line
+    body = lines[1:]
     text = textwrap.dedent("\n".join(body))
-    # drop a leading docstring block if present
     stripped = text.lstrip()
     for q in ('"""', "'''"):
         if stripped.startswith(q):
@@ -137,7 +136,6 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  {line}", file=sys.stderr)
         return 1
 
-    # Group by category, preserving first-seen order.
     categories: dict[str, list] = {}
     for ex in rendered:
         categories.setdefault(ex.category, []).append(ex)
@@ -151,7 +149,6 @@ def main(argv: list[str] | None = None) -> int:
         "",
     ]
 
-    # Thumbnail grid.
     out.append('<div style="display:flex;flex-wrap:wrap;gap:1rem;margin:1.5rem 0;">')
     for ex in rendered:
         out.append(
@@ -166,7 +163,6 @@ def main(argv: list[str] | None = None) -> int:
     out.append("</div>")
     out.append("")
 
-    # Per-category sections with full figure + code.
     for category, exs in categories.items():
         out += [f"## {category}", ""]
         for ex in exs:

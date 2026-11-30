@@ -183,10 +183,6 @@ class TestInstrumentFromTheRecord:
         assert set(depth["symbol"]) == {"BTC/USD"}
 
 
-# ---------------------------------------------------------------------------
-# One capture written in each format version
-# ---------------------------------------------------------------------------
-
 _T0 = pd.Timestamp("2026-11-17 12:00", tz="UTC")
 # Two book rows 400 microseconds apart, so only version 2 tells them apart.
 _L2_ROWS = [

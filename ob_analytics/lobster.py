@@ -84,7 +84,6 @@ __all__ = [
     "lobster_venue_book",
 ]
 
-# ── Constants ─────────────────────────────────────────────────────────
 
 _LOBSTER_COLS = ["time", "event_type", "id", "volume", "price", "direction"]
 
@@ -121,9 +120,6 @@ LOBSTER_PRICE_DIVISOR = 10_000
 #: The grid of LOBSTER's own data: a cent tick and whole shares.  One lot is
 #: one share, so the canonical integer size is the venue's own count.
 LOBSTER_GRID = InstrumentGrid(tick_size=0.01, lot_size=1.0)
-
-
-# ── LobsterLoader ────────────────────────────────────────────────────
 
 
 class LobsterLoader:
@@ -274,7 +270,6 @@ class LobsterLoader:
         raw["raw_event_type"] = raw["event_type"]
         raw["direction"] = raw["direction"].map(_DIRECTION_MAP)
 
-        # Separate special event types before mapping actions
         halts = raw[raw["event_type"] == 7].copy()
         cross = raw[raw["event_type"] == 6].copy()
         self.trading_halts = halts if not halts.empty else None
@@ -293,7 +288,6 @@ class LobsterLoader:
         sizes = events["volume"].to_numpy()
         etypes = events["event_type"].to_numpy()
 
-        # Signed deltas: submissions add, reductions/executions subtract.
         rem_after = (
             pd.Series(np.where(etypes == 1, sizes, -sizes))
             .groupby(events["id"].to_numpy())
@@ -361,7 +355,6 @@ class LobsterLoader:
         if self._config.track_sequence:
             events = attach_ingest_seq(events)
 
-        # Discover and store the orderbook file path for depth computation
         self.orderbook_path = self._resolve_orderbook_file(path)
 
         # Optional per-row instrument identity (issue #147); a no-op unless a
@@ -406,9 +399,6 @@ class LobsterLoader:
         if path.is_dir():
             return LobsterLoader._glob_lobster_file(path, "orderbook")
         return None
-
-
-# ── LobsterTradeReader ────────────────────────────────────────────────
 
 
 class LobsterTradeReader:
@@ -463,7 +453,6 @@ class LobsterTradeReader:
         maker_id = execs["id"].values
         maker_og = execs["original_number"].values
 
-        # Best-effort taker identification
         taker_event_id = self._find_takers(events, execs)
         # Each taker's row in *events*, by one index probe: dicts over every
         # event, read once per execution, grew with the events (#203).
@@ -565,9 +554,6 @@ class LobsterTradeReader:
             result[positions] = matched["taker_eid"].astype("int64").to_numpy()
 
         return result
-
-
-# ── LobsterWriter ────────────────────────────────────────────────────
 
 
 def _require_raw_units(
@@ -859,9 +845,6 @@ class LobsterWriter:
         return pd.DataFrame(columns)
 
 
-# ── LOBSTER depth computation ─────────────────────────────────────────
-
-
 def _side_levels(
     p: np.ndarray,
     v: np.ndarray,
@@ -948,13 +931,11 @@ def _side_level_changes(
     valid = vv > 0
     rp = np.where(valid, ticks.astype(np.float64), np.inf)
 
-    # Sort each row by rounded price; inactive levels (+inf) sort last.
     order = np.argsort(rp, axis=1, kind="stable")
     rp = np.take_along_axis(rp, order, axis=1)
     vv = np.take_along_axis(vv, order, axis=1)
     counts = valid.sum(axis=1)
 
-    # Collapse duplicate rounded prices within a row (summed, level order).
     dup_rows = np.unique(
         np.nonzero((rp[:, 1:] == rp[:, :-1]) & np.isfinite(rp[:, 1:]))[0]
     )
@@ -1242,12 +1223,8 @@ def _warn_if_book_crosses(events: pd.DataFrame, *, from_orderbook: bool) -> None
         "lifecycles and order outcomes) are complete only when the requested "
         "levels cover every price an order reaches: request more levels.",
         UserWarning,
-        # The caller of Pipeline.run, through compute_depth.
         stacklevel=4,
     )
-
-
-# ── LobsterSource descriptor ─────────────────────────────────────────
 
 
 def _require_trading_date(td: object, where: str) -> str | pd.Timestamp:
@@ -1298,12 +1275,10 @@ class LobsterSource:
     # A LOBSTER message file holds the exchange's time only; the loader copies
     # it into ``timestamp``, so there is no receive time to check it against.
     clocks: Clocks = field(default=Clocks.VENUE_ONLY, init=False, repr=False)
-    # Per-order (market-by-order) feed — the full reconstruction model.
     level: Level = field(default=Level.L3, init=False, repr=False)
     # LOBSTER needs no per-source knobs; empty typed settings keep the
     # construction signature uniform with sources that do.
     settings: SourceSettings = field(default_factory=SourceSettings)
-    # A cent tick and whole shares, the grid of LOBSTER's own data.
     grid: InstrumentGrid = field(default=LOBSTER_GRID, init=False, repr=False)
 
     def create_loader(self, config: PipelineConfig, ctx: RunContext) -> EventLoader:
@@ -1348,7 +1323,6 @@ class LobsterSource:
                 "LOBSTER's own book. The message file holds only the events "
                 "inside the requested price levels, so that depth can differ "
                 "from LOBSTER's.",
-                # The caller of Pipeline.run.
                 stacklevel=3,
             )
             return None
@@ -1374,8 +1348,6 @@ class LobsterSource:
         return ["trading_date"]
 
 
-# ── Register this source ──────────────────────────────────────────────
-# Registration runs at the bottom, after ``LobsterSource`` is defined.
 from ob_analytics.sources import register_source
 
 

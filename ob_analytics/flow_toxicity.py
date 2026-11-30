@@ -209,9 +209,6 @@ class VpinResult:
         return not self.diagnostics
 
 
-# ── VPIN ─────────────────────────────────────────────────────────────
-
-
 def vpin_bucket_volume(
     trades: pd.DataFrame,
     *,
@@ -538,9 +535,6 @@ def _vpin_from_bvc(
     return result
 
 
-# ── Kyle's Lambda ────────────────────────────────────────────────────
-
-
 def kyle_lambda(
     trades: pd.DataFrame,
     *,
@@ -666,7 +660,7 @@ def kyle_lambda(
     # explicit normal-equations inverse it replaces; rank flags singularity).
     x = reg_df["signed_volume"].to_numpy(dtype=np.float64)
     y = reg_df["delta_price"].to_numpy(dtype=np.float64)
-    X = np.column_stack([np.ones(n), x])  # design matrix [1, x]
+    X = np.column_stack([np.ones(n), x])
 
     beta, _residuals, rank, _sv = np.linalg.lstsq(X, y, rcond=None)
     if rank < 2:  # singular design (e.g. all signed_volume equal)
@@ -744,9 +738,6 @@ def _block_bootstrap_slope_ci(
     tail = (1.0 - ci_level) / 2.0
     low, high = np.quantile(slopes, [tail, 1.0 - tail])
     return float(low), float(high)
-
-
-# ── Trade Imbalance ──────────────────────────────────────────────────
 
 
 def trade_imbalance(

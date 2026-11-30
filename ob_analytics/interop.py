@@ -45,7 +45,6 @@ __all__ = [
     "to_nautilus_deltas",
 ]
 
-# ── hftbacktest ───────────────────────────────────────────────────────
 
 #: hftbacktest's feed-event record (``hftbacktest.types.event_dtype``).  Written
 #: out rather than imported, because the engine is not a dependency.
@@ -59,10 +58,8 @@ HFT_EVENT_DTYPE = np.dtype(
     }
 )
 
-#: The npz member hftbacktest loads: ``np.load(path)["data"]``.
 HFT_ARRAY_KEY = "data"
 
-# Event types, and the flag bits packed into ``ev`` alongside them.
 _HFT_ADD_ORDER = 10
 _HFT_CANCEL_ORDER = 11
 _HFT_MODIFY_ORDER = 12
@@ -252,9 +249,6 @@ class HftbacktestWriter:
         return p
 
 
-# ── Nautilus Trader ───────────────────────────────────────────────────
-
-#: The columns ``OrderBookDeltaDataWrangler.process`` reads, in its own order.
 NAUTILUS_DELTA_COLUMNS: tuple[str, ...] = (
     "action",
     "side",

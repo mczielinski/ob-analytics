@@ -97,11 +97,6 @@ def _skip_missing(backend: str) -> None:
         pytest.importorskip("bokeh")
 
 
-# ---------------------------------------------------------------------------
-# The value object
-# ---------------------------------------------------------------------------
-
-
 class TestPlotTheme:
     def test_default_palette(self) -> None:
         assert DEFAULT_THEME.palette == DEFAULT_PALETTE
@@ -132,11 +127,6 @@ class TestPlotTheme:
         assert PlotTheme(style="darkgrid").dark
         assert PlotTheme(style="dark").dark
         assert not PlotTheme(style="whitegrid").dark
-
-
-# ---------------------------------------------------------------------------
-# The palette reaches every backend
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("backend", ["matplotlib", "plotly", "bokeh"])
@@ -220,11 +210,6 @@ def test_trade_imbalance_by_window_uses_buy_and_sell(backend: str) -> None:
         assert CUSTOM.bid not in found
 
 
-# ---------------------------------------------------------------------------
-# Dispatch: theme= only reaches renderers that accept it
-# ---------------------------------------------------------------------------
-
-
 def _register_probe(renderer):
     """Register *renderer* for ``("probe", None, "probe")``."""
     from ob_analytics.visualization import RENDERERS
@@ -275,11 +260,6 @@ class TestThemeDispatch:
         with warnings.catch_warnings():
             warnings.simplefilter("error")
             assert plot("probe", backend="probe") == "drawn"
-
-
-# ---------------------------------------------------------------------------
-# Plotly: the theme becomes a per-figure template
-# ---------------------------------------------------------------------------
 
 
 class TestPlotlyTemplate:
@@ -334,11 +314,6 @@ class TestPlotlyTemplate:
         assert (list(pio.templates), pio.templates.default) == before
 
 
-# ---------------------------------------------------------------------------
-# Bokeh: background, text size, figure overrides
-# ---------------------------------------------------------------------------
-
-
 class TestBokehTheme:
     @pytest.fixture(autouse=True)
     def _bokeh(self) -> None:
@@ -373,11 +348,6 @@ class TestBokehTheme:
         theme = PlotTheme(bokeh_figure={"width": 1234})
         fig = plot("trade_tape", Level.L2, backend="bokeh", theme=theme, **trades_data)
         assert fig.width == 1234
-
-
-# ---------------------------------------------------------------------------
-# plot_result threads the theme too
-# ---------------------------------------------------------------------------
 
 
 def test_plot_result_accepts_theme(result) -> None:

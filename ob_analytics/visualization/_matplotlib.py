@@ -44,13 +44,7 @@ from ob_analytics.visualization._theme import DEFAULT_THEME, PlotTheme
 
 L2, L3 = Level.L2, Level.L3
 
-#: Registers the decorated function as this backend's renderer of a
-#: ``(concept, level)``.
 renders = functools.partial(_renderers.renders, backend="matplotlib")
-
-# ---------------------------------------------------------------------------
-# Theme system
-# ---------------------------------------------------------------------------
 
 
 def _theme_rc(theme: PlotTheme) -> dict[str, Any]:
@@ -152,11 +146,6 @@ def save_figure(
         renderer already lays out the figures it creates.
     """
     fig.savefig(path, dpi=dpi, **kwargs)  # type: ignore
-
-
-# ---------------------------------------------------------------------------
-# Rendering functions
-# ---------------------------------------------------------------------------
 
 
 @renders("time_series", None)
@@ -286,10 +275,8 @@ def _volume_norm(
     return mcolors.Normalize(vmin=vmin, vmax=vmax)
 
 
-# ---------------------------------------------------------------------------
 # Hidden-liquidity overlay (#272): iceberg refills + trades against hidden
 # orders, shared by the depth heatmap and the L3 order-activity map.
-# ---------------------------------------------------------------------------
 
 _HIDDEN_TRADE_LABEL = "Hidden-order trade"
 
@@ -992,7 +979,7 @@ def mpl_order_activity_per_order(
         )
         if show_markers and marker is not None:
             ends = mdates.date2num(side["end_ts"])
-            if marker == "o":  # cancelled: open circle
+            if marker == "o":
                 ax.scatter(
                     ends,
                     side["price"],
@@ -1003,7 +990,7 @@ def mpl_order_activity_per_order(
                     linewidths=0.8,
                     zorder=4,
                 )
-            else:  # filled: cross
+            else:
                 ax.scatter(
                     ends, side["price"], marker=marker, s=22, color=color, zorder=4
                 )
@@ -1124,7 +1111,7 @@ def mpl_queue_position_per_order(
         if show_markers and marker is not None:
             ends = data["ends"][label]
             x = mdates.date2num(ends["timestamp"])
-            if marker == "o":  # cancelled: open circle
+            if marker == "o":
                 ax.scatter(
                     x,
                     ends["rank"],
@@ -1135,7 +1122,7 @@ def mpl_queue_position_per_order(
                     linewidths=0.8,
                     zorder=4,
                 )
-            else:  # filled: cross
+            else:
                 ax.scatter(x, ends["rank"], marker=marker, s=22, color=color, zorder=4)
 
     format_time_axis(ax)
@@ -2209,8 +2196,6 @@ def mpl_trade_imbalance(
         ax.set_title("Trade Imbalance")
         _draw_notice(ax, too_few or "No windows to draw.", pal)
         return fig
-    # Buy pressure (trade imbalance >= 0) in the buy colour, sell pressure in
-    # the sell colour.
     colors = np.where(
         imbalance_df["trade_imbalance"].to_numpy() >= 0, pal.buy, pal.sell
     )
@@ -2385,11 +2370,6 @@ def mpl_kyle_lambda(
     if own_figure:
         fig.tight_layout()
     return fig
-
-
-# ---------------------------------------------------------------------------
-# LOBSTER-enriched plots
-# ---------------------------------------------------------------------------
 
 
 @renders("hidden_executions", L3)

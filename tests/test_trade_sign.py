@@ -26,8 +26,6 @@ from ob_analytics.trade_sign import (
     tick_rule,
 )
 
-# ── Helpers ──────────────────────────────────────────────────────────
-
 
 def _trades(prices, volumes=None, sec_offsets=None, index=None):
     """Build a minimal trades DataFrame (no native ``direction``)."""
@@ -45,9 +43,6 @@ def _trades(prices, volumes=None, sec_offsets=None, index=None):
         },
         index=index,
     )
-
-
-# ── Tick rule ────────────────────────────────────────────────────────
 
 
 class TestTickRule:
@@ -81,9 +76,6 @@ class TestTickRule:
         assert tick_rule(s).tolist() == [1, 1, -1]
 
 
-# ── Lee–Ready ────────────────────────────────────────────────────────
-
-
 class TestLeeReady:
     def test_above_below_mid(self):
         prices = np.array([10.0, 9.0])
@@ -105,9 +97,6 @@ class TestLeeReady:
     def test_shape_mismatch_raises(self):
         with pytest.raises(ConfigError, match="same length"):
             lee_ready(np.array([1.0, 2.0]), np.array([1.0]))
-
-
-# ── classify_trade_sign ──────────────────────────────────────────────
 
 
 class TestClassifyTradeSign:
@@ -240,9 +229,6 @@ class TestTheQuoteATradeArrivedInto:
         assert list(costs["direction"]) == ["buy"]
         assert costs["mid_price"].iloc[0] == pytest.approx(100.0)
         assert costs["effective_spread"].iloc[0] == pytest.approx(2.0)
-
-
-# ── Bulk volume classification (BVC) ─────────────────────────────────
 
 
 class TestResolveDirection:
@@ -486,9 +472,6 @@ class TestBulkVolumeClassification:
             )
 
 
-# ── Fallback wiring in flow_toxicity ─────────────────────────────────
-
-
 class TestFlowToxicityFallback:
     def _prices(self):
         return [100, 101, 102, 101, 100, 99, 100, 101, 102, 103, 102, 101]
@@ -569,8 +552,6 @@ class TestFlowToxicityFallback:
         with pytest.raises(ConfigError):
             trade_imbalance(trades)
 
-
-# ── #107 acceptance harness: Bitstamp L3 sample ──────────────────────
 
 # Documented tolerances: the per-trade classifiers must agree with the true
 # maker/taker side well above the 0.5 chance level.  Observed on the bundled

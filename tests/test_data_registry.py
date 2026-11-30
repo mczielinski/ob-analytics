@@ -25,10 +25,6 @@ from ob_analytics.schemas import (
     decode_tick_sizes,
 )
 
-# ---------------------------------------------------------------------------
-# A stub writer for tests
-# ---------------------------------------------------------------------------
-
 
 class _StubWriter:
     """Minimal DataWriter — records what it was asked to write."""
@@ -47,11 +43,6 @@ def _cleanup_registry(restore_registries):
     """Put the writer registry back, and forget the stub's writes, after each test."""
     yield
     _StubWriter.written.clear()
-
-
-# ---------------------------------------------------------------------------
-# Tests
-# ---------------------------------------------------------------------------
 
 
 class TestWriterRegistry:

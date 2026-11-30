@@ -25,10 +25,6 @@ from tests import _lobster_few_levels as few
 # quote-currency prices at the default cent grid before feeding the writer.
 _TEST_TICK_SIZE = 0.01
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
 
 def _events(rows: list[dict]) -> pd.DataFrame:
     """Build an events DataFrame matching the LOBSTER pipeline schema."""
@@ -38,11 +34,6 @@ def _events(rows: list[dict]) -> pd.DataFrame:
     if "original_number" not in df.columns:
         df["original_number"] = df["event_id"]
     return df
-
-
-# ---------------------------------------------------------------------------
-# LobsterTradeReader._find_takers
-# ---------------------------------------------------------------------------
 
 
 class TestFindTakers:
@@ -60,7 +51,7 @@ class TestFindTakers:
                 }
             ]
         )
-        all_events = execs.copy()  # only execs; no type-1 rows
+        all_events = execs.copy()
         result = LobsterTradeReader._find_takers(all_events, execs)
         assert len(result) == 1
         assert pd.isna(result[0])
@@ -228,7 +219,6 @@ class TestFindTakers:
                     "direction": "bid",
                     "raw_event_type": 1,
                 },
-                # bid exec  -> should match event_id 1
                 {
                     "event_id": 3,
                     "id": 100,
@@ -238,7 +228,6 @@ class TestFindTakers:
                     "direction": "bid",
                     "raw_event_type": 4,
                 },
-                # ask exec  -> should match event_id 2
                 {
                     "event_id": 4,
                     "id": 200,
@@ -325,11 +314,6 @@ class TestTakerColumns:
         assert trades["taker_og"].iloc[0] == 11
         assert pd.isna(trades["taker"].iloc[1])
         assert pd.isna(trades["taker_og"].iloc[1])
-
-
-# ---------------------------------------------------------------------------
-# LobsterWriter: the orderbook file
-# ---------------------------------------------------------------------------
 
 
 class TestWriterOrderbookFile:
@@ -518,12 +502,10 @@ class TestWriterOrderbookFile:
         )
         ob = self._orderbook(writer, events, tmp_path, num_levels=2)
         last = ob.iloc[-1]
-        # Asks ascending
         assert last["ask_price_1"] == 1000000  # 100.0
         assert last["ask_size_1"] == 2
         assert last["ask_price_2"] == 1010000  # 101.0
         assert last["ask_size_2"] == 1
-        # Bids descending
         assert last["bid_price_1"] == 990000  # 99.0
         assert last["bid_size_1"] == 3
         assert last["bid_price_2"] == 980000  # 98.0
@@ -755,11 +737,6 @@ class TestWriterOrderbookFile:
             writer.write({"events": events}, tmp_path)
 
 
-# ---------------------------------------------------------------------------
-# original_number convention (cross-format parity)
-# ---------------------------------------------------------------------------
-
-
 class TestOriginalNumberConvention:
     """``original_number`` tracks the 1-based source-file row, not ``event_id``.
 
@@ -910,10 +887,6 @@ class TestLobsterDepthFromOrderbook:
         # Integer ticks at the cent grid (issue #155): 500.1 -> 50010, etc.
         assert list(depth["price"]) == [50010, 50020, 49980, 49990]
 
-
-# ---------------------------------------------------------------------------
-# Depth from the orderbook file: rows keyed by message row
-# ---------------------------------------------------------------------------
 
 _STEM = "TEST_2024-01-02_34200000_57600000"
 
@@ -1164,11 +1137,6 @@ class TestOrderbookSizesAreLots:
         assert result.depth_summary["best_ask_vol"].iloc[-1] == 2
 
 
-# ---------------------------------------------------------------------------
-# LobsterWriter: the orderbook file is the run's own depth
-# ---------------------------------------------------------------------------
-
-
 def _book_after_each_event(summary: pd.DataFrame, event_ids) -> pd.DataFrame:
     """The depth summary after each of *event_ids*, in that order.
 
@@ -1371,11 +1339,6 @@ class TestLobsterWriterWritesTheRunsDepth:
 
         assert ob_path.read_text() == orderbook
         assert len(msg_path.read_text().splitlines()) == 6
-
-
-# ---------------------------------------------------------------------------
-# A file with too few levels: the per-order book keeps cancelled orders
-# ---------------------------------------------------------------------------
 
 
 class TestFewLevelsWarning:

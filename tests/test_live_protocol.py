@@ -28,10 +28,6 @@ from ob_analytics.protocols import FeedType, Level
 from ob_analytics.sources import get_source, list_sources, register_source
 from tests._logging import warnings_logged
 
-# ---------------------------------------------------------------------------
-# A deterministic, no-network capturer
-# ---------------------------------------------------------------------------
-
 
 class _FakeCapturer:
     name = "fake"
@@ -203,11 +199,6 @@ def _close(sink: FileCaptureSink, out: Path) -> tuple[list[Any], dict[str, Any]]
     return frames, json.loads((out / "meta.json").read_text())
 
 
-# ---------------------------------------------------------------------------
-# Tests
-# ---------------------------------------------------------------------------
-
-
 class TestRegistry:
     def test_register_and_get(self):
         register_source("fake", _FakeCapturer)
@@ -226,7 +217,6 @@ class TestRegistry:
 
 class TestProtocolConformance:
     def test_fake_is_a_livesource(self):
-        # runtime_checkable Protocol check
         assert isinstance(_FakeCapturer(), LiveSource)
 
 
@@ -529,7 +519,6 @@ class TestRunner:
         asyncio.run(run_capturer(_FakeCapturer(), cfg))
 
         events = BitstampLoader().load(out / "orders.csv")
-        # Loader applied without error and returned a non-empty frame
         assert len(events) > 0
         assert "direction" in events.columns
         assert "action" in events.columns
@@ -679,11 +668,6 @@ class TestL2Runner:
         assert set(depth["direction"].dropna().unique()) <= {"bid", "ask"}
 
 
-# ---------------------------------------------------------------------------
-# A capture that fails reports it (#283)
-# ---------------------------------------------------------------------------
-
-
 class _CrashingCapturer(_FakeCapturer):
     """Streams one order, then raises part way through."""
 
@@ -801,11 +785,6 @@ class TestFailedCapture:
         with pytest.raises(ImportError, match="ob-analytics"):
             asyncio.run(run_capturer(_MissingExtraCapturer(), cfg))
         assert not out.exists()
-
-
-# ---------------------------------------------------------------------------
-# What a capture lost: counters, files, signals (#398)
-# ---------------------------------------------------------------------------
 
 
 class _BrokenDiagnostics(_FakeCapturer):
@@ -977,10 +956,6 @@ class TestSecondSignal:
         assert meta["capture_error"] == result.capture_error
         assert meta["n_order_events"] == 3
 
-
-# ---------------------------------------------------------------------------
-# What every registered source declares (issue #578)
-# ---------------------------------------------------------------------------
 
 #: The live sources that ship with ob-analytics, and the offline source that
 #: reads each one's capture.

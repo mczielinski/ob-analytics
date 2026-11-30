@@ -586,7 +586,6 @@ class DepthLoader(Protocol):
 class LoadedWindow(NamedTuple):
     """One window's events, as a :class:`WindowedLoader` yields them."""
 
-    #: The window's canonical events.
     events: pd.DataFrame
     #: The ``event_id`` of each of those events that a trade names, as maker
     #: or taker.  The order types are read from them.

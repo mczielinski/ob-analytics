@@ -142,6 +142,35 @@ changing, so each is left as a later move:
   of a run with the same function `plot_result` uses, so the two cannot
   disagree.
 
+## The schema is written in one place
+
+*Added 2026-11-30, from code comments in `schemas.py`.* Decision 1 holds only
+if the schema is written once. A second list of price or size columns, kept
+by the display layer or a loader, can fall out of step with the first.
+
+- **One contract per table**, in `ob_analytics/schemas.py`. Each column has
+  its dtype and says whether it holds a price, a size or neither. The column
+  lists, the dtype maps and the unit conversion for display are all taken
+  from it. No other module keeps a column list of its own.
+- **Everything that builds a table casts through the contract's dtypes**, and
+  the validators check the same dtypes. Every frame of one table then has the
+  same dtypes, and a concat of two runs keeps them.
+- **The lists of sides, actions and order types are written only there.**
+  `docs/schema.md` lists the same types as Arrow types, and
+  `tests/test_schema_doc.py` holds the two to each other.
+- **The format on disk carries a version.** It goes up when an older reader
+  would misread a newer file: a column renamed or removed, a unit or dtype
+  changed, or a new required column. A build lists every version it can
+  read, and loading a file checks its version first.
+- **`venue` and `symbol` are optional columns** (#147). A loader adds them
+  only when the run names a symbol or a venue, so a single-instrument frame
+  keeps its schema.
+
+This would be looked at again if a second language has to read the contract,
+for example a Rust engine under #138. A Python module cannot be the one
+place then. The direction is a schema file that both sides are built from,
+with `schemas.py` generated from it or checked against it.
+
 ## Related
 
 - Roadmap and current status: epic #124. That issue tracks *what is done*; this

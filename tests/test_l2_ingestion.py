@@ -107,11 +107,6 @@ def sparse_l2_result(tmp_path):
     return Pipeline.from_source("depth_csv").run(tmp_path)
 
 
-# ---------------------------------------------------------------------------
-# Source descriptor + registration
-# ---------------------------------------------------------------------------
-
-
 class TestDepthCsvSource:
     def test_declares_l2_level(self):
         source = DepthCsvSource()
@@ -133,11 +128,6 @@ class TestDepthCsvSource:
 
         loader = DepthCsvSource().create_loader(PipelineConfig(), RunContext())
         assert isinstance(loader, DepthLoader)
-
-
-# ---------------------------------------------------------------------------
-# The L2 loader / schema
-# ---------------------------------------------------------------------------
 
 
 class TestDepthCsvLoader:
@@ -251,11 +241,6 @@ class TestDepthCsvLoader:
             DepthCsvLoader().load(tmp_path)
 
 
-# ---------------------------------------------------------------------------
-# The toy fixture
-# ---------------------------------------------------------------------------
-
-
 class TestToyL2Fixture:
     def test_depth_is_schema_valid(self):
         validate_depth_df(toy_l2_depth())
@@ -289,11 +274,6 @@ class TestToyL2Fixture:
         assert list(recovered) == list(trades["direction"])
 
 
-# ---------------------------------------------------------------------------
-# The pipeline L2 path (acceptance criteria)
-# ---------------------------------------------------------------------------
-
-
 class TestL2Pipeline:
     def test_run_produces_l2_result(self, toy_l2_result):
         r = toy_l2_result
@@ -303,7 +283,6 @@ class TestL2Pipeline:
         r = toy_l2_result
         validate_depth_df(r.depth)
         assert not r.depth.empty
-        # summarize_depth ran → best bid/ask columns exist; get_spread works
         assert "best_bid_price" in r.depth_summary.columns
         spread = get_spread(r.depth_summary)
         assert not spread.empty
@@ -373,11 +352,6 @@ class TestL2Pipeline:
         r = Pipeline().run(tiny_bitstamp_orders_csv)
         assert r.level is Level.L3
         assert not r.events.empty
-
-
-# ---------------------------------------------------------------------------
-# Round-trip through the writer
-# ---------------------------------------------------------------------------
 
 
 class TestDepthCsvWriter:
@@ -490,11 +464,6 @@ class TestVenueClock:
         )
         assert summary.clocks is Clocks.RECEIVE_ONLY
         assert "clock order           : not checked" in summary.render()
-
-
-# ---------------------------------------------------------------------------
-# Graceful degradation: data quality + gallery
-# ---------------------------------------------------------------------------
 
 
 class TestL2DataQuality:
@@ -775,11 +744,6 @@ class TestL2Gallery:
         assert "no data" in title
 
 
-# ---------------------------------------------------------------------------
-# CLI
-# ---------------------------------------------------------------------------
-
-
 class TestL2CLI:
     def _write_cli_fixture(self, directory):
         DepthCsvWriter().write(
@@ -831,11 +795,6 @@ class TestL2CLI:
         r = cli_runner("validate", str(src), "--source", "depth_csv")
         assert r.returncode == 0, r.stderr
         assert "price_levels" in r.stdout
-
-
-# ---------------------------------------------------------------------------
-# The Level enum is one shared identity across ingestion + viz
-# ---------------------------------------------------------------------------
 
 
 class TestLevel:

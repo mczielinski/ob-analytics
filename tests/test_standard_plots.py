@@ -64,11 +64,6 @@ def _trades(
     return frame
 
 
-# ---------------------------------------------------------------------------
-# quoted_spread
-# ---------------------------------------------------------------------------
-
-
 class TestQuotedSpread:
     def test_one_row_per_readable_quote_in_the_quote_currency(self) -> None:
         quotes = _quotes(
@@ -116,11 +111,6 @@ class TestQuotedSpread:
     def test_window_must_be_a_duration(self) -> None:
         with pytest.raises(ConfigError, match="quoted_spread"):
             quoted_spread(_quotes([(0, 200, 202)]), window=5)  # ty: ignore[invalid-argument-type]
-
-
-# ---------------------------------------------------------------------------
-# volume_profile
-# ---------------------------------------------------------------------------
 
 
 class TestVolumeProfile:
@@ -201,11 +191,6 @@ class TestVolumeProfile:
             volume_profile(_trades([1, 2], [1, 1], ["buy", "buy"]), price_bins=0)
 
 
-# ---------------------------------------------------------------------------
-# cumulative_signed_volume
-# ---------------------------------------------------------------------------
-
-
 class TestCumulativeSignedVolume:
     def test_running_sum_in_the_instruments_units(self) -> None:
         trades = _trades([1, 1, 1], [10, 30, 5], ["buy", "sell", "buy"])
@@ -224,11 +209,6 @@ class TestCumulativeSignedVolume:
     def test_empty_trades_raise(self) -> None:
         with pytest.raises(ConfigError, match="cumulative_signed_volume"):
             cumulative_signed_volume(_trades([], []))
-
-
-# ---------------------------------------------------------------------------
-# fill_rate_by_distance
-# ---------------------------------------------------------------------------
 
 
 def _lifecycles(distances: list[float], outcomes: list[str]) -> pd.DataFrame:
@@ -276,10 +256,6 @@ class TestFillRateByDistance:
                 _lifecycles([1.0], ["filled"]), distance_bins=[0.0, np.nan]
             )
 
-
-# ---------------------------------------------------------------------------
-# The faces
-# ---------------------------------------------------------------------------
 
 BACKENDS = ("matplotlib", "plotly", "bokeh")
 

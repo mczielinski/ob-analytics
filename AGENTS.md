@@ -1,5 +1,13 @@
 # AGENTS.md
 
+## Code comments
+
+Write code in `ob_analytics/`, `scripts/` and `tests/` with no comments: say it
+with a name, a docstring or a test, and record a decision in `adr/`.
+`scripts/check_comments.py` fails when a file gains one. Tool directives such
+as `noqa` and `ty: ignore` pass. After removing comments, run it with
+`--update` to lower the recorded counts.
+
 ## Agent skills
 
 Configuration for the engineering skills lives in **`.agents/`**, not

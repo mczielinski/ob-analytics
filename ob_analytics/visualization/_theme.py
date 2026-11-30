@@ -32,7 +32,6 @@ CONTEXT_SCALES: dict[str, float] = {
     "poster": 2.0,
 }
 
-#: Seaborn styles, and whether each one draws on a dark (gray) background.
 STYLES: dict[str, bool] = {
     "white": False,
     "whitegrid": False,

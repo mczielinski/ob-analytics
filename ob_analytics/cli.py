@@ -559,8 +559,6 @@ def _build_source(args: argparse.Namespace, source_name: str) -> Any:
         # A pydantic ValidationError is a ValueError.
         logger.error("Bad settings for source {!r}: {}", source_name, exc)
         sys.exit(2)
-    # The registry is typed as `type[Source]`, whose protocol declares no
-    # constructor; every built-in source takes an optional `settings`.
     try:
         return source_cls(settings=settings)  # ty: ignore[unknown-argument]
     except (ConfigError, ValueError) as exc:
@@ -1521,7 +1519,6 @@ def _build_parser(
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    # -- process --
     p_process = subparsers.add_parser(
         "process",
         help="Run the pipeline on a data source and save results",
@@ -1580,7 +1577,6 @@ def _build_parser(
     _add_gallery_args(p_process)
     p_process.set_defaults(func=_cmd_process)
 
-    # -- audit --
     p_audit = subparsers.add_parser(
         "audit",
         aliases=["validate"],
@@ -1620,7 +1616,6 @@ def _build_parser(
     )
     p_audit.set_defaults(func=_cmd_audit)
 
-    # -- gallery --
     p_gallery = subparsers.add_parser(
         "gallery",
         help="Generate an HTML plot gallery from saved Parquet data",
@@ -1638,7 +1633,6 @@ def _build_parser(
     _add_gallery_args(p_gallery)
     p_gallery.set_defaults(func=_cmd_gallery)
 
-    # -- bitstamp-demo --
     p_bs = subparsers.add_parser(
         "bitstamp-demo",
         help="Run the Bitstamp demo (pipeline + gallery)",
@@ -1667,7 +1661,6 @@ def _build_parser(
     _add_gallery_args(p_bs)
     p_bs.set_defaults(func=_cmd_bitstamp_demo)
 
-    # -- lobster-demo --
     p_lob = subparsers.add_parser(
         "lobster-demo",
         help="Run the LOBSTER demo on local data (pipeline + gallery)",
@@ -1717,7 +1710,6 @@ def _build_parser(
     p_cap.add_argument("flags", nargs=argparse.REMAINDER, help=argparse.SUPPRESS)
     p_cap.set_defaults(func=_cmd_capture)
 
-    # -- sources --
     p_src = subparsers.add_parser(
         "sources",
         help="List registered sources, their capability (offline/live), and required context",

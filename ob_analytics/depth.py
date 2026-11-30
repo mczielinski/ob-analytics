@@ -213,8 +213,6 @@ class DepthSummaryEngine:
         # each row it writes.
         self._breaks = np.empty(self._bins, dtype=np.int64)
 
-    # ── Diagnostic views (state lives in the PriceLevelBook) ─────────
-
     @property
     def _ask_levels(self) -> dict[int, float]:
         """Every ask level, quoted or not, as ``{price: volume}`` (diagnostic view)."""
@@ -285,10 +283,6 @@ class DepthSummaryEngine:
         # own order within an instant, as before.
         ordered = depth.sort_values(by=time_order_keys(depth), kind="stable")
 
-        # Price is already an integer tick count (issue #155), so the engine
-        # bins and compares levels on exact integers — no multiply-and-round.
-        # A float column (a legacy or hand-built frame) is read as tick-valued
-        # and rounded to the nearest integer tick.
         price_values = ordered["price"].to_numpy()
         if np.issubdtype(price_values.dtype, np.floating):
             prices_int = np.rint(price_values).astype(np.int64)
@@ -375,8 +369,6 @@ class DepthSummaryEngine:
     def _write_side_metrics(self, side: int, out: np.ndarray) -> None:
         self._book._write_side(side, self._bps, self._bins, self._breaks, out)
 
-    # ── Helpers ───────────────────────────────────────────────────────
-
     def _column_names(self) -> list[str]:
         distances = range(self._bps, self._bps * self._bins + 1, self._bps)
         return [
@@ -388,9 +380,6 @@ class DepthSummaryEngine:
                 *(depth_bin_name(side, bps) for bps in distances),
             )
         ]
-
-
-# ── Standalone functions ──────────────────────────────────────────────
 
 
 def price_level_volume(
@@ -465,13 +454,6 @@ def _price_level_volume(events: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFram
     )
     require_per_order_events(events, "price_level_volume")
 
-    # A float sum of a level's adds, cancels and fills need not return to
-    # exactly zero when the last order leaves: 0.1 + 0.02 - 0.1 - 0.02 is
-    # 3.5e-18, even in pandas' compensated cumsum.  The level then reads as
-    # resting volume no order is on.  Float sizes on a decimal grid (the
-    # base-asset sizes of a table converted for display) are therefore summed
-    # as whole multiples of the grid, as integer lots are, and converted back
-    # at the end.
     decimals = None
     # Float sizes on no grid, whose level totals carry rounding.
     float_sums = False
@@ -1165,8 +1147,6 @@ def _readable_mid(quotes: pd.DataFrame) -> np.ndarray:
     return np.where(_readable_rows(quotes), _mid_price(bid, ask), np.nan)
 
 
-# ── Fair-value / pressure signals ─────────────────────────────────────
-#
 # Two standard microstructure signals derived from the depth summary the
 # engine already produces: the size-weighted mid (micro-price) and the
 # order-book imbalance (OBI).  Both read the best bid/ask price and volume,

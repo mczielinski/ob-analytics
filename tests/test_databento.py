@@ -143,19 +143,16 @@ def _config(**overrides) -> PipelineConfig:
     return PipelineConfig(**{**defaults, **overrides})
 
 
-# ── The action mapping ────────────────────────────────────────────────
-
-
 class TestActionMapping:
     def test_add_cancel_modify_become_canonical_actions(self):
         _, events = load(LIFECYCLE)
 
         assert list(events["action"]) == [
-            "created",  # 1 added
-            "created",  # 2 added
-            "changed",  # 1 partly cancelled
-            "changed",  # 2 modified down
-            "deleted",  # 2 cancelled away
+            "created",
+            "created",
+            "changed",
+            "changed",
+            "deleted",
         ]
         assert list(events["id"]) == [1, 2, 1, 2, 2]
         assert list(events["raw_event_type"]) == ["A", "A", "C", "M", "C"]
@@ -239,8 +236,6 @@ class TestActionMapping:
             )
         assert list(events["action"]) == ["created", "changed"]
         assert list(events["price"]) == [999, 998]
-        # The depth follows a move now (issue #262), so there is nothing to
-        # warn about.
         assert not logged
 
     def test_a_modify_that_grows_an_order_is_a_changed_event(self):
@@ -353,9 +348,6 @@ class TestBookClear:
         reused = events[events["id"] == 1]
         assert list(reused["action"]) == ["created", "deleted", "created"]
         assert list(reused["price"]) == [999, 999, 950]
-
-
-# ── Trades ────────────────────────────────────────────────────────────
 
 
 class TestTrades:
@@ -486,9 +478,6 @@ class TestTrades:
         assert trades["volume"].sum() == 50
 
 
-# ── Prices, sizes, clocks ─────────────────────────────────────────────
-
-
 class TestDataProblemsWarn:
     """Data problems reach the user as warnings, not only as log lines."""
 
@@ -558,9 +547,6 @@ class TestEncoding:
     def test_identity_columns_are_absent_by_default(self):
         _, events = load([(1, "A", "B", px(1.0), 1)])
         assert "venue" not in events.columns
-
-
-# ── What the loader refuses ───────────────────────────────────────────
 
 
 class TestRefusals:
@@ -709,9 +695,6 @@ class TestRefusals:
         frame = mbo_frame([(1, "A", "B", px(1.0), 1)]).drop(columns=["side"])
         with pytest.raises(ConfigError, match="missing required columns"):
             load(frame)
-
-
-# ── The source descriptor ─────────────────────────────────────────────
 
 
 class TestSource:
@@ -1084,8 +1067,6 @@ class TestMaybeBadBook:
         assert summary.maybe_bad_book_records == 1
 
 
-# ── Reading one window at a time ──────────────────────────────────────
-
 #: Records that make an order's state matter across a cut: fills waiting for
 #: the record that takes their size off, an execution that also moves the
 #: order, a cancel for an order never seen, an id used again after its order
@@ -1289,9 +1270,6 @@ class TestReadingOneWindowAtATime:
                 "events.parquet",
                 "trades.parquet",
             ]
-
-
-# ── Reading and writing real DBN files ────────────────────────────────
 
 
 def final_levels(depth: pd.DataFrame) -> dict[tuple[str, int], int]:

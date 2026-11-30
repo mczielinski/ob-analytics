@@ -29,10 +29,6 @@ from ob_analytics.lobster import LobsterLoader
 from ob_analytics.protocols import sequence_kind_of
 from ob_analytics.schemas import INGEST_SEQ_COLUMN, SEQUENCE_COLUMN
 
-# ---------------------------------------------------------------------------
-# Builders
-# ---------------------------------------------------------------------------
-
 
 def _framed(
     seqs,
@@ -134,11 +130,6 @@ _BITSTAMP_ROWS = [
         "sequence": 104,
     },
 ]
-
-
-# ---------------------------------------------------------------------------
-# detect_sequence_gaps — pure helper
-# ---------------------------------------------------------------------------
 
 
 class TestDetectSequenceGaps:
@@ -280,11 +271,6 @@ class TestDeclaredSequenceKind:
         assert read_record(tmp_path).sequence_restarts == 2
 
 
-# ---------------------------------------------------------------------------
-# Loader integration — columns present / absent / opt-in
-# ---------------------------------------------------------------------------
-
-
 class TestBitstampSequenceColumns:
     def test_carries_sequence_and_ingest_seq(self, tmp_path):
         csv = _write_bitstamp_csv(
@@ -364,11 +350,6 @@ class TestLobsterSequenceColumns:
         loader = LobsterLoader(trading_date="2024-01-02")
         events = loader.load(msg)
         assert INGEST_SEQ_COLUMN not in events.columns
-
-
-# ---------------------------------------------------------------------------
-# data_quality_summary integration
-# ---------------------------------------------------------------------------
 
 
 class TestDataQualitySummary:

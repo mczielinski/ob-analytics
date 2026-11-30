@@ -96,11 +96,6 @@ async def _collect_snapshot(cap, cfg):
     return [ev async for ev in cap.snapshot(cfg)]
 
 
-# ---------------------------------------------------------------------------
-# Protocol + config
-# ---------------------------------------------------------------------------
-
-
 class TestConformance:
     def test_is_l2_livesource(self):
         from ob_analytics.live import LiveSource
@@ -141,11 +136,6 @@ class TestConformance:
         assert ex.closed is True
 
 
-# ---------------------------------------------------------------------------
-# Pure translation
-# ---------------------------------------------------------------------------
-
-
 class TestDiffBook:
     def test_changes_additions_and_removals(self):
         cap = CcxtSource()
@@ -163,7 +153,6 @@ class TestDiffBook:
             ("bid", 98.0, 2.0),  # new level
             ("bid", 99.0, 0.0),  # removal
         }
-        # Baseline advanced to the new book.
         assert cap._last["bid"] == {100.0: 7.0, 98.0: 2.0}
         assert cap._last["ask"] == {101.0: 4.0}
 
@@ -262,11 +251,6 @@ class TestMapTrade:
         assert ev["exchange_timestamp"] == pd.Timestamp(
             1_700_000_000_000, unit="ms", tz="UTC"
         )
-
-
-# ---------------------------------------------------------------------------
-# Snapshot + full capture
-# ---------------------------------------------------------------------------
 
 
 class TestSnapshot:
@@ -492,11 +476,6 @@ class TestCoinbaseTradeSide:
         assert ev["direction"] == ""
 
 
-# ---------------------------------------------------------------------------
-# ccxt-dependent (skipped without the extra)
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.skipif(not _CCXT_INSTALLED, reason="ccxt extra not installed")
 class TestCcxtInstalled:
     def test_unknown_exchange_raises(self):
@@ -577,11 +556,6 @@ class TestPredictionVenues:
         cap = _source("prediction/kalshi")
         cap._configure(CaptureConfig(pair="KXTEST", out_dir=tmp_path))
         assert cap._identity()["venue"] == "kalshi"
-
-
-# ---------------------------------------------------------------------------
-# Tick size, recorded for the replay
-# ---------------------------------------------------------------------------
 
 
 class _FakeWithMetadata(_FakeCcxtExchange):
@@ -747,11 +721,6 @@ class TestLotSize:
         result = Pipeline.from_source("depth_csv").run(tmp_path / "cap")
         assert result.config.lot_size == 1.0
         assert sorted(result.depth["volume"].tolist()) == [4, 5]
-
-
-# ---------------------------------------------------------------------------
-# Depth window, whole-book venues, market-data mirror, refused location (#101)
-# ---------------------------------------------------------------------------
 
 
 class TestDepthRecording:

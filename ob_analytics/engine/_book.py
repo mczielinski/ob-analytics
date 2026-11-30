@@ -14,8 +14,6 @@ import numpy as np
 from ob_analytics.engine._depth_replay import crossed_prefix_counts
 from ob_analytics.engine._events import Action, Direction, OrderEvents
 
-# ── Stable multi-key sorting ──────────────────────────────────────────
-#
 # The book's row order is part of its output, so the sorts have to be stable
 # and reproducible: equal keys keep the order the stream gave them.  NumPy has
 # no descending stable sort, so one is composed here, and multi-key orders are
@@ -49,9 +47,6 @@ def argsort_keys(keys: list[tuple[np.ndarray, bool]]) -> np.ndarray:
         )
         order = order[within]
     return order
-
-
-# ── Reconstructed book ────────────────────────────────────────────────
 
 
 @dataclass(frozen=True)

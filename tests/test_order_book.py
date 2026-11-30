@@ -222,7 +222,6 @@ class TestOrderBook:
         result = order_book(events, bps_range=100)  # 1% range
         # Bid at 50 is ~50% away from best bid 100, should be filtered
         assert 20 not in result.bids["id"].values
-        # Bid at 100 should survive
         assert 10 in result.bids["id"].values
 
 

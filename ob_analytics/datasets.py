@@ -251,9 +251,7 @@ def _events_frame(
             "id": [actor_ids[a] for a in actors],
             "timestamp": ts,
             "exchange_timestamp": ts.copy(),
-            # Integer ticks (issue #155); TICK_SIZE is 1.0, so ticks == price.
             "price": [e[5] for e in rows],
-            # Integer lots (issue #226); LOT_SIZE is 1.0, so lots == size.
             "volume": [e[6] for e in rows],
             "action": [e[3] for e in rows],
             "direction": [e[4] for e in rows],
@@ -322,11 +320,6 @@ def _trades_frame(
         }
     )
     return cast_columns(trades, TRADE_DTYPES)
-
-
-# ---------------------------------------------------------------------------
-# A toy book you can edit
-# ---------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -571,10 +564,6 @@ def match_toy_orders(
     return events_frame, _trades_frame(tuple(trades), events_frame)
 
 
-# ---------------------------------------------------------------------------
-# L2 (price-level) counterpart
-# ---------------------------------------------------------------------------
-
 # A tiny price-level (L2 / market-by-price) session — the aggregate counterpart
 # to the per-order stream above.  No order identity: each row is one price
 # level's **new absolute** resting size (0 removes the level), the shape
@@ -582,7 +571,6 @@ def match_toy_orders(
 # four rows (t=0) are the opening *snapshot*; the rest are price-level deltas.
 #
 #   time  side  price  volume   best bid / best ask / mid   note
-#   ----  ----  -----  ------   -------------------------   ----------------
 #   0     bid   99      5       99 / 101 / 100  (spread 2)  snapshot
 #   0     bid   98      8
 #   0     ask   101     4
@@ -614,7 +602,6 @@ _L2_DEPTH: tuple[tuple[float, str, float, float], ...] = (
 # and check the classifier round-trips it (buy, sell, buy, buy).
 #
 #   time  price  volume  prevailing mid   side
-#   ----  -----  ------  --------------   ----
 #   7     101      1     100  (bid99/ask101)  buy   (print above mid)
 #   12    100      2     100.5 (bid100/ask101) sell (print below mid)
 #   22    102      1     100.5 (bid99/ask102)  buy  (print above mid)

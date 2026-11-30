@@ -37,15 +37,6 @@ from ob_analytics.live import CaptureResult
 from ob_analytics.pipeline import Pipeline
 from ob_analytics.protocols import RunContext, grid_of
 
-# ---------------------------------------------------------------------------
-# Shared Pipeline result for the writer tests
-# ---------------------------------------------------------------------------
-
-
-# ---------------------------------------------------------------------------
-# BitstampLoader
-# ---------------------------------------------------------------------------
-
 
 class TestBitstampLoader:
     # These six tests share one session-scoped load of the bundled sample
@@ -117,11 +108,6 @@ class TestBitstampLoader:
         loader = BitstampLoader()
         with pytest.raises((FileNotFoundError, ConfigError)):
             loader.load(tmp_path / "does_not_exist.csv")
-
-
-# ---------------------------------------------------------------------------
-# BitstampTradeReader
-# ---------------------------------------------------------------------------
 
 
 class TestBitstampTradeReader:
@@ -746,11 +732,6 @@ class TestQuoteAmountTaker:
         assert trades["maker_event_id"].notna().all()
 
 
-# ---------------------------------------------------------------------------
-# BitstampWriter (round-trip)
-# ---------------------------------------------------------------------------
-
-
 class TestBitstampWriter:
     def test_round_trip_event_count(self, tmp_path, result):
         rt_csv = BitstampWriter().write(result.tables(), tmp_path / "roundtrip")
@@ -840,11 +821,6 @@ class TestBitstampWriter:
         assert target.stat().st_size > 0
         # No "trades" key -> no companion trades.csv is written.
         assert not (target.parent / "trades.csv").exists()
-
-
-# ---------------------------------------------------------------------------
-# BitstampSource
-# ---------------------------------------------------------------------------
 
 
 class TestBitstampSource:

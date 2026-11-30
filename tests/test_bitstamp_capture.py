@@ -312,7 +312,7 @@ class TestUnparseableMessages:
         with pytest.raises(UnmappedMessageError, match="not a price"):
             self._stream(cap)
         assert cap.dropped == 0
-        assert closed  # the connection is closed
+        assert closed
 
     def test_a_buffered_order_event_ends_the_stream_and_closes(self, monkeypatch):
         from ob_analytics.live import UnmappedMessageError

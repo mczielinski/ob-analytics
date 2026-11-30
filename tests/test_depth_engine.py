@@ -84,7 +84,7 @@ class TestCrossedBookGuards:
         engine = DepthSummaryEngine()
         out = np.zeros(engine._row_len)
 
-        engine.update_side(100, 5.0, 0, out)  # bid at 100
+        engine.update_side(100, 5.0, 0, out)
         engine.update_side(99, 3.0, 1, out)  # ask at 99 < bid 100 (strict cross)
 
         assert 99 in engine._ask_levels
@@ -97,7 +97,7 @@ class TestCrossedBookGuards:
         engine = DepthSummaryEngine()
         out = np.zeros(engine._row_len)
 
-        engine.update_side(110, 5.0, 1, out)  # ask at 110
+        engine.update_side(110, 5.0, 1, out)
         engine.update_side(111, 3.0, 0, out)  # bid at 111 > ask 110 (strict cross)
 
         assert 111 in engine._bid_levels
@@ -173,8 +173,8 @@ class TestBestPriceRecalculation:
         engine = DepthSummaryEngine()
         out = np.zeros(engine._row_len)
 
-        engine.update_side(100, 5.0, 1, out)  # ask at 100
-        engine.update_side(105, 3.0, 1, out)  # ask at 105
+        engine.update_side(100, 5.0, 1, out)
+        engine.update_side(105, 3.0, 1, out)
         assert engine._best_ask == 100
 
         engine.update_side(100, 0.0, 1, out)  # delete best ask
@@ -185,11 +185,11 @@ class TestBestPriceRecalculation:
         engine = DepthSummaryEngine()
         out = np.zeros(engine._row_len)
 
-        engine.update_side(100, 5.0, 0, out)  # bid at 100
-        engine.update_side(95, 3.0, 0, out)  # bid at 95
+        engine.update_side(100, 5.0, 0, out)
+        engine.update_side(95, 3.0, 0, out)
         assert engine._best_bid == 100
 
-        engine.update_side(100, 0.0, 0, out)  # delete best bid
+        engine.update_side(100, 0.0, 0, out)
         assert engine._best_bid == 95
         assert engine._best_bid_vol == 3.0
 
@@ -259,7 +259,6 @@ class TestBpsBinVolumes:
         engine = DepthSummaryEngine(cfg)
         out = np.zeros(engine._row_len)
 
-        # best ask at 10000 (=$100.00 in cents)
         engine.update_side(10000, 4.0, 1, out)
         # additional ask 100bps higher = 10100
         engine.update_side(10100, 7.0, 1, out)
@@ -285,8 +284,8 @@ class TestBpsBinVolumes:
         engine = DepthSummaryEngine(cfg)
         out = np.zeros(engine._row_len)
 
-        engine.update_side(10000, 4.0, 0, out)  # best bid
-        engine.update_side(9900, 7.0, 0, out)  # 100bps below
+        engine.update_side(10000, 4.0, 0, out)
+        engine.update_side(9900, 7.0, 0, out)
         engine.update_side(9000, 1.0, 0, out)  # 1000bps below — outside 5*100bps window
 
         assert out[0] == 10000

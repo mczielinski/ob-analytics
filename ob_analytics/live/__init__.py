@@ -41,12 +41,6 @@ from ob_analytics.live._manifest import (
     read_manifest,
 )
 from ob_analytics.live._supervisor import CaptureRun, run_capture
-
-# Importing these modules registers the ccxt, cryptofeed, kalshi and kraken live
-# sources.
-# Importing either is cheap -- the venue library itself is imported lazily
-# only when a capture starts -- so they register unconditionally; a capture
-# without the matching extra raises a clear install hint at that point.
 from ob_analytics.live.ccxt_source import CcxtSettings, CcxtSource
 from ob_analytics.live.cryptofeed_source import CryptofeedSettings, CryptofeedSource
 from ob_analytics.live.kalshi import KalshiSettings, KalshiSource

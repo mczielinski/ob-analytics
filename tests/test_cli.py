@@ -25,10 +25,6 @@ from tests._logging import warnings_logged
 
 _CCXT_INSTALLED = importlib.util.find_spec("ccxt") is not None
 
-# ---------------------------------------------------------------------------
-# --help / unknown subcommands
-# ---------------------------------------------------------------------------
-
 
 class TestCLIBasics:
     def test_help(self, cli_runner):
@@ -160,11 +156,6 @@ class TestGalleryOptions:
         cli.main(["bitstamp-demo", "-o", str(tmp_path)])
         assert seen["view"] == "both"
         assert seen["title"] is None
-
-
-# ---------------------------------------------------------------------------
-# process
-# ---------------------------------------------------------------------------
 
 
 class TestProcessSubcommand:
@@ -356,11 +347,6 @@ class TestProcessSubcommand:
         assert r.returncode == 2
         assert message in r.stderr
         assert not (tmp_path / "o").exists()
-
-
-# ---------------------------------------------------------------------------
-# audit
-# ---------------------------------------------------------------------------
 
 
 class TestAuditSubcommand:
@@ -779,11 +765,6 @@ class TestAuditVenueBook:
         assert self._check(json.loads(r.stdout))["skipped"] is True
 
 
-# ---------------------------------------------------------------------------
-# gallery
-# ---------------------------------------------------------------------------
-
-
 class TestAuditRunFlags:
     def test_run_settings_are_refused_on_a_saved_result(
         self, cli_runner, tmp_path, tiny_bitstamp_orders_csv
@@ -829,7 +810,6 @@ class TestGallerySubcommand:
     def test_gallery_from_process_output(
         self, cli_runner, tmp_path, tiny_bitstamp_orders_csv
     ):
-        # First run process to get parquet
         parq = tmp_path / "parq"
         r1 = cli_runner(
             "process",
@@ -902,11 +882,6 @@ class TestGallerySubcommand:
         assert "Traceback" not in r.stderr
 
 
-# ---------------------------------------------------------------------------
-# bitstamp-demo
-# ---------------------------------------------------------------------------
-
-
 class TestBitstampDemoSubcommand:
     def test_explicit_input(self, cli_runner, tmp_path, tiny_bitstamp_orders_csv):
         """bitstamp-demo <dir-with-orders-and-trades> succeeds.
@@ -955,11 +930,6 @@ class TestBitstampDemoSubcommand:
         assert r.returncode != 0
 
 
-# ---------------------------------------------------------------------------
-# lobster-demo
-# ---------------------------------------------------------------------------
-
-
 class TestLobsterDemoSubcommand:
     def test_missing_source_errors(self, cli_runner, tmp_path):
         r = cli_runner(
@@ -982,11 +952,6 @@ class TestLobsterDemoSubcommand:
         assert r.returncode != 0
         combined = (r.stderr + r.stdout).lower()
         assert "trading-date" in combined or "required" in combined
-
-
-# ---------------------------------------------------------------------------
-# sources (WS-5.3)
-# ---------------------------------------------------------------------------
 
 
 class TestSourcesSubcommand:
@@ -1022,11 +987,6 @@ class TestRequiredContext:
 
         assert required_context_of(BitstampSource()) == []
         assert required_context_of(LobsterSource()) == ["trading_date"]
-
-
-# ---------------------------------------------------------------------------
-# capture (CCXT wiring, #106)
-# ---------------------------------------------------------------------------
 
 
 def _fake_capture(monkeypatch, *, error=None):
@@ -1334,10 +1294,6 @@ class TestCaptureFlagsFromSettings:
         err = capfd.readouterr().err
         assert "ClashingSettings.minutes would be the flag --minutes" in err
 
-
-# ---------------------------------------------------------------------------
-# process / audit: the reading source and its settings (#502)
-# ---------------------------------------------------------------------------
 
 #: The opening book and two changes of a ccxt capture, as the runner writes
 #: them: ``(side, price, volume, origin)``.

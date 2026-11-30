@@ -43,6 +43,14 @@ repos:
         types_or: [python, pyi]
         require_serial: true
 
+      - id: no-comments
+        name: no new code comments
+        entry: uv run --frozen --group dev --extra interactive --extra live python scripts/check_comments.py
+        language: system
+        types: [python]
+        pass_filenames: false
+        require_serial: true
+
       - id: ty
         name: ty check
         entry: uv run --frozen --group dev --extra interactive --extra live --extra kalshi --extra ccxt --extra cryptofeed --extra databento ty check ob_analytics/ tests/ scripts/

@@ -83,13 +83,11 @@ HANDOVER_TIMEOUT_SECONDS = 120.0
 #: running segment's provisional ``meta.json`` rewritten, and so how much a
 #: crash can leave unrecorded.
 HEARTBEAT_SECONDS = 10.0
-#: How often the supervisor checks the roll limits.
 POLL_SECONDS = 1.0
 #: How long a segment asked to stop (at a roll, at the end, or on a signal) has
 #: to close its connection and write its closing rows.  One that takes longer
 #: is cancelled and closed from its files.
 STOP_TIMEOUT_SECONDS = 20.0
-#: How long a cancelled segment has to end before the capture goes on without it.
 STOP_GRACE_SECONDS = 5.0
 
 SourceFactory = Callable[[], LiveSource]
@@ -116,10 +114,8 @@ class _Clock:
         await asyncio.sleep(seconds)
 
 
-#: The lock file a running capture holds in its directory.
 LOCK_NAME = ".capture.lock"
 
-# Written into a segment that a dead capture process left open.
 _UNFINISHED_ERROR = "the capture process stopped without closing this segment"
 
 
@@ -155,14 +151,13 @@ class _Running:
     stop: asyncio.Event
     streaming: _FirstEvent
     task: asyncio.Task[CaptureResult]
-    opened: float  # clock time the segment started
+    opened: float
     # Clock time it became the current segment, and the bytes it had
     # written by its first live event.  A roll counts from these, so the time
     # and the snapshot a segment spends taking over never count toward its
     # limit, and a new segment is never due to roll the moment it takes over.
     current_since: float | None = None
     bytes_at_stream: int | None = None
-    # Set when the supervisor asks the segment to stop, and why.
     stop_reason: EndReason | None = None
     # When the supervisor asked it to stop, and whether it then did not stop
     # in time and was cancelled.
@@ -300,8 +295,6 @@ class _Supervisor:
         # Segments before this index belong to an earlier run (a restart).
         self._first_segment = len(manifest.segments)
         self.error: str | None = None
-
-    # -- the loop -----------------------------------------------------------
 
     async def run(self, source: LiveSource | None) -> None:
         stop_task = asyncio.create_task(self._stop.wait())
@@ -443,8 +436,6 @@ class _Supervisor:
             "Capture '{}' could not start: {}", self._manifest.source, segment.error
         )
         return True
-
-    # -- one segment --------------------------------------------------------
 
     def _start(self, source: LiveSource) -> _Running:
         name = self._manifest.next_segment_name()
@@ -670,8 +661,6 @@ class _Supervisor:
             segment.stream_started, segment.ended, running.stop_requested
         )
 
-    # -- waiting ------------------------------------------------------------
-
     async def _watch(
         self, current: _Running, stop_task: asyncio.Task[Any]
     ) -> EndReason | Literal["ended"] | None:
@@ -778,11 +767,6 @@ class _Supervisor:
                 running.sink.flush()
                 _write_provisional_meta(running)
             self._manifest.write(self._root)
-
-
-# ---------------------------------------------------------------------------
-# Starting and continuing a capture directory
-# ---------------------------------------------------------------------------
 
 
 def _streamed_before_stop(

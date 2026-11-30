@@ -120,9 +120,6 @@ def test_display_result_refuses_a_plain_object() -> None:
         display_result(object())
 
 
-# ── One table at a time (#577) ───────────────────────────────────────
-
-
 def _assert_converted(name: str, before: pd.DataFrame, after: pd.DataFrame, config):
     """Each price and size column of *before* scaled by its step in *after*."""
     table = TABLES[name]

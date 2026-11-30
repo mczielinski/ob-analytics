@@ -68,10 +68,6 @@ def test_both_replay_loops_are_in_the_engine_and_share_the_helper() -> None:
 
 
 def test_the_depth_replay_uncrosses_with_the_one_rule() -> None:
-    # The crossed-touch rule is written once, in crossed_prefix_counts; the
-    # depth replay calls it rather than walking the touch itself.  It sits in
-    # the depth replay's own file, because numba's disk cache checks only the
-    # file of the function it compiled for changes.
     path = _ENGINE_DIR / "_depth_replay.py"
     tree = ast.parse(path.read_text(), filename=str(path))
     assert "crossed_prefix_counts" in {

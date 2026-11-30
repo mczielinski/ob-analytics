@@ -34,9 +34,6 @@ from ob_analytics.synth import SynthConfig, generate_session
 _T0 = pd.Timestamp("2020-01-01 00:00:00")
 
 
-# ── Strategies ─────────────────────────────────────────────────────────────
-
-
 @st.composite
 def synth_configs(draw: st.DrawFn) -> SynthConfig:
     """A varied but always-populated :class:`SynthConfig`.
@@ -135,9 +132,6 @@ def crossable_depth(draw: st.DrawFn) -> pd.DataFrame:
     return df
 
 
-# ── Rule 1: time goes forward ───────────────────────────────────────────────
-
-
 @settings(max_examples=20, deadline=None)
 @given(cfg=synth_configs())
 def test_events_and_trades_move_forward_in_time(cfg: SynthConfig) -> None:
@@ -161,9 +155,6 @@ def test_depth_engine_emits_in_time_order(cfg: SynthConfig) -> None:
     # The engine sorts by time, so consumers reading its output see a forward
     # clock regardless of the input row order.
     assert summary["timestamp"].is_monotonic_increasing
-
-
-# ── Rule 2: the book does not cross after an uncross ─────────────────────────
 
 
 @settings(max_examples=50, deadline=None)
@@ -222,16 +213,12 @@ def test_uncross_resolves_a_known_crossed_book() -> None:
     assert book.bids["price"].max() < book.asks["price"].min()
 
 
-# ── Rule 3: volume adds up ───────────────────────────────────────────────────
-
-
 @settings(max_examples=20, deadline=None)
 @given(cfg=synth_configs())
 def test_volume_conservation(cfg: SynthConfig) -> None:
     session = generate_session(cfg)
     events, trades = session.events, session.trades
 
-    # Non-negativity across the schema.
     assert (events["volume"] >= 0).all()
     assert (events["fill"] >= 0).all()
     assert (trades["volume"] > 0).all()

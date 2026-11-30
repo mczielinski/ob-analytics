@@ -188,10 +188,9 @@ def write_tiny_bitstamp(d: Path) -> Path:
     # Build a self-consistent micro orderbook: three resting bids, three
     # resting asks, then a sequence of changed/deleted events implying
     # five trades that hit the resting book.
-    base = 1_000  # ms
+    base = 1_000
     orders = pd.DataFrame(
         [
-            # Resting book at t=base.
             {
                 "id": 1,
                 "timestamp": base,
@@ -884,7 +883,6 @@ _LOBSTER_DAY_ORDERBOOK = (
     "1010000,160,1000000,75\n"
     "1010000,160,-9999999999,0\n"
 )
-#: The trading date the LOBSTER day's file names carry.
 LOBSTER_DAY_DATE = "2024-01-02"
 
 
@@ -942,10 +940,8 @@ def tiny_depth() -> pd.DataFrame:
     )
 
 
-# ---------------------------------------------------------------------------
 # Small hand-built frames for the plot tests: five trades, twenty events,
 # thirty depth-summary rows and a two-level book, in display units.
-# ---------------------------------------------------------------------------
 
 _PLOT_START = pd.Timestamp("2015-05-01 01:00:00")
 
@@ -1069,10 +1065,8 @@ def plot_order_book() -> BookSnapshot:
     )
 
 
-# ---------------------------------------------------------------------------
 # Hidden-liquidity overlay (#272): one iceberg + trades against hidden orders,
 # shared by the prepare, matplotlib and plotly tests.
-# ---------------------------------------------------------------------------
 
 
 @pytest.fixture

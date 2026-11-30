@@ -70,11 +70,9 @@ __all__ = [
 _L3_CHANNEL = "l3_book"
 _L2_CHANNEL = "l2_book"
 _TRADES_CHANNEL = "trades"
-# The kind of queue item that carries an error from a callback to the stream.
 _STREAM_ERROR = "error"
 
 
-#: Default depth of the callback -> iterator buffer.
 _DEFAULT_QUEUE_SIZE = 10_000
 
 #: How many orders per side a venue's L3 book shows, for venues whose book is
@@ -152,9 +150,7 @@ class _TradeFrame(NamedTuple):
 
 #: The venues whose trade messages name the orders on each side of a print.
 _TRADE_FRAMES: tuple[_TradeFrame, ...] = (
-    # Bitstamp's ``live_trades``.
     _TradeFrame("data", "buy_order_id", "sell_order_id", None),
-    # Independent Reserve's ``ticker`` channel: the bid and the offer.
     _TradeFrame("Data", "BidGuid", "OfferGuid", "Time"),
 )
 
@@ -454,9 +450,7 @@ class CryptofeedSource:
         self.settings: SourceSettings = settings or CryptofeedSettings()
         self._exchange: Any = getattr(self.settings, "exchange", "")
         self._level: Level | None = None
-        # Diff baselines for venues that resend a whole book with no delta.
         self._last_l2: dict[str, dict[float, float]] = {"bid": {}, "ask": {}}
-        # Every order currently resting: order_id -> (price, direction, volume).
         self._open_orders = OpenOrders()
         # Venue time (epoch seconds) of the last book that showed each order,
         # and of the last trade applied to it (see ``_fill_events``).  The
@@ -470,7 +464,6 @@ class CryptofeedSource:
         # tape has named an order (``_tape_names_orders``).
         self._held_deletes: dict[Any, tuple[EventDict, float, float | None]] = {}
         self._tape_names_orders = False
-        # Identity for events synthesised at shutdown, when no book is in hand.
         self._symbol = ""
         self.synthetic_deleted = 0
 
@@ -495,7 +488,6 @@ class CryptofeedSource:
         # ``_fitted``).
         self.recorded_grid = RecordedGrid()
 
-        # Diagnostics (surfaced in meta.json via SupportsDiagnostics).
         self.sequence_out_of_order = 0
         self.sequence_restarts = 0
         self.book_resyncs = 0
@@ -617,8 +609,6 @@ class CryptofeedSource:
         except (ImportError, ObAnalyticsError):
             return configured
         return str(getattr(resolved, "id", "") or configured)
-
-    # -- identity / time ----------------------------------------------------
 
     def _configured_identity(self) -> dict[str, str]:
         """Identity for events with no cryptofeed object to read it from.
@@ -742,8 +732,6 @@ class CryptofeedSource:
             raw = None
         return items
 
-    # -- sequence order -----------------------------------------------------
-
     def note_sequence(self, book: Any, *, opening: bool = False) -> None:
         """Record one book's venue sequence and count it if it went back.
 
@@ -816,8 +804,6 @@ class CryptofeedSource:
         self._changed_since_opening.discard(symbol)
         return True
 
-    # -- L2 translation (pure) ----------------------------------------------
-
     def _l2_rows(
         self, book: Any, receipt_timestamp: float | None = None
     ) -> list[EventDict]:
@@ -862,8 +848,6 @@ class CryptofeedSource:
                 self._last_l2[side], levels.get(side, {}).items()
             )
         ]
-
-    # -- L3 translation (pure) ----------------------------------------------
 
     def _l3_events(
         self, book: Any, receipt_timestamp: float | None = None
@@ -1081,8 +1065,6 @@ class CryptofeedSource:
         ]
         return [self._held_deletes.pop(order_id)[0] for order_id in due]
 
-    # -- fills from the trade tape (pure) -----------------------------------
-
     def _tracked_id(self, order_id: Any) -> Any:
         """The tracked order a trade's order id names, or ``None``.
 
@@ -1222,8 +1204,6 @@ class CryptofeedSource:
             )
         return events
 
-    # -- trade translation (pure) -------------------------------------------
-
     def _map_trade(
         self, trade: Any, receipt_timestamp: float | None = None
     ) -> EventDict:
@@ -1248,8 +1228,6 @@ class CryptofeedSource:
             **self._payload_identity(trade),
         }
 
-    # -- shutdown -----------------------------------------------------------
-
     async def shutdown_synthetic_events(self) -> AsyncIterator[EventDict]:
         """Close out everything still resting, so every ``id`` has a lifecycle.
 
@@ -1271,8 +1249,6 @@ class CryptofeedSource:
                 self.synthetic_deleted += 1
                 yield event
 
-    # -- diagnostics --------------------------------------------------------
-
     def diagnostics(self) -> dict[str, Any]:
         """Per-run counters for meta.json (SupportsDiagnostics)."""
         return {
@@ -1293,8 +1269,6 @@ class CryptofeedSource:
             "dropped": self.dropped,
             **self.recorded_grid.fields(),
         }
-
-    # -- the cryptofeed bridge ----------------------------------------------
 
     def preflight(self) -> None:
         """Raise now if the capture cannot start (SupportsPreflight).
@@ -1503,8 +1477,6 @@ class CryptofeedSource:
                 # out the rest of the window against a dead handler.
                 if not getattr(handler, "running", True) and queue.empty():
                     break
-                # asyncio.timeout, not wait_for: on Python 3.11 wait_for can drop the
-                # cancel that stops this segment (see _runner._cancel_until_done).
                 try:
                     async with asyncio.timeout(min(remaining, 0.5)):
                         item = await queue.get()
@@ -1581,10 +1553,6 @@ def _checked(item: tuple[str, EventDict, Any]) -> tuple[str, EventDict, Any]:
     return item
 
 
-# ── Register this source ──────────────────────────────────────────────
-# Registered unconditionally: importing this module never imports cryptofeed
-# (it is imported lazily when a capture starts), so the source is discoverable
-# with or without the extra, and a capture without it raises an install hint.
 from ob_analytics.sources import register_source
 
 register_source("cryptofeed", CryptofeedSource)

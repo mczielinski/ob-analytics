@@ -709,9 +709,6 @@ class Pipeline:
     ) -> None:
         self._ctx = ctx or RunContext()
         if source is None:
-            # Deferred import (not at module top) so the bitstamp source module
-            # can import from pipeline without a cycle; this is the default
-            # offline source when none is supplied.
             from ob_analytics.bitstamp import BitstampSource
 
             source = BitstampSource()
@@ -883,12 +880,12 @@ class Pipeline:
                 "Pipeline: L2 resolution — loading price-level depth from {}", path
             )
             depth = loader.load(path)
-            validate_depth_df(depth)  # data contract (schemas.py)
+            validate_depth_df(depth)
             logger.info("Pipeline: building trades")
             # The trade reader ignores the (empty) events frame for L2: trades
             # come from the venue's own prints, not from order lifecycles.
             trades = trade_reader.load(empty_events(), path)
-            validate_trades_df(trades)  # data contract (schemas.py)
+            validate_trades_df(trades)
             return depth, trades, dict(depth.attrs)
 
         logger.info("Pipeline: loading events from {}", path)
@@ -896,7 +893,7 @@ class Pipeline:
         loaded_attrs = dict(events.attrs)
         logger.info("Pipeline: building trades")
         trades = trade_reader.load(events, path)
-        validate_trades_df(trades)  # data contract (schemas.py)
+        validate_trades_df(trades)
         return events, trades, loaded_attrs
 
     def run_windows(
@@ -1211,8 +1208,6 @@ class Pipeline:
         return depth, resting_orders(frame) if carry else frame.iloc[:0]
 
 
-# ── Stages ─────────────────────────────────────────────────────────────
-#
 # Each stage reads the run's tables and adds or replaces some, in place.  A
 # depth stage leaves a table a source already provided alone.
 
@@ -1221,7 +1216,7 @@ def _set_order_types(tables: dict[str, pd.DataFrame], config: PipelineConfig) ->
     """Classify each order's type from the events and trades."""
     logger.info("Pipeline: classifying order types")
     tables["events"] = set_order_types(tables["events"], tables["trades"])
-    validate_events_df(tables["events"])  # data contract (schemas.py)
+    validate_events_df(tables["events"])
 
 
 def _price_level_volume(
@@ -1248,7 +1243,7 @@ def _depth_metrics(tables: dict[str, pd.DataFrame], config: PipelineConfig) -> N
             tables["depth"], depth_bps=config.depth_bps, depth_bins=config.depth_bins
         )
     tables["trades"] = _sign_unlabelled(tables["trades"], tables["depth_summary"])
-    validate_trades_df(tables["trades"])  # data contract (schemas.py)
+    validate_trades_df(tables["trades"])
 
 
 def _order_aggressiveness(
@@ -1419,7 +1414,7 @@ def _read_windows(
     logger.info("Pipeline: building trades")
     # The loader kept what the trade reader reads (see WindowedLoader).
     trades = trade_reader.load(empty_events(), path)
-    validate_trades_df(trades)  # data contract (schemas.py)
+    validate_trades_df(trades)
     logger.info("Pipeline: classifying order types")
     types.decide(trades)
 
@@ -1432,7 +1427,7 @@ def _read_windows(
             saved.unlink()
             window.index = pd.RangeIndex(start, start + len(window))
             start += len(window)
-            validate_events_df(window)  # data contract (schemas.py)
+            validate_events_df(window)
             yield window
 
     like = pd.DataFrame({c: pd.Series([v], dtype=object) for c, v in texts.items()})
@@ -1477,11 +1472,11 @@ def _read_depth_windows(
     logger.info("Pipeline: L2 resolution — reading {} one window at a time", path)
     logger.info("Pipeline: building trades")
     trades = trade_reader.load(empty_events(), path)
-    validate_trades_df(trades)  # data contract (schemas.py)
+    validate_trades_df(trades)
 
     def checked() -> Iterator[pd.DataFrame]:
         for depth, _ in _loaded_windows(loader, path, windows, working / "loader"):
-            validate_depth_df(depth)  # data contract (schemas.py)
+            validate_depth_df(depth)
             yield depth
 
     return trades, checked(), empty_events(), {}

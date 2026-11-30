@@ -168,11 +168,6 @@ def key_file(tmp_path: Path) -> Path:
     return path
 
 
-# ---------------------------------------------------------------------------
-# Declaring and reading credentials
-# ---------------------------------------------------------------------------
-
-
 class TestDeclaration:
     def test_credentials_lists_the_marked_fields(self) -> None:
         creds = _KeyedSettings.credentials()
@@ -399,10 +394,6 @@ class TestRedact:
         text = '"type": "service_account",'
         assert redact(text) == text
 
-
-# ---------------------------------------------------------------------------
-# The whole capture, through the CLI
-# ---------------------------------------------------------------------------
 
 # Registers the leaky source, then runs the CLI as `ob-analytics` would.
 _RUN_CLI = (

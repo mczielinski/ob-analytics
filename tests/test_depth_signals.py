@@ -170,7 +170,7 @@ class TestBookSignalsFace:
         payload = prepare.book_signals(_summary())
         fig = plot("book_signals", backend="matplotlib", **payload)
         marks = drawn(fig)
-        assert marks["line"] > 0  # micro-price and mid
+        assert marks["line"] > 0
         assert marks["fillbetweenpolycollection"] > 0
 
     def test_plotly_renderer_draws(self) -> None:
@@ -180,8 +180,8 @@ class TestBookSignalsFace:
         payload = prepare.book_signals(_summary())
         fig = plot("book_signals", backend="plotly", **payload)
         marks = drawn(fig)
-        assert marks["scatter lines"] > 0  # micro-price and mid
-        assert marks["bar"] == len(_summary())  # the OBI strip, a bar for each row
+        assert marks["scatter lines"] > 0
+        assert marks["bar"] == len(_summary())
 
 
 def _unreadable_summary() -> pd.DataFrame:

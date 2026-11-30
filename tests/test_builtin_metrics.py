@@ -55,11 +55,6 @@ def _quiet():
     plt.close("all")
 
 
-# ---------------------------------------------------------------------------
-# Discovery and the one-liner
-# ---------------------------------------------------------------------------
-
-
 def test_built_in_metrics_are_registered() -> None:
     assert set(BUILT_IN) <= set(metrics.list_metrics())
 
@@ -108,11 +103,6 @@ def test_building_the_model_computes_no_metric(result, monkeypatch) -> None:
     assert calls == []
 
 
-# ---------------------------------------------------------------------------
-# Settings: compute's keywords to compute, the rest to prepare
-# ---------------------------------------------------------------------------
-
-
 def test_keywords_go_to_the_method_that_names_them(result) -> None:
     # Sized from the data, in BTC: raw volumes are integer lots, and a size
     # setting is in the instrument's units.
@@ -140,11 +130,6 @@ def test_result_metric_passes_settings_to_compute(result) -> None:
 def test_an_unknown_keyword_is_an_error(result) -> None:
     with pytest.raises(TypeError):
         result.plot("vpin", not_a_setting=1)
-
-
-# ---------------------------------------------------------------------------
-# Each metric's table is the function it wraps
-# ---------------------------------------------------------------------------
 
 
 # #577: a metric with side results returns the function's result object on
@@ -194,11 +179,6 @@ def test_trade_imbalance_metric_draws_the_close_as_its_price_line(result) -> Non
     assert list(payload["trades"].columns) == ["timestamp", "price"]
 
 
-# ---------------------------------------------------------------------------
-# trade_imbalance_by_window
-# ---------------------------------------------------------------------------
-
-
 def _trades(rows) -> pd.DataFrame:
     t0 = pd.Timestamp("2026-01-01", tz="UTC")
     return pd.DataFrame(
@@ -241,11 +221,6 @@ def test_trade_imbalance_by_window_face_draws_the_metric_grid(result) -> None:
     np.testing.assert_allclose(
         payload["trade_imbalance"], grid.iloc[:, 1:].to_numpy().T
     )
-
-
-# ---------------------------------------------------------------------------
-# The L1 quote
-# ---------------------------------------------------------------------------
 
 
 def test_l1_table_carries_the_quote_and_the_last_trade(result) -> None:

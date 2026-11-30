@@ -84,9 +84,6 @@ def _print(fps: dict[str, str]) -> None:
         print(f"FINGERPRINT {name} = {fp}")
 
 
-# ── LOBSTER ───────────────────────────────────────────────────────────
-
-
 def test_lobster_fingerprints(lobster_result: PipelineResult) -> None:
     events = lobster_result.events
     fps = {
@@ -122,9 +119,6 @@ def test_lobster_touch_follows_the_orderbook_file(
     assert asks[1:] == [101.0, 101.0, 101.0, 101.0]
     bids = [round(p * tick, 2) for p in last["best_bid_price"]]
     assert bids[:4] == [100.0, 100.0, 100.0, 100.0]
-
-
-# ── Price-level (L2) ──────────────────────────────────────────────────
 
 
 def test_l2_fingerprints(l2_result: PipelineResult) -> None:

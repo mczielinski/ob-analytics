@@ -57,7 +57,6 @@ def renders(concept: str, level: Level | None) -> Callable[[_Fn], _Fn]:
         def finished(*args: Any, **kwargs: Any) -> Any:
             return _clear_legend(_format_axes(fn(*args, **kwargs)))
 
-        # Through __dict__: ty does not know a function can take attributes.
         finished.__dict__["_finished"] = True
         return register(cast(_Fn, finished))
 
@@ -83,10 +82,6 @@ def _import_plotly() -> Any:
             "Install it with:  pip install ob-analytics[interactive]"
         ) from None
 
-
-# ---------------------------------------------------------------------------
-# Shared layout helpers
-# ---------------------------------------------------------------------------
 
 # Font size of the default theme; other themes scale it by
 # ``PlotTheme.text_scale`` (context x font_scale).
@@ -237,11 +232,6 @@ def _clear_legend(fig: Any) -> Any:
     if any(_AXIS_NAME.match(name) and layout[name].side == "right" for name in layout):
         fig.update_layout(legend=LEGEND_BELOW)
     return fig
-
-
-# ---------------------------------------------------------------------------
-# Rendering functions
-# ---------------------------------------------------------------------------
 
 
 @renders("time_series", None)
@@ -519,7 +509,6 @@ def plotly_depth_heatmap(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any
 
     fig.update_xaxes(title_text="Time")
     fig.update_yaxes(title_text="Limit Price")
-    # The colour bar takes the right of the plot.
     fig.update_layout(legend=LEGEND_BELOW)
     _apply_y_range(fig, data.get("y_range"))
     _apply_price_ticks(fig, data["price_ticks"])
@@ -1426,10 +1415,8 @@ def _plotly_lollipops(fig: Any, go: Any, side: Any, color: str, label: str) -> N
     )
 
 
-# ---------------------------------------------------------------------------
 # Hidden-liquidity overlay (#272): iceberg refills + trades against hidden
 # orders, shared by the depth heatmap and the L3 order-activity map.
-# ---------------------------------------------------------------------------
 
 
 def _add_iceberg_overlay(
@@ -1801,7 +1788,6 @@ def plotly_price_view(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
         return _base_figure(go, theme, title="Price view (no data)")
     fig = _base_figure(go, theme, title="Price view — spread ribbon + microprice")
 
-    # Ribbon: best bid (no fill) then best ask filled down to it.
     fig.add_trace(
         go.Scatter(
             x=ts,
@@ -2041,7 +2027,6 @@ def plotly_book_signals(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
         )
     )
 
-    # Ribbon: best bid (no fill) then best ask filled down to it.
     fig.add_trace(
         go.Scatter(
             x=ts,
@@ -2328,7 +2313,6 @@ def plotly_trade_tape_per_order(data: dict, *, theme: PlotTheme = DEFAULT_THEME)
 
     dense = data.get("dense", False)
     span_opacity = 0.12 if dense else 0.35
-    # Maker resting spans (horizontal), faint underneath the lollipops.
     for side, color in (
         (data["buys"], pal.buy),
         (data["sells"], pal.sell),
@@ -2399,7 +2383,6 @@ def plotly_depth_bands(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
         return _base_figure(go, theme, title="Depth Bands (no data)")
     fig = _base_figure(go, theme, title="Depth Bands")
 
-    # Convert matplotlib RGBA tuples to plotly rgb strings
     def _to_rgb(c: Any) -> str:
         if isinstance(c, tuple):
             return f"rgba({int(c[0] * 255)},{int(c[1] * 255)},{int(c[2] * 255)},{c[3]:.2f})"
@@ -2589,8 +2572,6 @@ def plotly_trade_imbalance(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> A
         _hide_axes(fig)
         _add_notice(fig, too_few or "No windows to draw.", pal)
         return fig
-    # Buy pressure (trade imbalance >= 0) in the buy colour, sell pressure in
-    # the sell colour.
     colors = np.where(
         imbalance_df["trade_imbalance"].to_numpy() >= 0, pal.buy, pal.sell
     )
@@ -2860,11 +2841,6 @@ def plotly_kyle_lambda(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     fig.update_xaxes(title_text="Signed Order Flow (net volume)")
     fig.update_yaxes(title_text="ΔPrice")
     return fig
-
-
-# ---------------------------------------------------------------------------
-# LOBSTER-enriched plots
-# ---------------------------------------------------------------------------
 
 
 @renders("hidden_executions", L3)

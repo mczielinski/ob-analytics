@@ -212,10 +212,6 @@ class TestSharedDrawingData:
         assert bands["band_alphas"] == pytest.approx((0.25, 0.5, 0.75))
 
 
-# ---------------------------------------------------------------------------
-# What each face needs (#492)
-# ---------------------------------------------------------------------------
-
 _TABLES = ("events", "trades", "depth", "depth_summary")
 
 _GALLERY_FACES = [

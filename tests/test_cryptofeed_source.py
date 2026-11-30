@@ -53,11 +53,6 @@ def _l2_venue(exchange_id: str = "fakel2") -> _FakeExchangeCls:
     return _FakeExchangeCls(exchange_id, {"l2_book": "depth", "trades": "trade"})
 
 
-# ---------------------------------------------------------------------------
-# Level discovery -- the venue's declared channels, not a hardcoded venue list
-# ---------------------------------------------------------------------------
-
-
 class TestLevelDiscovery:
     def test_venue_declaring_l3_book_is_l3(self):
         from ob_analytics.live import CryptofeedSettings, CryptofeedSource
@@ -141,11 +136,6 @@ class _FakeInnerBook:
         return self._levels
 
 
-# ---------------------------------------------------------------------------
-# L2 translation (pure)
-# ---------------------------------------------------------------------------
-
-
 class TestL2Translation:
     def _source(self):
         from ob_analytics.live import CryptofeedSettings, CryptofeedSource
@@ -209,11 +199,6 @@ class TestL2Translation:
         assert [(r["direction"], r["price"], r["volume"]) for r in rows] == [
             ("bid", 99.0, 0.0)
         ]
-
-
-# ---------------------------------------------------------------------------
-# L3 translation (pure) -- real order IDs, never synthesised
-# ---------------------------------------------------------------------------
 
 
 def _l3_book(levels, **kw):
@@ -727,11 +712,6 @@ class TestRunTermination:
         assert time.monotonic() - started >= 1.0
 
 
-# ---------------------------------------------------------------------------
-# Registration + CLI wiring
-# ---------------------------------------------------------------------------
-
-
 class TestRegistration:
     def test_registered_without_the_extra_installed(self):
         """Importing the module must never require cryptofeed, so the source is
@@ -771,9 +751,9 @@ class TestRegistration:
         from ob_analytics.live import CryptofeedSettings, CryptofeedSource
 
         src = CryptofeedSource(settings=CryptofeedSettings(exchange=_l3_venue()))
-        assert src._level is None  # not resolved yet
+        assert src._level is None
         assert src.level is Level.L3
-        assert src._level is Level.L3  # cached
+        assert src._level is Level.L3
 
 
 class TestCliWiring:
@@ -833,10 +813,8 @@ class TestCliWiring:
         assert "--feed-handler" not in r.stdout
 
 
-# ---------------------------------------------------------------------------
 # cryptofeed-dependent (skipped without the extra) -- still no network: these
 # read the library's declared capabilities, they do not connect to anything.
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.skipif(not _CRYPTOFEED_INSTALLED, reason="cryptofeed extra not installed")
@@ -1250,7 +1228,6 @@ class TestDeltaFailureLeavesStateIntact:
             src._l3_events(
                 _l3_book(
                     {"bid": {}, "ask": {}},
-                    # second entry is malformed (two fields, not three)
                     delta={"bid": [(11, 100.0, 5.0), (12, 99.0)], "ask": []},
                 )
             )
@@ -1384,11 +1361,6 @@ class TestAcceptanceReplay:
 
         result = Pipeline.from_source("depth_csv").run(out / "depth.csv")
         assert len(result.depth) == 3
-
-
-# ---------------------------------------------------------------------------
-# #284: Bitstamp's detail book is a top-100 window, clocks, fills from the tape
-# ---------------------------------------------------------------------------
 
 
 def _bitstamp_venue() -> _FakeExchangeCls:
@@ -1990,11 +1962,6 @@ class TestHeldDeletes:
         src._l3_events(self._book({"s1": 0.5}, 1_700_000_000.0))
         (gone,) = src._l3_events(self._book({}, 1_700_000_001.0))
         assert gone["action"] == "deleted"
-
-
-# ---------------------------------------------------------------------------
-# #311: Independent Reserve's trades name both orders; its book sends deltas
-# ---------------------------------------------------------------------------
 
 
 def _ir_trade(

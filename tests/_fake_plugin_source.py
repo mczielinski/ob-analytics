@@ -17,7 +17,6 @@ from ob_analytics.config import Credential, SourceSettings
 from ob_analytics.protocols import FeedType, Level
 from ob_analytics.sources import CliOption
 
-#: The environment variable the fake source's key is read from.
 TOKEN_ENV = "OB_ANALYTICS_FAKE_PLUGIN_TOKEN"
 
 

@@ -68,9 +68,8 @@ __all__ = [
     "CcxtSource",
 ]
 
-# Per-venue defaults, overridable via CcxtSettings.
 _DEFAULT_DEPTH_LIMIT = 100
-_DEFAULT_POLL_INTERVAL = 1.0  # seconds; REST-poll venues only
+_DEFAULT_POLL_INTERVAL = 1.0
 
 # CCXT's precision modes (ccxt.DECIMAL_PLACES / ccxt.TICK_SIZE), written out so
 # this module never imports ccxt.  In TICK_SIZE mode a market's price precision
@@ -78,7 +77,6 @@ _DEFAULT_POLL_INTERVAL = 1.0  # seconds; REST-poll venues only
 _CCXT_DECIMAL_PLACES = 2
 _CCXT_TICK_SIZE = 4
 
-# How many recent trades a capture remembers to recognise one delivered twice.
 _SEEN_TRADES_LIMIT = 10_000
 
 # How many depth rows _book_loop enqueues before it yields to the event loop.
@@ -223,7 +221,6 @@ def _size_whole_book_snapshot(
     exchange.options["watchOrderBookLimit"] = max(depth_limit, _MIN_WHOLE_BOOK_SNAPSHOT)
 
 
-# How many times one capture restarts a book that lost sync before it gives up.
 _MAX_BOOK_RESYNCS = 10
 
 
@@ -394,13 +391,9 @@ class CcxtSource:
     # The book nonce only rises: a Binance diff spans a range of update IDs,
     # and watch_order_book can apply several diffs before it returns.
     sequence_kind = SequenceKind.MONOTONIC
-    # The capture writes depth.csv and trades.csv in the price-level format.
     replay_source = "depth_csv"
 
     def __init__(self, settings: SourceSettings | None = None) -> None:
-        # The venue id and per-run knobs are typed CcxtSettings (the empty
-        # default lets the source be constructed before the venue is known;
-        # ``_configure`` requires ``exchange`` by the time a capture starts).
         self.settings: SourceSettings = settings or CcxtSettings()
         self._exchange: Any = None
         self._symbol: str = ""
@@ -408,7 +401,6 @@ class CcxtSource:
         self._poll_interval: float = _DEFAULT_POLL_INTERVAL
         self._use_ws_book = False
         self._use_ws_trades = False
-        # Last seen absolute size per price, per side -- the diff baseline.
         self._last: dict[str, dict[float, float]] = {"bid": {}, "ask": {}}
         # raw.jsonl holds the whole book once, on the first book update that
         # changes a level; later frames hold only the changed levels.
@@ -422,7 +414,6 @@ class CcxtSource:
         # handed back an earlier trade alongside the next new one.
         self._seen_trades: dict[tuple[Any, ...], None] = {}
 
-        # Diagnostics (surfaced in meta.json via SupportsDiagnostics).
         self.exchange_id = ""
         # The instrument's tick and lot size, as the venue's metadata states
         # them, made finer when a price or size is off them (Polymarket makes
@@ -436,7 +427,6 @@ class CcxtSource:
         self.book_updates = 0
         # Books with and without the venue's own time (see ``clocks``).
         self.venue_clock = VenueClockCount()
-        # Times ccxt lost a book update and the book was fetched again.
         self.book_resyncs = 0
         self.depth_rows = 0
         self.trade_events = 0
@@ -452,8 +442,6 @@ class CcxtSource:
         :attr:`~ob_analytics.protocols.Clocks.RECEIVE_ONLY`.
         """
         return self.venue_clock.clocks
-
-    # -- configuration ------------------------------------------------------
 
     def preflight(self) -> None:
         """Raise now if the venue cannot be built (SupportsPreflight).
@@ -521,8 +509,6 @@ class CcxtSource:
             "ws" if self._use_ws_trades else "rest-poll",
         )
 
-    # -- snapshot -----------------------------------------------------------
-
     async def snapshot(self, config: CaptureConfig) -> AsyncIterator[EventDict]:
         """Seed the book from one REST snapshot; yield absolute-size rows.
 
@@ -580,8 +566,6 @@ class CcxtSource:
             len(self._last["ask"]),
         )
 
-    # -- stream -------------------------------------------------------------
-
     async def stream(
         self, config: CaptureConfig
     ) -> AsyncIterator[tuple[str, EventDict, Any]]:
@@ -615,8 +599,6 @@ class CcxtSource:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     break
-                # asyncio.timeout, not wait_for: on Python 3.11 wait_for can drop the
-                # cancel that stops this segment (see _runner._cancel_until_done).
                 try:
                     async with asyncio.timeout(min(remaining, 0.5)):
                         item = await queue.get()
@@ -656,7 +638,6 @@ class CcxtSource:
                         self._symbol, self._depth_limit
                     )
             except StopAsyncIteration:
-                # Finite feed exhausted (tests). Real feeds block instead.
                 return
             except Exception as exc:
                 if _lost_sync(exc) and self.book_resyncs < _MAX_BOOK_RESYNCS:
@@ -745,14 +726,10 @@ class CcxtSource:
             if not self._use_ws_trades:
                 await asyncio.sleep(self._poll_interval)
 
-    # -- shutdown -----------------------------------------------------------
-
     async def shutdown_synthetic_events(self) -> AsyncIterator[EventDict]:
         """L2 price levels have no lifecycle to close: emit nothing."""
         for _ in ():
             yield {}
-
-    # -- translation (pure) -------------------------------------------------
 
     def _identity(self) -> dict[str, str]:
         """Instrument identity stamped onto every emitted event.
@@ -883,8 +860,6 @@ class CcxtSource:
             **self._identity(),
         }
 
-    # -- internals ----------------------------------------------------------
-
     def _market_step(self, kind: str) -> float | None:
         """One step of the instrument's grid, from CCXT's market metadata.
 
@@ -949,8 +924,6 @@ class CcxtSource:
                 logger.debug("[ccxt] exchange close error: {!r}", exc)
         self._exchange = None
 
-    # -- diagnostics --------------------------------------------------------
-
     def diagnostics(self) -> dict[str, Any]:
         """Per-run counters for meta.json (SupportsDiagnostics)."""
         return {
@@ -967,10 +940,6 @@ class CcxtSource:
         }
 
 
-# ── Register this source ──────────────────────────────────────────────
-# Registered unconditionally (importing this module never imports ccxt — it is
-# imported lazily in ``_make_exchange``); a capture without the ``[ccxt]`` extra
-# raises a clear install hint at that point.
 from ob_analytics.sources import register_source
 
 register_source("ccxt", CcxtSource)

@@ -33,7 +33,6 @@ from ob_analytics.live._base import (
 from ob_analytics.protocols import Level
 from ob_analytics.schemas import ORIGIN_COLUMN
 
-# How often a stopped stream that is still yielding items is cancelled again.
 CANCEL_RETRY_SECONDS = 0.5
 
 
@@ -89,8 +88,6 @@ async def run_capturer(
     if isinstance(capturer, SupportsPreflight):
         capturer.preflight()
     check_credentials(capturer)
-    # The source declares its granularity; the runner routes book events to
-    # the matching writer. Fall back to L3 for sources predating the attr.
     level = getattr(capturer, "level", Level.L3)
     if sink is None:
         sink = FileCaptureSink(config.out_dir, keep_raw=config.keep_raw, level=level)
@@ -197,7 +194,6 @@ async def run_capturer(
             if phase == "stream":
                 stream_times["ended"] = pd.Timestamp.now(tz="UTC")
     finally:
-        # Remove signal handlers we installed.
         for sig in installed_signals:
             try:
                 loop.remove_signal_handler(sig)
@@ -271,7 +267,6 @@ def read_diagnostics(source: Any) -> dict[str, Any]:
         return {DIAGNOSTICS_ERROR: error}
 
 
-#: The ``meta.json`` field that says the source's counters were lost.
 DIAGNOSTICS_ERROR = "diagnostics_error"
 
 
@@ -376,7 +371,6 @@ async def _run_stream(
         stream_task.cancel()
         stream_task.add_done_callback(_retrieve_outcome)
         raise
-    # Drain cancellation cleanly.
     for t in (stream_task, stop_task):
         try:
             await t
@@ -397,9 +391,6 @@ async def _cancel_until_done(task: asyncio.Task[Any], state: _StreamState) -> No
     closing its connection, and is left to finish: another cancel would cut
     that short.
     """
-    # On Python 3.11, asyncio.wait_for drops a cancel that arrives in the same
-    # loop tick as the result it awaits (CPython gh-86296, fixed in 3.12).  The
-    # bundled sources do not wait that way, but a plug-in source may.
     task.cancel()
     while not task.done():
         seen = state.items

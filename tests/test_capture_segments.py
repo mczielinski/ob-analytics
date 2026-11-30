@@ -38,10 +38,6 @@ from ob_analytics.live import (
 from ob_analytics.protocols import Clocks, FeedType, Level
 from tests._logging import warnings_logged
 
-# ---------------------------------------------------------------------------
-# A scripted L3 source
-# ---------------------------------------------------------------------------
-
 OK = "ok"
 FAIL_SNAPSHOT = "fail_snapshot"
 BIG_SNAPSHOT = "big_snapshot"  # streams like OK, from a 5,000-order book
@@ -347,11 +343,6 @@ def _rolled_then_finished(segments: list[Segment]) -> list[Segment]:
     return [s for s in segments if s.stream_started is not None]
 
 
-# ---------------------------------------------------------------------------
-# Disconnects
-# ---------------------------------------------------------------------------
-
-
 class TestDisconnect:
     def test_a_dropped_connection_starts_a_new_segment_and_records_the_gap(
         self, tmp_path
@@ -433,11 +424,6 @@ class TestDisconnect:
         # One gap, from the first segment to the one that streamed again.
         (gap,) = run.manifest.gaps
         assert (gap.after, gap.before) == ("seg-0001", "seg-0004")
-
-
-# ---------------------------------------------------------------------------
-# Rolls
-# ---------------------------------------------------------------------------
 
 
 class TestRoll:
@@ -743,11 +729,6 @@ class TestRoll:
         assert run.manifest.gaps == []
 
 
-# ---------------------------------------------------------------------------
-# The manifest
-# ---------------------------------------------------------------------------
-
-
 class TestRawFrames:
     def test_raw_warnings_and_skips_are_reported_once_per_capture(self, tmp_path):
         # Every segment gets a new sink; the supervisor hands each the same
@@ -889,11 +870,6 @@ class TestManifest:
         read = read_manifest(run.out_dir)
         assert read is not None
         assert read.to_dict() == manifest.to_dict()
-
-
-# ---------------------------------------------------------------------------
-# Restarts
-# ---------------------------------------------------------------------------
 
 
 def _crashed_capture(root: Path) -> None:
@@ -1179,11 +1155,6 @@ class TestRestart:
             asyncio.run(run_capture(_factory([OK]), cfg))
 
 
-# ---------------------------------------------------------------------------
-# Reading a segmented capture back
-# ---------------------------------------------------------------------------
-
-
 class TestReadBack:
     @pytest.fixture
     def gappy(self, tmp_path) -> Path:
@@ -1333,11 +1304,6 @@ class TestTrimToLastLine:
         path.write_bytes(b"one\ntwo\n")
         capture_files._trim_to_last_line(path)
         assert path.read_bytes() == b"one\ntwo\n"
-
-
-# ---------------------------------------------------------------------------
-# What a capture lost, and stopping on a signal (#398)
-# ---------------------------------------------------------------------------
 
 
 class _Lossy(_ScriptedSource):

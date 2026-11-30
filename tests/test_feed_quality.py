@@ -46,10 +46,6 @@ from ob_analytics.protocols import clocks_of, trade_attribution_of, trade_order_
 from ob_analytics.quality import _faithful_best_series
 from tests import _lobster_few_levels as few
 
-# ---------------------------------------------------------------------------
-# Builders
-# ---------------------------------------------------------------------------
-
 _BASE = pd.Timestamp("2026-01-05 10:00:00")
 
 
@@ -111,11 +107,6 @@ def crossed_events() -> pd.DataFrame:
     )
 
 
-# ---------------------------------------------------------------------------
-# Classification
-# ---------------------------------------------------------------------------
-
-
 class TestClassification:
     def test_bitstamp_is_diff_feed(self):
         assert BitstampSource().feed_type is FeedType.DIFF_FEED
@@ -137,11 +128,6 @@ class TestClassification:
         assert getattr(_LegacyFormat(), "feed_type", FeedType.UNKNOWN) is (
             FeedType.UNKNOWN
         )
-
-
-# ---------------------------------------------------------------------------
-# order_book(uncross=...)
-# ---------------------------------------------------------------------------
 
 
 class TestUncrossOrderBook:
@@ -168,9 +154,9 @@ class TestUncrossOrderBook:
         # The bid@100 (t=0) is older than the ask@99 (t=10); the fresher ask
         # wins, so the stale crossing bid is evicted while the ask survives.
         book = order_book(crossed_events(), uncross=True)
-        assert 1 not in set(book.bids["id"])  # stale bid evicted
-        assert 2 in set(book.asks["id"])  # fresh ask kept
-        assert 3 in set(book.bids["id"])  # non-crossing bid kept
+        assert 1 not in set(book.bids["id"])
+        assert 2 in set(book.asks["id"])
+        assert 3 in set(book.bids["id"])
 
     def test_uncross_is_a_subset(self):
         faithful = order_book(crossed_events(), uncross=False)
@@ -196,11 +182,6 @@ class TestUncrossOrderBook:
         book = order_book(_classified_toy(), uncross=False)
         assert book.bids["price"].max() == 99.0
         assert book.asks["price"].min() == 102.0
-
-
-# ---------------------------------------------------------------------------
-# crossed_prefix_counts + _faithful_best_series (correctness contract)
-# ---------------------------------------------------------------------------
 
 
 class TestCrossedPrefixCounts:
@@ -259,11 +240,6 @@ class TestFaithfulBestSeries:
         self._assert_matches_order_book(_classified(_FLOAT_SIZE_ROWS))
 
 
-# ---------------------------------------------------------------------------
-# data_quality_summary
-# ---------------------------------------------------------------------------
-
-
 class TestDataQualitySummary:
     def test_toy_is_clean(self):
         te = _classified_toy()
@@ -299,8 +275,6 @@ class TestDataQualitySummary:
         # 2 of 3 trades miss a maker or taker.
         assert s.unmatched_trades_pct == pytest.approx(200.0 / 3.0)
 
-    # -- trade attribution (#284) -------------------------------------------
-
     @staticmethod
     def _no_takers() -> pd.DataFrame:
         """Three trades: makers resolved on two, takers resolved on none."""
@@ -333,8 +307,6 @@ class TestDataQualitySummary:
             trade_attribution=TradeAttribution.NONE,
         )
         assert s.unmatched_trades_pct == 0.0
-
-    # -- trades matched by order id, not by size (#352) ----------------------
 
     @staticmethod
     def _matched_by_order() -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -527,11 +499,6 @@ class TestTradeAttributionDeclarations:
         assert "crossed resting book" in text
         assert "diff feed" in text  # the interpretation note
         assert "pre-existing orders" in text
-
-
-# ---------------------------------------------------------------------------
-# The audit checks (issue #108)
-# ---------------------------------------------------------------------------
 
 
 class TestQualityChecks:
@@ -903,11 +870,6 @@ class TestClocksDeclarations:
         assert clocks_of(_OldPlugin()) is Clocks.BOTH
 
 
-# ---------------------------------------------------------------------------
-# Stale resting orders (issue #234)
-# ---------------------------------------------------------------------------
-
-
 def _trades(rows: list[tuple[float, float]]) -> pd.DataFrame:
     """Trades at ``(t_seconds, price)``, with the id columns the summary needs."""
     ts = pd.Series([_BASE + pd.Timedelta(seconds=t) for t, _ in rows]).astype(
@@ -1063,11 +1025,6 @@ class TestStaleOrders:
         after = order_book(events)
         assert 2 in set(after.asks["id"])
         assert before.asks.equals(after.asks)
-
-
-# ---------------------------------------------------------------------------
-# Stale orders when trades come on another connection
-# ---------------------------------------------------------------------------
 
 
 def _sweep_then_rest() -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -1408,11 +1365,6 @@ class TestStaleOrdersInSummary:
         )
 
 
-# ---------------------------------------------------------------------------
-# prepare.book_snapshot draws the book it is given
-# ---------------------------------------------------------------------------
-
-
 class TestPrepareDrawsTheGivenBook:
     def test_prepare_keeps_an_uncrossed_book_uncrossed(self):
         from ob_analytics.visualization import prepare
@@ -1427,11 +1379,6 @@ class TestPrepareDrawsTheGivenBook:
         assert faithful["bids"]["price"].max() > faithful["asks"]["price"].min()
         if not display["bids"].empty and not display["asks"].empty:
             assert display["bids"]["price"].max() < display["asks"]["price"].min()
-
-
-# ---------------------------------------------------------------------------
-# A crossed book has no mid to draw (#387)
-# ---------------------------------------------------------------------------
 
 
 def _book(bids: list[float], asks: list[float]) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -1535,11 +1482,6 @@ class TestCrossedBookHasNoMid:
             assert snapshot["asks"]["price"].min() == 99.0
 
 
-# ---------------------------------------------------------------------------
-# Property tests — the uncross invariant on arbitrary resting books
-# ---------------------------------------------------------------------------
-
-
 def _resting_book_events(orders: list[tuple[int, float, int, str]]) -> pd.DataFrame:
     """Events frame of all-created resting-limit orders.
 
@@ -1567,10 +1509,10 @@ def _resting_book_events(orders: list[tuple[int, float, int, str]]) -> pd.DataFr
 
 _orders = st.lists(
     st.tuples(
-        st.integers(min_value=0, max_value=30),  # t seconds
-        st.integers(min_value=95, max_value=105),  # price
-        st.integers(min_value=1, max_value=5),  # volume
-        st.sampled_from(["bid", "ask"]),  # direction
+        st.integers(min_value=0, max_value=30),
+        st.integers(min_value=95, max_value=105),
+        st.integers(min_value=1, max_value=5),
+        st.sampled_from(["bid", "ask"]),
     ),
     min_size=1,
     max_size=12,
@@ -1614,11 +1556,6 @@ class TestUncrossProperties:
 
 def _classified_toy() -> pd.DataFrame:
     return set_order_types(toy_events(), toy_trades())
-
-
-# ---------------------------------------------------------------------------
-# The rebuilt book against the venue's own book
-# ---------------------------------------------------------------------------
 
 
 def _audit_against_venue_book(directory) -> DataQualitySummary:

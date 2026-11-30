@@ -184,10 +184,6 @@ class TestRendererMissing:
         )
 
 
-# ---------------------------------------------------------------------------
-# No plain ValueError or KeyError for a mistake the package reports
-# ---------------------------------------------------------------------------
-
 # Raises that report the package's own broken state, not a caller's mistake,
 # by file and the function that raises.
 _INTERNAL_RAISES = {

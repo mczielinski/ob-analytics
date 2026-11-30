@@ -67,10 +67,8 @@ import pandas as pd
 #: offer as ``bid_px_00`` / ``ask_px_00`` / ``bid_sz_00`` / ``ask_sz_00``.
 BBO_SCHEMAS = ("mbp-1", "bbo-1s", "bbo-1m")
 
-#: The columns of a top-of-book record this check reads.
 BBO_COLUMNS = ["ts_recv", "bid_px_00", "ask_px_00", "bid_sz_00", "ask_sz_00"]
 
-#: The columns of the rebuilt ``depth_summary`` this check reads.
 TOUCH_COLUMNS = [
     "timestamp",
     "event_id",
@@ -80,7 +78,6 @@ TOUCH_COLUMNS = [
     "best_ask_vol",
 ]
 
-#: The columns of the rebuilt ``events`` printed before a mismatch.
 EVENT_COLUMNS = [
     "event_id",
     "timestamp",
@@ -93,7 +90,6 @@ EVENT_COLUMNS = [
     "fill",
 ]
 
-#: How many top-of-book records are read from a file at a time.
 READ_SIZE = 1_000_000
 
 
@@ -153,9 +149,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="write every mismatched record to this CSV file",
     )
     return parser.parse_args(argv)
-
-
-# ── Reading the two sides ─────────────────────────────────────────────
 
 
 def read_bbo_frame(
@@ -265,9 +258,6 @@ def rebuild_touch(
         touch = pd.read_parquet(folder / "depth_summary.parquet", columns=TOUCH_COLUMNS)
         events = pd.read_parquet(folder / "events.parquet", columns=EVENT_COLUMNS)
     return touch, events.sort_values("event_id", kind="stable", ignore_index=True)
-
-
-# ── Comparing them ────────────────────────────────────────────────────
 
 
 @dataclass(frozen=True)
@@ -444,9 +434,6 @@ def episodes(comparison: Comparison) -> pd.DataFrame:
     )
     out["wrong"] = np.where(out["price"], "price", "size")
     return out[columns]
-
-
-# ── Reporting ─────────────────────────────────────────────────────────
 
 
 def report(

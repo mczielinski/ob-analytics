@@ -235,7 +235,6 @@ def replay(
                     # Placed now.  A row reporting it leaving an earlier place
                     # still counts its age from that earlier placement.
                     placed[order] = times[i]
-                # Onto the back of the new level.
                 level_of[order] = target
                 remaining[order] = volume
                 if exact:
@@ -291,7 +290,6 @@ def replay(
                 count += 1
 
             if step == 0:
-                # Out of its level, as a cancel leaves it.
                 level_of[order] = -1
                 if exact:
                     total[target] -= remaining[order]

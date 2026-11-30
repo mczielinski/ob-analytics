@@ -61,8 +61,6 @@ def _settings(**fields: Any) -> KrakenSettings:
     )
 
 
-# -- frames ---------------------------------------------------------------------
-
 Book = dict[str, list[tuple[str, str, str]]]
 
 
@@ -173,9 +171,6 @@ def _next_message(src: KrakenSource, book: Book) -> list[dict]:
     return _book_events(src, _update(book))
 
 
-# -- signing and the token ------------------------------------------------------
-
-
 class TestSigning:
     def test_the_signature_matches_krakens_worked_example(self):
         """The example in Kraken's "Spot REST authentication" guide."""
@@ -264,9 +259,6 @@ class TestSigning:
         assert "KRAKEN_API_SECRET" in str(info.value)
 
 
-# -- the checksum ---------------------------------------------------------------
-
-
 class TestChecksum:
     def test_the_opening_book_of_krakens_example_matches_its_checksum(self):
         entry = json.loads(FIXTURE.read_text())["data"][0]
@@ -317,9 +309,6 @@ class TestChecksum:
         assert [e["action"] for e in events] == ["changed"]
         assert src.checksum_failures == 1
         assert src.checksum_checks == 2
-
-
-# -- the opening book and order events ------------------------------------------
 
 
 class TestOpeningBook:
@@ -568,9 +557,6 @@ class TestOrderEvents:
         assert src.parse(heartbeat) == [("raw", {}, heartbeat)]
 
 
-# -- the depth window ------------------------------------------------------------
-
-
 def _deep_book(levels: int = 10) -> Book:
     """Bids at 100.0 down in steps of 1, one order each; one ask."""
     return {
@@ -724,9 +710,6 @@ class TestDepthWindow:
         assert src.diagnostics()["parked_at_end"] == 1
 
 
-# -- trades ------------------------------------------------------------------------
-
-
 class TestTrades:
     def test_a_trade_has_the_takers_side_and_names_no_orders(self):
         src, _ = _seeded()
@@ -754,9 +737,6 @@ class TestTrades:
     def test_a_trade_on_another_symbol_is_only_archived(self):
         src, _ = _seeded()
         assert src.parse(_trade(symbol="ETH/USD"))[0][0] == "raw"
-
-
-# -- a whole capture against a fake venue ----------------------------------------
 
 
 class _FakeWs:

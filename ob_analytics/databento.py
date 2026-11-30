@@ -149,8 +149,6 @@ __all__ = [
     "read_mbo_frame",
 ]
 
-# ── DBN constants ─────────────────────────────────────────────────────
-#
 # Spelled out here rather than imported from ``databento_dbn`` so this module
 # imports, and the source registers, without the optional dependency.
 
@@ -173,7 +171,6 @@ ONE_DOLLAR = DBN_PRICE_DIVISOR
 SUB_DOLLAR_STEP = DBN_PRICE_DIVISOR // 10_000
 
 
-#: The raw price that means "no price" (``INT64_MAX``).
 UNDEF_PRICE = 9_223_372_036_854_775_807
 
 #: ``flags`` bits.  The loader reads three of them.  ``F_TOB`` and ``F_MBP``
@@ -217,7 +214,6 @@ KNOWN_ACTIONS: frozenset[str] = BOOK_ACTIONS | {
 #: representation and is refused instead of wrapped to a negative number.
 MAX_ORDER_ID = 2**63 - 1
 
-#: Resting side of an ``A`` / ``M`` / ``C`` record.
 _SIDE_TO_DIRECTION: dict[str, str] = {"B": "bid", "A": "ask"}
 _DIRECTION_TO_SIDE: dict[str, str] = {"bid": "B", "ask": "A"}
 
@@ -302,9 +298,6 @@ class DatabentoSettings(SourceSettings):
         default="OB.ANALYTICS",
         description="The dataset id written into a DBN file this run saves",
     )
-
-
-# ── Reading a DBN file into its raw record frame ──────────────────────
 
 
 def read_mbo_frame(data: Any) -> pd.DataFrame:
@@ -448,9 +441,6 @@ def _close_dbn(store: Any) -> None:
     data_file.close()
 
 
-# ── DatabentoLoader ───────────────────────────────────────────────────
-
-
 class DatabentoLoader:
     """Load Databento MBO records into the canonical per-order events frame.
 
@@ -494,7 +484,6 @@ class DatabentoLoader:
         falls back to ``"databento"``.
     """
 
-    #: Fills the venue reported no passive side for.
     _VENUE = "databento"
 
     def __init__(
@@ -522,7 +511,6 @@ class DatabentoLoader:
         #: before the first load.
         self.set_aside_orders: int = 0
 
-    #: How many records :meth:`load_windows` reads from the file at a time.
     read_size: int = 250_000
 
     def load(self, path: Any) -> pd.DataFrame:
@@ -812,9 +800,7 @@ class _Reading:
     numbers continue from.
     """
 
-    #: Records read so far; the next part's ``original_number`` follows on.
     records: int = 0
-    #: Events numbered so far; the next part's ``event_id`` follows on.
     events: int = 0
     #: The orders resting at the end of the part: ``id``, ``price`` (the
     #: price of the order's last row), ``outstanding`` and ``direction``.
@@ -849,7 +835,6 @@ def _window_records(
     raises.
     """
     source = iter(parts)
-    # The part not yet taken, and when each of its records was received.
     rest: pd.DataFrame | None = None
     received = np.empty(0, dtype="int64")
     template: pd.DataFrame | None = None
@@ -1140,9 +1125,6 @@ def _warn_on_maybe_bad_book(reading: _Reading) -> int:
             stacklevel=3,
         )
     return reading.flagged
-
-
-# ── The action mapping ────────────────────────────────────────────────
 
 
 def _book_events_and_fills(
@@ -1508,9 +1490,6 @@ def _charge_fills_to_events(
         made = events.set_index(pd.MultiIndex.from_frame(events[slot]))[
             ["event_id", "original_number"]
         ]
-        # An order id can repeat across epochs, and a book record is one slot,
-        # so the index is unique by construction; guard anyway because a
-        # malformed file could repeat a rank.
         made = made[~made.index.duplicated()]
         maker = made.reindex(pd.MultiIndex.from_frame(target[slot]))
         maker_event_id = maker["event_id"].to_numpy()
@@ -1638,7 +1617,6 @@ def _split_mixed_changes(events: pd.DataFrame) -> pd.DataFrame:
     out = pd.concat([execution, rest], ignore_index=True)
     out = out.sort_values("source_pos", kind="stable").reset_index(drop=True)
 
-    # Only the orders with a split row need their resting price worked out.
     affected = out["id"].isin(events.loc[split, "id"]).to_numpy()
     execution_row = affected & (out["part"] == 1).to_numpy()
     resting = _engine_frames.resting_price(out[affected]).to_numpy()
@@ -1709,9 +1687,6 @@ def _in_record_order(parts: list[pd.DataFrame]) -> pd.DataFrame:
     is_print = (records["raw_event_type"] == ACTION_TRADE).to_numpy()
     order = np.lexsort((records["record"].to_numpy(), is_print))
     return records.iloc[order].reset_index(drop=True)
-
-
-# ── DatabentoTradeReader ──────────────────────────────────────────────
 
 
 class DatabentoTradeReader:
@@ -1871,9 +1846,6 @@ def _warn_on_volume_gap(records: pd.DataFrame) -> None:
             "tape instead, without makers",
             stacklevel=2,
         )
-
-
-# ── DatabentoWriter ───────────────────────────────────────────────────
 
 
 class DatabentoWriter:
@@ -2198,15 +2170,11 @@ def _whole_units(lots: Any, lot_size: float, column: str) -> np.ndarray:
     return np.round(size).astype("int64")
 
 
-#: How a canonical action is written back out.
 _CANONICAL_TO_ACTION: dict[str, str] = {
     "created": ACTION_ADD,
     "changed": ACTION_MODIFY,
     "deleted": ACTION_CANCEL,
 }
-
-
-# ── DatabentoSource descriptor ────────────────────────────────────────
 
 
 @dataclass
@@ -2244,10 +2212,7 @@ class DatabentoSource:
     sequence_kind: SequenceKind = field(
         default=SequenceKind.MONOTONIC, init=False, repr=False
     )
-    # Market-by-order: one record per resting order, with stable identity.
     level: Level = field(default=Level.L3, init=False, repr=False)
-    # Declared as the base type the ``Source`` protocol states, the way every
-    # other source declares it; :meth:`dbn_settings` narrows it back.
     settings: SourceSettings = field(default_factory=DatabentoSettings)
     # A cent tick and whole shares: a US equity.
     grid: InstrumentGrid = field(default=DATABENTO_GRID, init=False, repr=False)
@@ -2296,8 +2261,6 @@ class DatabentoSource:
         return DatabentoWriter(config, settings=self.dbn_settings())
 
 
-# ── Register this source ──────────────────────────────────────────────
-# Registration runs at the bottom, after ``DatabentoSource`` is defined.
 from ob_analytics.sources import register_source
 
 register_source("databento", DatabentoSource)

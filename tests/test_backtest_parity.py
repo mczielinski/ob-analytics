@@ -205,7 +205,7 @@ class TestHftbacktestParity:
         array = to_hftbacktest_array(
             result.events, tick_size=TICK_SIZE, lot_size=LOT_SIZE
         )
-        validate_event_order(array)  # raises ValueError if out of order
+        validate_event_order(array)
 
     def test_the_writers_hardcoded_contract_matches_the_installed_engine(self):
         # ob_analytics.interop writes hftbacktest's dtype and event codes out

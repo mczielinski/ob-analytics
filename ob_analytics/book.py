@@ -28,10 +28,6 @@ __all__ = [
     "order_lifecycles",
 ]
 
-# ---------------------------------------------------------------------------
-# Order lifecycles
-# ---------------------------------------------------------------------------
-
 
 def order_lifecycles(events: pd.DataFrame) -> pd.DataFrame:
     """Collapse events into one row per order: placement → outcome.
@@ -204,11 +200,6 @@ def _equal_count_edges(values: np.ndarray, bins: int) -> np.ndarray:
     cuts = np.quantile(values, np.linspace(0, 1, bins + 1)[1:-1])
     rounded = np.unique([float(f"{cut:.2g}") for cut in cuts])
     return rounded[(rounded > values.min()) & (rounded <= values.max())]
-
-
-# ---------------------------------------------------------------------------
-# Order book reconstruction
-# ---------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
