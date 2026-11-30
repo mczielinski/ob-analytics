@@ -985,11 +985,9 @@ def generate_gallery(
                 (out / panel.backend).mkdir(parents=True, exist_ok=True)
                 rendered_dirs.add(panel.backend)
             panel.rendered = _render_and_save(panel, out, plt, prepared)
-        if not card.note:
-            card.note = _payload_note(prepared)
-        thinned = _thinned_note(prepared)
-        if thinned:
-            card.note = f"{card.note} {thinned}" if card.note else thinned
+        for extra in (_payload_note(prepared), _thinned_note(prepared)):
+            if extra:
+                card.note = f"{card.note} {extra}" if card.note else extra
 
     html_path = out / "gallery.html"
     _write_gallery_html(html_path, cards, title)
@@ -1051,8 +1049,9 @@ def _backend_label(backend: str) -> str:
 def _payload_note(prepared: dict[tuple[int, int], dict | Exception]) -> str:
     """The first ``note`` a card's prepared payloads carry, or ``""``.
 
-    A prepare step that changed a setting for the gallery says so in its
-    payload's ``note``, and the card shows it under the plot.
+    A prepare step that changed a setting for the gallery, or left something
+    out, says so in its payload's ``note``, and the card shows it after its
+    own note.
     """
     for payload in prepared.values():
         if isinstance(payload, dict) and payload.get("note"):

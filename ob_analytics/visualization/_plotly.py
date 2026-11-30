@@ -10,8 +10,10 @@ Install via ``pip install ob-analytics[interactive]``.
 from __future__ import annotations
 
 import html
-from functools import lru_cache, partial
-from typing import Any
+import re
+from collections.abc import Callable
+from functools import lru_cache, wraps
+from typing import Any, TypeVar, cast
 
 import numpy as np
 import pandas as pd
@@ -32,9 +34,34 @@ from ob_analytics.visualization._theme import DEFAULT_THEME, PlotTheme
 
 L2, L3 = Level.L2, Level.L3
 
-#: Registers the decorated function as this backend's renderer of a
-#: ``(concept, level)``.
-renders = partial(_renderers.renders, backend="plotly")
+_Fn = TypeVar("_Fn", bound=Callable[..., Any])
+
+
+def renders(concept: str, level: Level | None) -> Callable[[_Fn], _Fn]:
+    """Register the decorated function as this backend's renderer of a
+    ``(concept, level)``.
+
+    The registered function passes every figure it returns through
+    :func:`_format_axes` and :func:`_clear_legend`, so each Plotly plot shows
+    prices and sizes the same way, and no legend covers an axis.  Stacking
+    the decorator registers the same function again; its figure is finished
+    once.
+    """
+    register = _renderers.renders(concept, level, backend="plotly")
+
+    def decorate(fn: _Fn) -> _Fn:
+        if getattr(fn, "_finished", False):
+            return register(fn)
+
+        @wraps(fn)
+        def finished(*args: Any, **kwargs: Any) -> Any:
+            return _clear_legend(_format_axes(fn(*args, **kwargs)))
+
+        # Through __dict__: ty does not know a function can take attributes.
+        finished.__dict__["_finished"] = True
+        return register(cast(_Fn, finished))
+
+    return decorate
 
 
 @lru_cache(maxsize=1)
@@ -126,6 +153,90 @@ def _base_figure(
     layout = {"template": _template(go, theme), "title": title_layout}
     layout.update(kwargs)
     return go.Figure(layout=layout)
+
+
+#: The tick format of a price axis: every digit, no SI prefix (``78,432.5``,
+#: not ``78.4k``).  Plotly picks the decimals from the tick step.
+PRICE_TICKS: dict[str, Any] = {"exponentformat": "none", "separatethousands": True}
+
+#: The tick format of a size axis: up to six significant digits, no SI prefix
+#: and no trailing zeros (``0.0025``, ``1,500``; not ``2.5m`` or ``1.5k``).
+SIZE_TICKS: dict[str, Any] = {**PRICE_TICKS, "tickformat": ",~r"}
+
+# An axis whose title names one of these holds sizes.
+_SIZE_TITLE = re.compile(r"\b(size|volume|liquidity)\b", re.IGNORECASE)
+_AXIS_NAME = re.compile(r"^[xy]axis\d*$")
+
+
+def _format_axes(fig: Any) -> Any:
+    """Give each numeric axis of *fig* the price or the size tick format.
+
+    Every Plotly renderer returns its figure through this function (see
+    :func:`renders`).  An axis whose title names a size, volume or liquidity
+    takes :data:`SIZE_TICKS`; any other numeric axis takes
+    :data:`PRICE_TICKS`, so no axis shows an SI prefix.  A date or category
+    axis, and an axis with its own tick format or tick labels, is left as it
+    is, and so is every axis when the theme sets a tick format of its own.
+    A layout colour axis (``coloraxis``) with no tick labels of its own loses
+    its SI prefix too; a colour bar on a trace keeps its own format.
+    """
+    layout = fig.layout
+    themed = layout.template.layout
+    names = {name for name in layout if _AXIS_NAME.match(name)}
+    for trace in fig.data:
+        for letter in "xy":
+            ref = getattr(trace, f"{letter}axis", None)
+            if ref:  # "x2" names the layout's "xaxis2"
+                names.add(f"{letter}axis{ref[1:]}")
+    for name in sorted(names):
+        if name not in layout:  # Plotly would draw it with its own defaults
+            layout.update({name: {}})
+        axis = layout[name]
+        if axis.type in ("date", "category", "multicategory"):
+            continue
+        if axis.tickformat or axis.ticktext is not None:
+            continue
+        default = themed[name[0] + "axis"]  # the theme's x or y axis
+        if default.tickformat or default.exponentformat:
+            continue
+        title = axis.title.text or ""
+        axis.update(SIZE_TICKS if _SIZE_TITLE.search(title) else PRICE_TICKS)
+    for name in layout:
+        if name.startswith("coloraxis"):
+            bar = layout[name].colorbar
+            if bar.ticktext is None and not bar.tickformat:
+                bar.update(exponentformat="none", separatethousands=True)
+    return fig
+
+
+#: A legend in one row along the bottom of the figure, under the x axis,
+#: where it covers no data, colour bar or right-hand axis.
+LEGEND_BELOW: dict[str, Any] = {
+    "orientation": "h",
+    "x": 0,
+    "xanchor": "left",
+    "y": 0,
+    "yref": "container",
+    "yanchor": "bottom",
+}
+
+
+def _clear_legend(fig: Any) -> Any:
+    """Move the legend of *fig* under the plot when an axis on the right needs room.
+
+    Plotly puts the legend just right of the plot, over the tick labels of
+    an axis on that side.  A figure with such an axis and a legend its
+    renderer or theme did not place gets :data:`LEGEND_BELOW`.  Every Plotly
+    renderer returns its figure through this function (see :func:`renders`).
+    """
+    layout = fig.layout
+    if layout.showlegend is False:
+        return fig
+    if layout.legend.x is not None or layout.template.layout.legend.x is not None:
+        return fig
+    if any(_AXIS_NAME.match(name) and layout[name].side == "right" for name in layout):
+        fig.update_layout(legend=LEGEND_BELOW)
+    return fig
 
 
 # ---------------------------------------------------------------------------
@@ -408,6 +519,8 @@ def plotly_depth_heatmap(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any
 
     fig.update_xaxes(title_text="Time")
     fig.update_yaxes(title_text="Limit Price")
+    # The colour bar takes the right of the plot.
+    fig.update_layout(legend=LEGEND_BELOW)
     _apply_y_range(fig, data.get("y_range"))
     _apply_price_ticks(fig, data["price_ticks"])
     return fig
@@ -989,20 +1102,26 @@ def _plotly_book_replay(
     ]:
         fig.add_trace(trace)
     fig.update_layout(template=_template(go, theme))
+    # The legend has a row of its own, under the title and the toolbar and
+    # over the panel titles.  The figure's height and margins are fixed, so
+    # the row's place in plot units is fixed too.
+    height, top, bottom = 700, 110, 200
     fig.update_layout(
         title={
             "text": "Book replay "
-            + snapshots[0]["timestamp"].strftime("%Y-%m-%d (UTC)")
+            + snapshots[0]["timestamp"].strftime("%Y-%m-%d (UTC)"),
+            "y": 0.98,
+            "yanchor": "top",
         },
         barmode="overlay",
         hovermode="closest",
-        height=700,
-        margin={"b": 200},
+        height=height,
+        margin={"t": top, "b": bottom},
         legend={
             "orientation": "h",
-            "x": 1,
-            "xanchor": "right",
-            "y": 1.06,
+            "x": 0,
+            "xanchor": "left",
+            "y": 1 + 40 / (height - top - bottom),
             "yanchor": "bottom",
         },
         # Keep the viewer's own zoom while the frames play.
@@ -1092,7 +1211,16 @@ def _plotly_book_replay(
                 "xanchor": "left",
                 "yanchor": "top",
                 "pad": {"t": 75},
-                "currentvalue": {"prefix": "Book at "},
+                # One label per frame would overlap, so the steps have none
+                # (their text is clear and they have no ticks), and the
+                # current value names the time of the frame shown.
+                "font": {"color": "rgba(0,0,0,0)"},
+                "ticklen": 0,
+                "minorticklen": 0,
+                "currentvalue": {
+                    "prefix": "Book at ",
+                    "font": {"color": pal.label},
+                },
                 "steps": [
                     {
                         "label": label,
@@ -1181,12 +1309,20 @@ def plotly_cancellations_per_order(
     )
     fig.update_layout(template=_template(go, theme))
     count_range = data["count_range"]
-    coloraxis: dict[str, Any] = {
-        "colorscale": "Blues",
-        "colorbar": {"title": "Orders<br>per bin"},
-    }
+    # Log colour, as the matplotlib face: the instant-cancel cells hold orders
+    # of magnitude more orders than the others, which a linear scale washes
+    # out.  The cells hold log10 counts, and the colour bar is labelled in
+    # counts at each power of ten.
+    colorbar: dict[str, Any] = {"title": "Orders<br>per bin"}
+    coloraxis: dict[str, Any] = {"colorscale": "Blues", "colorbar": colorbar}
     if count_range is not None:
-        coloraxis["cmin"], coloraxis["cmax"] = count_range
+        lo, hi = np.log10(count_range)
+        coloraxis["cmin"], coloraxis["cmax"] = lo, max(hi, lo + 1)
+        powers = np.arange(np.floor(lo), np.floor(max(hi, lo + 1)) + 1)
+        colorbar.update(
+            tickvals=powers.tolist(),
+            ticktext=[f"{10**p:,.0f}" for p in powers],
+        )
     fig.update_layout(
         title={"text": "Cancelled orders by age and distance from touch"},
         coloraxis=coloraxis,
@@ -1200,13 +1336,14 @@ def plotly_cancellations_per_order(
             continue
         fig.add_trace(
             go.Heatmap(
-                z=counts,
+                z=np.log10(counts),
+                customdata=counts,
                 x=data["age_edges"],
                 y=data["distance_edges"],
                 coloraxis="coloraxis",
                 hovertemplate=(
                     "age: %{x:.3g} s<br>distance: %{y:.3g} bps"
-                    "<br>orders: %{z}<extra></extra>"
+                    "<br>orders: %{customdata:,.0f}<extra></extra>"
                 ),
             ),
             row=1,
@@ -1546,6 +1683,8 @@ def plotly_liquidity_at_touch_aggregate(
     go = _import_plotly()
     fig = _base_figure(go, theme, title="Liquidity at the touch")
     ts = data["timestamp"]
+    # Thin, part-transparent step lines, as on matplotlib, so the bid line
+    # still shows where the ask line is drawn over it.
     for vol, color, label in (
         (data["bid_vol"], pal.bid, "Best bid size"),
         (data["ask_vol"], pal.ask, "Best ask size"),
@@ -1555,7 +1694,8 @@ def plotly_liquidity_at_touch_aggregate(
                 x=ts,
                 y=vol,
                 mode="lines",
-                line={"color": color, "width": 1.2, "shape": "hv"},
+                line={"color": color, "width": 0.9, "shape": "hv"},
+                opacity=0.7,
                 name=label,
             )
         )
@@ -1572,6 +1712,7 @@ def plotly_liquidity_at_touch_aggregate(
         ):
             t = rug.get(cat)
             if t is not None and len(t):
+                name = f"{cat.capitalize()} (event)"
                 fig.add_trace(
                     go.Scattergl(
                         x=t,
@@ -1584,9 +1725,30 @@ def plotly_liquidity_at_touch_aggregate(
                             "color": color,
                             "opacity": 0.4,
                         },
-                        name=cat,
-                        hoverinfo="skip",
+                        name=name,
+                        legendgroup=name,
                         showlegend=False,
+                        hoverinfo="skip",
+                    )
+                )
+                # The rug's own marks are too faint for a legend entry, so
+                # the entry is a mark of its own, in the rug's legend group:
+                # clicking it still hides or shows the rug.
+                fig.add_trace(
+                    go.Scatter(
+                        x=[None],
+                        y=[None],
+                        yaxis="y2",
+                        mode="markers",
+                        marker={
+                            "symbol": "line-ns-open",
+                            "size": 10,
+                            "color": color,
+                            "line": {"width": 2, "color": color},
+                        },
+                        name=name,
+                        legendgroup=name,
+                        hoverinfo="skip",
                     )
                 )
 
@@ -2280,17 +2442,23 @@ def plotly_trade_imbalance(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> A
                 x=trades["timestamp"],
                 y=trades["price"],
                 mode="lines",
-                line={"color": pal.secondary_axis, "width": 1.5},
+                line={"color": pal.price_line, "width": 1.5},
                 name="Price",
                 yaxis="y2",
             )
         )
+        # The theme's price line colour: it reads on the theme's background,
+        # where the light secondary-axis yellow does not on white.
         fig.update_layout(
             yaxis2={
-                "title": {"text": "Price", "font": {"color": pal.secondary_axis}},
+                "title": {"text": "Price", "font": {"color": pal.price_line}},
                 "overlaying": "y",
                 "side": "right",
-                "tickfont": {"color": pal.secondary_axis},
+                "tickfont": {"color": pal.price_line},
+                # Ticks at round prices, not lined up with the imbalance
+                # grid, so the price axis draws no grid of its own.
+                "tickmode": "auto",
+                "showgrid": False,
             },
         )
 
