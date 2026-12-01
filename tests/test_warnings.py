@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import sys
-import types
 import warnings
 from pathlib import Path
 
@@ -18,9 +17,15 @@ THIS_FILE = str(Path(__file__).resolve())
 pytestmark = pytest.mark.filterwarnings("default")
 
 
+class Python311Sys:
+    version_info = (3, 11, 0)
+
+    def __getattr__(self, name: str):
+        return getattr(sys, name)
+
+
 def force_python_311(monkeypatch: pytest.MonkeyPatch) -> None:
-    fake_sys = types.SimpleNamespace(version_info=(3, 11, 0), _getframe=sys._getframe)
-    monkeypatch.setattr(_warnings, "sys", fake_sys)
+    monkeypatch.setattr(_warnings, "sys", Python311Sys())
 
 
 def caught(call) -> list[warnings.WarningMessage]:
@@ -78,9 +83,7 @@ def test_category_and_message_pass_through():
     ]
 
 
-def test_fallback_for_python_311_does_not_resolve_pseudo_filenames(
-    monkeypatch, tmp_path
-):
+def test_fallback_for_python_311_does_not_resolve_pseudo_filenames(monkeypatch):
     force_python_311(monkeypatch)
     monkeypatch.chdir(Path(_warnings.__file__).parent)
     code = compile("warn_at_caller('careful')", "<string>", "exec")
