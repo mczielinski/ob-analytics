@@ -40,6 +40,7 @@ ANALYSIS_MODULES = (
     "ob_analytics.metrics",
     "ob_analytics.quality",
     "ob_analytics.queue",
+    "ob_analytics.scan",
     "ob_analytics.trade_sign",
 )
 
@@ -69,6 +70,14 @@ POSITIONAL_INPUTS: dict[tuple[str, str], str] = {
     ("load_result", "path"): "the file read",
     ("save_data", "data"): "the tables written",
     ("save_data", "path"): "the file written",
+    ("scan_table", "path"): "the folder read",
+    ("scan_table", "table"): "the table read",
+    ("read_table", "path"): "the folder read",
+    ("read_table", "table"): "the table read",
+    ("aggregate_by_time", "path"): "the folder read",
+    ("aggregate_by_time", "table"): "the table read",
+    ("summarize_depth_file", "path"): "the folder read",
+    ("summarize_depth_file", "dest"): "the folder written",
     ("match_toy_orders", "orders"): "the toy orders matched",
     ("display_result", "result"): "the result converted",
     # Which measure or picture: the subject of the call, as a registry name.

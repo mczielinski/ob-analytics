@@ -21,6 +21,8 @@ that needs around the stages themselves:
   time, so the events are never held for the whole input either.
   The CSV loaders sort their rows through
   :class:`~ob_analytics._utils.FrameFiles` on disk to do that.
+* :func:`sweep_working_folders` deletes the working folders that earlier
+  runs stopped hard left in the output folder.
 * :class:`OrderTypeFiles` decides the order types of such a run from files,
   so the values per order that the rule reads are not held for the whole
   input.
@@ -28,6 +30,7 @@ that needs around the stages themselves:
 
 from __future__ import annotations
 
+import shutil
 from collections.abc import Iterable
 from datetime import date
 from itertools import pairwise
@@ -59,6 +62,8 @@ from ob_analytics.schemas import (
 #: including one stamped exactly at the start.
 SEED_OFFSET = pd.Timedelta(1, "ns")
 
+WORKING_PREFIX = ".run_windows-"
+
 
 def window_bounds(
     boundaries: Any,
@@ -88,7 +93,7 @@ def window_bounds(
     """
     if isinstance(boundaries, str | bytes | date | np.datetime64):
         boundaries = [boundaries]
-    cuts = [_as_utc(b) for b in boundaries]
+    cuts = [as_utc(b) for b in boundaries]
     if not cuts:
         raise ConfigError(
             "run_windows: give at least one boundary; with none there is one "
@@ -105,7 +110,7 @@ def window_bounds(
     return list(zip(starts, ends, strict=True))
 
 
-def _as_utc(value: Any, context: str = "run_windows") -> pd.Timestamp:
+def as_utc(value: Any, context: str = "run_windows") -> pd.Timestamp:
     """Return *value* as a tz-aware UTC timestamp; no zone is read as UTC.
 
     *context* names the caller at the start of the error message.
@@ -117,6 +122,26 @@ def _as_utc(value: Any, context: str = "run_windows") -> pd.Timestamp:
     if ts is pd.NaT:
         raise ConfigError(f"{context}: {value!r} is not a time")
     return ts.tz_localize("UTC") if ts.tzinfo is None else ts.tz_convert("UTC")
+
+
+def sweep_working_folders(output: Path) -> list[Path]:
+    """Delete the working folders earlier windowed runs left in *output*.
+
+    A run deletes its own working folder when it ends, also when it fails.  A
+    run stopped hard (killed, or the machine lost power) cannot, and its folder
+    can hold the events of the whole input.  Two runs must not write to one
+    output folder at the same time in any case, since each replaces the other's
+    tables, so every such folder found at the start of a run is stale.
+
+    Returns the folders deleted.
+    """
+    swept = []
+    for folder in sorted(output.glob(f"{WORKING_PREFIX}*")):
+        if folder.is_dir() and not folder.is_symlink():
+            shutil.rmtree(folder, ignore_errors=True)
+            if not folder.exists():
+                swept.append(folder)
+    return swept
 
 
 def window_positions(

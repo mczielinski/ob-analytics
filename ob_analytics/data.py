@@ -28,6 +28,7 @@ from ob_analytics.schemas import (
     LOADER_COUNT_ATTRS,
     LOADER_COUNTS_KEY,
     LOT_SIZE_KEY,
+    ORDER_TYPE_DTYPE,
     SCHEMA_VERSION,
     SCHEMA_VERSION_KEY,
     TICK_SIZE_KEY,
@@ -501,11 +502,11 @@ def _read_versioned_parquet(path: Path) -> pd.DataFrame:
             f"{path} is not a Parquet file this build can read: {exc}"
         ) from exc
     metadata = table.schema.metadata or {}
-    version = _checked_version(metadata, path, stacklevel=5)
-    return _canonical_frame(table, path.stem, metadata, version)
+    version = checked_version(metadata, path, stacklevel=5)
+    return canonical_frame(table, path.stem, metadata, version)
 
 
-def _checked_version(
+def checked_version(
     metadata: dict[bytes, bytes], path: Path, *, stacklevel: int
 ) -> str | None:
     """Return the schema version in *metadata*, once this build can read it.
@@ -519,7 +520,7 @@ def _checked_version(
     return version
 
 
-def _canonical_frame(
+def canonical_frame(
     table: pa.Table,
     name: str,
     metadata: dict[bytes, bytes],
@@ -551,7 +552,53 @@ def _canonical_frame(
         lot_sizes=decode_lot_sizes(metadata.get(LOT_SIZE_KEY)),
     )
     df.attrs.update(decode_loader_counts(metadata.get(LOADER_COUNTS_KEY)))
+    if name == "events":
+        for message in _current_order_types(df):
+            warnings.warn(message, UserWarning, stacklevel=4)
     return df
+
+
+_RENAMED_ORDER_TYPES = {"flashed-limit": "cancelled-limit"}
+
+
+def _current_order_types(events: pd.DataFrame) -> list[str]:
+    """Give the ``type`` column of *events* the current order types, in place.
+
+    A type an earlier version saved under another name gets its current name.
+    The column then has the dtype a current run gives it, unless it holds a
+    type this version does not know, which is left as it is.  Returns a
+    warning message for each of the two cases that occurs.
+    """
+    column = events.get("type")
+    if (
+        column is None
+        or not isinstance(column.dtype, pd.CategoricalDtype)
+        or column.dtype == ORDER_TYPE_DTYPE
+    ):
+        return []
+    saved = set(column.dropna().unique())
+    renamed = sorted(saved & _RENAMED_ORDER_TYPES.keys())
+    current = {_RENAMED_ORDER_TYPES.get(value, value) for value in saved}
+    unknown = sorted(current - set(ORDER_TYPE_DTYPE.categories), key=str)
+    messages = []
+    if renamed:
+        names = ", ".join(
+            f"{old!r} is now {_RENAMED_ORDER_TYPES[old]!r}" for old in renamed
+        )
+        messages.append(
+            f"The events table was saved by an earlier version, with order types "
+            f"that have since been renamed: {names}. They are converted."
+        )
+        column = column.astype(object).replace(_RENAMED_ORDER_TYPES)
+    if unknown:
+        messages.append(
+            f"The events table holds order types this version does not know: "
+            f"{unknown}. The type column is left with its own categories."
+        )
+        events["type"] = column.astype("category")
+    else:
+        events["type"] = column.astype(ORDER_TYPE_DTYPE)
+    return messages
 
 
 def load_data(path: str | Path) -> dict[str, pd.DataFrame]:
@@ -850,7 +897,7 @@ def load_result(path: str | Path, *, source: Any = None) -> PipelineResult:
         trades=data["trades"],
         depth=data["depth"],
         depth_summary=data["depth_summary"],
-        config=_saved_config(p, data),
+        config=saved_config(p, data),
         level=_saved_level(p, data),
         declarations=_saved_declarations(p, source),
     )
@@ -877,20 +924,59 @@ def _recorded(
     return None
 
 
+def recorded_level(path: Path, *, stacklevel: int = 1) -> Level | None:
+    """The level the saved run in *path* recorded, or ``None``.
+
+    ``None`` when no table file records a level, or the one recorded cannot be
+    read; the second case warns.  *stacklevel* counts from the caller of this
+    function, as :func:`warnings.warn` counts from its own caller.
+    """
+    found = _recorded(path, LEVEL_KEY)
+    if found is None:
+        return None
+    file, raw = found
+    try:
+        return Level(raw.decode())
+    except (ValueError, UnicodeDecodeError) as exc:
+        warnings.warn(
+            f"{file}: the saved level cannot be read by this version ({exc}); "
+            "ignoring it.",
+            UserWarning,
+            stacklevel=stacklevel + 1,
+        )
+        return None
+
+
+def recorded_declarations(
+    path: Path, *, stacklevel: int = 1
+) -> FeedDeclarations | None:
+    """The declarations the saved run in *path* recorded, or ``None``.
+
+    ``None`` when no table file records them, or the ones recorded cannot be
+    read; the second case warns.  *stacklevel* is as for
+    :func:`recorded_level`.
+    """
+    found = _recorded(path, DECLARATIONS_KEY)
+    if found is None:
+        return None
+    file, raw = found
+    try:
+        return FeedDeclarations.from_dict(json.loads(raw.decode()))
+    except (ValueError, TypeError, AttributeError) as exc:
+        warnings.warn(
+            f"{file}: the saved declarations cannot be read by this version "
+            f"({exc}); ignoring them.",
+            UserWarning,
+            stacklevel=stacklevel + 1,
+        )
+        return None
+
+
 def _saved_level(path: Path, data: dict[str, pd.DataFrame]) -> Level:
     """The level a saved run recorded, or the one its ``events`` table gives."""
-    found = _recorded(path, LEVEL_KEY)
-    if found is not None:
-        file, raw = found
-        try:
-            return Level(raw.decode())
-        except (ValueError, UnicodeDecodeError) as exc:
-            warnings.warn(
-                f"{file}: the saved level cannot be read by this version "
-                f"({exc}); taking it from the events table instead.",
-                UserWarning,
-                stacklevel=3,
-            )
+    level = recorded_level(path, stacklevel=3)
+    if level is not None:
+        return level
     # A folder written before the level was recorded.
     return Level.L2 if data["events"].empty else Level.L3
 
@@ -899,23 +985,13 @@ def _saved_declarations(path: Path, source: Any) -> FeedDeclarations:
     """The declarations a saved run recorded, or its capture's and *source*'s."""
     from ob_analytics.capture_record import run_declarations
 
-    found = _recorded(path, DECLARATIONS_KEY)
-    if found is not None:
-        file, raw = found
-        try:
-            return FeedDeclarations.from_dict(json.loads(raw.decode()))
-        except (ValueError, TypeError, AttributeError) as exc:
-            warnings.warn(
-                f"{file}: the saved declarations cannot be read by this "
-                f"version ({exc}); using the capture record's and the "
-                "source's instead.",
-                UserWarning,
-                stacklevel=3,
-            )
+    declarations = recorded_declarations(path, stacklevel=3)
+    if declarations is not None:
+        return declarations
     return run_declarations(path, source)
 
 
-def _saved_config(path: Path, data: dict[str, pd.DataFrame]) -> PipelineConfig:
+def saved_config(path: Path, data: dict[str, pd.DataFrame]) -> PipelineConfig:
     """The config a saved run recorded, or the one its tick and lot size give."""
     # The depth summary first: summarize_depth_file can write it again with
     # other bins, and then its file holds the config that made it, while the

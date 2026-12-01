@@ -48,7 +48,7 @@
   "ob_analytics/protocols.py": 10,
   "ob_analytics/quality.py": 75,
   "ob_analytics/queue.py": 4,
-  "ob_analytics/scan.py": 23,
+  "ob_analytics/scan.py": 22,
   "ob_analytics/schemas.py": 37,
   "ob_analytics/sources.py": 3,
   "ob_analytics/synth.py": 27,

@@ -78,7 +78,9 @@ pip install -e ".[interactive,live]"
 ```
 
 **Requires** Python 3.11+. Core dependencies: NumPy, pandas, matplotlib,
-seaborn, pydantic, pyarrow, loguru.
+seaborn, pydantic, pyarrow, loguru, numba. numba compiles the loops that
+rebuild the book, so the first run in a new environment is slower (see the
+[quickstart](https://mczielinski.github.io/ob-analytics/quickstart/)).
 
 **Scale:** in-memory (pandas) — comfortable to ~5M events (about 4–5 GiB,
 session-scale data). For larger inputs, `Pipeline.run_windows` runs one time window at a

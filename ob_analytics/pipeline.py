@@ -45,10 +45,12 @@ from loguru import logger
 
 from ob_analytics._utils import _UNSET, empty_events, require_per_order_events
 from ob_analytics._windows import (
+    WORKING_PREFIX,
     OrderTypeFiles,
     ParquetAppender,
     resting_orders,
     seed_rows,
+    sweep_working_folders,
     window_bounds,
     window_positions,
 )
@@ -936,7 +938,11 @@ class Pipeline:
             The folder to write ``events``, ``trades``, ``depth`` and
             ``depth_summary`` to, created when missing.  Files already there
             under those names are replaced, but only once every window is done:
-            a run that fails part-way leaves the folder as it was.
+            a run that fails part-way leaves the folder as it was.  The run
+            works in a ``.run_windows-*`` folder inside it and deletes that
+            folder when it ends.  A run stopped hard cannot, so each run
+            first deletes any such folder an earlier run left.  Do not give
+            two runs at the same time the same *output*.
         carry : bool, optional
             Start each window from the previous window's book.  Default
             ``True``.
@@ -1007,9 +1013,11 @@ class Pipeline:
                 and isinstance(loader, WindowedLoader)
             )
             Path(output).mkdir(parents=True, exist_ok=True)
+            for stale in sweep_working_folders(Path(output)):
+                logger.info("run_windows: deleted a stale working folder, {}", stale)
             working = Path(
                 stack.enter_context(
-                    tempfile.TemporaryDirectory(prefix=".run_windows-", dir=output)
+                    tempfile.TemporaryDirectory(prefix=WORKING_PREFIX, dir=output)
                 )
             )
             if level is Level.L3 and windowed:

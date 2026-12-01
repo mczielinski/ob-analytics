@@ -10,459 +10,158 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Moving from 0.1
 
-Each break, old -> new. The package keeps no aliases for old names before 1.0.
+The package keeps no aliases for old names before 1.0. Each table below maps a
+name that 0.1.0 shipped to its name now. A name that 0.1.0 did not have is not
+listed here: the sections after this one describe it.
 
-- **Pickle is gone** (#409). A pickle runs code when it is loaded.
-  - `save_data(data, "run.pkl", fmt="pickle")` -> `save_data(data, "run")`,
-    which writes a Parquet folder.
-  - `PickleWriter` -> removed; use `ParquetWriter`.
-  - `load_data("run.pkl")` -> removed. To move an old pickle, read it with
-    `pandas.read_pickle` (only a file you wrote yourself) and save it with
-    `save_data`.
-- **`save_data` takes a folder or a file, by format** (#409). It checks
-  `path` before it writes, and says which it expected.
-  - `save_data(r, "out/orders.csv", fmt="bitstamp")` ->
-    `save_data(r, "out", fmt="bitstamp")`, which writes `out/orders.csv` and
-    `out/trades.csv`. `BitstampWriter.write(data, dest)` takes the folder too.
-  - `save_data(r, "out/", fmt="databento")` ->
-    `save_data(r, "out/events.dbn", fmt="databento")`.
-    `DatabentoWriter.write` no longer fills a folder with `events.dbn`.
-  - `save_data(r, "out/session", fmt="hftbacktest")` ->
-    `save_data(r, "out/session.npz", fmt="hftbacktest")`. The writer writes
-    the exact path it is given, and no longer adds `.npz`.
-  - `save_data(r, "run.parquet")` -> `save_data(r, "run")`: the default
-    Parquet format takes a folder, and now refuses a name that ends in a file
-    extension instead of making a folder called `run.parquet`.
-- **A writer declares `target`** (#409). A `DataWriter` without
-  `target = WriteTarget.FOLDER` or `target = WriteTarget.FILE` -> add one.
-  `WriteTarget` is in `ob_analytics.protocols` and at the top level.
-- **`OfflineSource.create_writer` is optional** (#409). A source whose
-  `create_writer` returns `None` -> leave the method out.
-  `list_writers()` lists a source as a format when it has the method.
-- **`list_writers()` lists every format `save_data` accepts** (#409): the
-  registered writers and the sources with a writer of their own (`bitstamp`,
-  `databento`, `depth_csv`, `lobster`). The unknown-format error offers the
-  same list, so it no longer offers `ccxt` and `cryptofeed`.
-- **`load_data` and `load_result` refuse a path that is not a folder with
-  `ConfigError`** (#409). `load_data` raised `ValueError` for a file.
-- **One error type for one kind of mistake** (#408). `except ObAnalyticsError`
-  now catches every mistake the package reports.
-  - A bad value (an argument out of range, empty or incomplete input data)
-    raises `ConfigError`, which is now also a `ValueError`, so
-    `except ValueError` still catches it. An empty frame raised the base
-    `ObAnalyticsError`; it now raises `ConfigError`.
-  - An unknown name raises the new `UnknownNameError`, which is also a
-    `KeyError`. This covers sources, metrics, features, bar rules, formats,
-    plots, plot backends, gallery views, theme styles and contexts, and CCXT
-    and cryptofeed venues. Its message names the closest known names, not
-    every registration. Several of these raised `ValueError`:
-    `except ValueError` around `save_data(fmt=...)`, `plot(backend=...)`,
-    `PlotTheme(style=...)`, `Pipeline.from_source` or a venue id ->
-    `except UnknownNameError` (or `KeyError`).
-  - A plot a backend does not draw names the backends that do draw it.
-  - `UnmappedMessageError` is now also an `ObAnalyticsError`.
-- **`read_manifest` refuses a bad `manifest.json` with `ConfigError`**
-  (#418). It raised `ValueError`, `KeyError` or `TypeError`, depending on
-  what was wrong. `except ValueError` still catches it, since `ConfigError` is one;
-  `except TypeError` or `except KeyError` around it -> `except ConfigError`.
-- **Every plot entry point takes the same arguments** (#410). `plot()`,
-  `plot_result()` and `PipelineResult.plot()` decide the level by one rule,
-  and all three take `ax=`.
-  - `plot_result(result, concept)` and `result.plot(concept)` for a concept
-    the result has at both L2 and L3 (on an L3 run: `trade_tape`,
-    `order_activity`, `cancellations`, `book_snapshot`, `depth_chart`,
-    `book_replay`, `liquidity_at_touch`) drew the L2 plot. They now raise
-    `ConfigError`, as `plot()` did -> pass `level="L2"` (or `"L3"`). A
-    concept the result has at one level still needs no level.
-  - `plot_result(..., level=None)` and `result.plot(..., level=None)` meant
-    "pick the level". `None` now means a level-less plot (a metric), as in
-    `plot()` -> leave `level` out instead.
-  - `result.plot(..., ax=ax)` and `plot_result(..., ax=ax)` are new; they
-    draw on your Matplotlib axes, as `plot(..., ax=ax)` does.
-  - `plot(..., ax=ax, backend="plotly")` (or `"bokeh"`) ignored `ax`. It now
-    raises `ConfigError` -> leave `ax` out for those backends.
-  - The error for a missing level says `pass level="L2" or level="L3"`; it
-    no longer says the concept is "comparable".
-  - `plot_result(result, metric, level="L2")` ignored the level. It now
-    raises `UnknownNameError`, since a metric has no L2 or L3 plot -> leave
-    `level` out.
-- **The ccxt and cryptofeed source and settings classes are in
-  `ob_analytics.live`** (#410). The module paths still work; import from
-  the package instead.
-  - `from ob_analytics.live.ccxt_source import CcxtSource` ->
-    `from ob_analytics.live import CcxtSource`.
-  - `from ob_analytics.live.ccxt_source import CcxtSettings` ->
-    `from ob_analytics.live import CcxtSettings`.
-  - `from ob_analytics.live.cryptofeed_source import CryptofeedSource` ->
-    `from ob_analytics.live import CryptofeedSource`.
-  - `from ob_analytics.live.cryptofeed_source import CryptofeedSettings` ->
-    `from ob_analytics.live import CryptofeedSettings`.
-- **The capture folder format has one module** (#401). The sink that writes
-  a capture moved out of the private runner module:
-  `ob_analytics.live._runner.FileCaptureSink` ->
-  `ob_analytics.capture_files.FileCaptureSink`.
-- **A capture writes its files in format version 2** (#494). Times are
-  nanoseconds, not milliseconds, and `trades.csv` and `depth.csv` name the side
-  and size `direction` and `volume`, not `side` and `amount`. A script that
-  reads a capture's CSV files itself -> read `timestamp` with `unit="ns"` and
-  use the new names, or check `capture_format` in `meta.json`. The package's
-  readers read both versions. A plug-in live source -> yield `direction` and
-  `volume` in its depth and trade events; the sink refuses an event that uses
-  `side` or `amount`, and the capture ends with that error.
-  `RepairedFiles.last_ms` -> `RepairedFiles.last_timestamp`, a tz-aware
-  `Timestamp`. `BitstampWriter` writes nanoseconds and records
-  `capture_format` in the folder's `meta.json`; so does `DepthCsvWriter` unless
-  its settings set `timestamp_unit`.
-- **`Palette.flashed` and `Palette.resting` are gone** (#415). No plot read
-  them. `Palette(flashed=..., resting=...)` -> leave both out.
-- **The command line has one name per thing** (#411). The input is `path`
-  and the output is `-o/--output` on every subcommand.
-  - `ob-analytics capture ... --out DIR` -> `ob-analytics capture ... -o DIR`
-    (or `--output DIR`).
-  - `ob-analytics capture ccxt --exchange kraken` ->
-    `ob-analytics capture ccxt --venue kraken`; the same for `cryptofeed`.
-  - `ob-analytics capture <source> --help` lists the source's flags, which
-    are now read after the source's name: `ob-analytics capture
-    --exchange kraken ccxt` -> `ob-analytics capture ccxt --venue kraken`.
-    `ob-analytics capture --help` no longer lists them.
-  - `ob-analytics bitstamp-demo --input PATH` ->
-    `ob-analytics bitstamp-demo PATH`.
-- **A plug-in source's settings are flags of `capture`** (#411). A
-  `SourceSettings` field gets a `--<field>` flag when its type is one the
-  command line can read. A plug-in whose settings have a field named like a
-  `capture` flag (`pair`, `minutes`, `output`, `roll_minutes`, `roll_mb`,
-  `no_raw`) -> give the field `CliOption(flag=...)` with another name, or
-  `capture` stops with a message naming the field.
-- **`capture --pair` has no default** (#510). It was `btcusd`, a Bitstamp
-  symbol that no other source takes. `ob-analytics capture bitstamp -o DIR`
-  -> `ob-analytics capture bitstamp --pair btcusd -o DIR`. Without `--pair`,
-  `capture` stops with a message naming the flag.
-- **A function that needs per-order events refuses an L2 run** (#399). On a
-  run with no events (what an L2 run has), `set_order_types`,
-  `order_lifecycles`, `order_book`, `order_aggressiveness`,
-  `price_level_volume`, `queue_positions`, `queue_age_grid` and
-  `hidden_trades` raise `ConfigError` naming L3. `queue_positions`,
-  `queue_age_grid` and `hidden_trades` returned an empty result, which read
-  as "nothing there". The Bitstamp, Databento, hftbacktest and Nautilus
-  writers raise it too instead of writing an empty file. The LOBSTER writer
-  already refused; its message is now the same as the others'.
-- **The iceberg and stale-order finders refuse an L2 run too** (#505).
-  `detect_icebergs`, `iceberg_slices` and `detect_stale_orders` returned an
-  empty table on a run with no events, which read as "no icebergs" or "no
-  stale orders". They now raise `ConfigError` naming L3, as `hidden_trades`
-  does. Code that called them on an L2 run -> check `result.level` (or
-  `result.events.empty`) first. The gallery and `audit` already skip these
-  checks on an L2 run.
-- **A metric declares `needs`** (#399). A `Metric` without it -> add
-  `needs: tuple[str, ...]`, the run's tables it cannot be computed without,
-  e.g. `("trades",)`. A metric is skipped on a run where one of them has no
-  rows.
-- **A `lot_size` finer than `volume_decimals` is refused** (#399).
-  `PipelineConfig(lot_size=1e-9)` -> `PipelineConfig(lot_size=1e-9,
-  volume_decimals=9)`. Sizes were shown rounded to a coarser step than they
-  have. `PipelineConfig` now raises `ConfigError` from its own checks, as
-  `SourceSettings` does.
-- **`ob_analytics.analytics` is split in three** (#404). The names at the
-  top level (`from ob_analytics import data_quality_summary` and the rest)
-  are unchanged.
-  - `order_book`, `BookSnapshot` and `order_lifecycles` ->
-    `ob_analytics.book`.
-  - `data_quality_summary`, `DataQualitySummary`, `QualityCheck`,
-    `Severity`, `BookDifference`, `detect_sequence_gaps`,
-    `detect_stale_orders`, `CROSSED_TOLERANCE_PCT`, `STALE_GRACE` and `UNMATCHED_TRADES_WARN_PCT`
-    -> `ob_analytics.quality`.
-  - `order_aggressiveness`, `trade_impacts` and `set_order_types` stay in
-    `ob_analytics.analytics`.
-- **`HIDDEN_ORDER_ID` is in `ob_analytics.schemas`** (#404).
-  `from ob_analytics.engine import HIDDEN_ORDER_ID` ->
-  `from ob_analytics.schemas import HIDDEN_ORDER_ID`. The engine no longer
-  knows the id: `OrderEvents` takes an `is_hidden` mask instead, and
-  `OrderEvents.visible()` skips the rows it marks.
-- **One name per thing for sources, loaders and inputs** (#412). A
-  `Source` is a venue the package reads; a loader and a trade reader are
-  what a source builds for each run; the input they read is a `path`.
-  - The input argument `source` -> `path`, where it is what a loader reads:
-    `Pipeline.run(source)`, `Pipeline.run_windows(source, ...)`,
-    `EventLoader.load(source)`, `DepthLoader.load(source)`,
-    `TradeReader.load(events, source)`, `WindowedLoader.load_windows(source,
-    ...)`, `SupportsComputeDepth.compute_depth(events, config, source, ...)`,
-    `LobsterSource.venue_book(source, ...)` and every built-in
-    implementation. Positional calls keep working;
-    `Pipeline(...).run(source=x)` -> `Pipeline(...).run(path=x)`. A plug-in
-    loader or trade reader that names the parameter `source` -> rename it
-    `path`. `Pipeline(source=...)` still takes the `Source`.
-  - `read_mbo_frame(source)` -> `read_mbo_frame(data)`, since it takes a
-    path, an open `DBNStore` or a frame.
-  - `check_schema_version(version, source=...)` ->
-    `check_schema_version(version, path=...)`.
-  - `DepthSource` -> `DepthLoader` (it pairs with `EventLoader`).
-  - `TradeSource` -> `TradeReader`, the name its implementations already had.
-  - `OfflineSource.create_trade_source` -> `OfflineSource.create_trade_reader`.
-    A plug-in source -> rename the method.
-  - `Pipeline(trade_source=...)` -> `Pipeline(trade_reader=...)`.
-  - The depth-CSV source uses one prefix, as the other sources do:
-    `ob_analytics.depth_l2` -> `ob_analytics.depth_csv`,
-    `L2DepthLoader` -> `DepthCsvLoader`, `L2TradeReader` ->
-    `DepthCsvTradeReader`. `DepthCsvSource`, `DepthCsvWriter` and
-    `DepthCsvSettings` move with the module. Its API page moves from
-    `api/depth_l2/` to `api/depth_csv/`.
-  - The synthetic source uses one prefix: `SyntheticLoader` -> `SynthLoader`,
-    `SyntheticTradeSource` -> `SynthTradeReader`.
-  - `ClockRule` -> `TimeRule`, the name of the rule it registers (`"time"`).
-    The docs call its bars time bars, not clock bars.
-- **Each `prepare` function is named after its plot concept and takes
-  `level=`** (#413). `level=` follows the rule of `plot()`: leave it out
-  when the concept is drawn at one level or is level-less, and pass `"L2"`
-  or `"L3"` when it is drawn at both. A level the concept is not drawn at
-  raises `ConfigError`.
-  - `prepare.trades(...)` -> `prepare.trade_tape(..., level="L2")`.
-  - `prepare.trade_tape_l3(...)` -> `prepare.trade_tape(..., level="L3")`.
-  - `prepare.price_levels(...)` -> `prepare.depth_heatmap(...)`.
-  - `prepare.event_map(...)` -> `prepare.order_activity(..., level="L2")`.
-  - `prepare.order_activity_l3(...)` ->
-    `prepare.order_activity(..., level="L3")`.
-  - `prepare.volume_map(...)` -> `prepare.cancellations(..., level="L2")`.
-  - `prepare.cancellations_l3(...)` ->
-    `prepare.cancellations(..., level="L3")`.
-  - `prepare.liquidity_at_touch(...)` ->
-    `prepare.liquidity_at_touch(..., level="L2")`.
-  - `prepare.liquidity_at_touch_l3(...)` ->
-    `prepare.liquidity_at_touch(..., level="L3")`.
-  - `prepare.order_outcome_l3(...)` -> `prepare.order_outcome(...)`.
-  - `prepare.queue_position_l3(...)` -> `prepare.queue_position(...)`.
-  - `prepare.ofi(...)` -> `prepare.order_flow_imbalance(...)`.
-  - `prepare.book_snapshot(book)` -> `prepare.book_snapshot(book,
-    level="L2")`, and `prepare.book_snapshot(book, per_order=True)` ->
-    `prepare.book_snapshot(book, level="L3")`. `per_order` was the second
-    positional argument, and `volume_scale` is gone (see below), so
-    `show_quantiles` and `top_n` each move up two places.
-  - `prepare.book_replay(..., per_order=False)` (the default) ->
-    `prepare.book_replay(..., level="L2")`, and `per_order=True` ->
-    `level="L3"`. `start_time` and the arguments after it each move up one
-    place.
-  - New: `prepare.depth_chart` (the depth chart, from the same book as
-    `prepare.book_snapshot`) and `prepare.l1_ticker` (the L1 quote card).
-  - The other `prepare` functions keep their names and take `level=` too:
-    `amihud`, `bars`, `book_signals`, `events_histogram`,
-    `hidden_executions`, `kyle_lambda`, `price_view`,
-    `roll_spread`, `time_series`, `trade_size`, `trading_halts`,
-    `transaction_costs`, `volume_percentiles` and `vpin`.
-    `hidden_liquidity_overlay` prepares no plot of its own and takes no
-    level.
-- **Gallery cards for level-less plots are cards, not panels** (#413). A
-  panel is one column of a card.
-  - `vpin_panel`, `book_signals_panel`, `ofi_panel` and
-    `transaction_costs_panel` -> removed. They built the same card as the
-    VPIN, book signals, order flow imbalance and transaction costs metrics,
-    which every gallery already shows. For one with other settings, build a
-    `PlotSpec` with `prepare.vpin`, `prepare.book_signals`,
-    `prepare.order_flow_imbalance` or `prepare.transaction_costs`.
-  - `bars_panel` -> `bars_card`.
-  - `ofi_horizon_panel` -> `ofi_by_window_card`.
-  - `kyle_panel` -> `kyle_lambda_card`.
-  - `trading_halts_panel` -> `trading_halts_card`.
-- **An L2 face needs only aggregated data** (#492). Five faces at L2 read
-  per-order events, so an L2 run could not draw them.
-  - `hidden_executions` -> moved to L3. It needs LOBSTER's `raw_event_type`.
-    A LOBSTER run with no hidden executions now gets the card too, and the
-    card draws the trade price only.
-  - The L2 `cancellations` face -> removed. A price level cannot tell a
-    cancel from a fill, so `cancellations` is an L3 plot only, and
-    `prepare.cancellations` takes no `level`.
-  - `prepare.order_activity(..., level="L2")` takes `depth`, not `events`.
-    It draws the size added to and removed from each price level.
-  - The L2 `events_histogram` card counts the price-level changes in the
-    depth table. `prepare.events_histogram` is unchanged.
-  - The L2 `liquidity_at_touch` face draws without events. It adds the
-    event strip on a per-order run only.
-  - `time_series` is level-less, as the metrics are. `plot("time_series", ...)`
-    is unchanged. A call that passes `level="L2"` to `plot` or
-    `prepare.time_series` -> leave `level` out.
-- **One name per quantity, per input and per measure** (#414). The package
-  keeps no aliases for the old names.
-  - The measures lose `compute_`, as the other six never had it:
-    `compute_vpin` -> `vpin`, `compute_kyle_lambda` -> `kyle_lambda`. Each
-    measure now has the name of its metric.
-  - `ofi_by_horizon(trades, horizons=...)` ->
-    `ofi_by_window(trades, windows=...)`, and `OFI_HORIZONS` ->
-    `OFI_WINDOWS`: each column is a trailing window. The metric and plot
-    concept `ofi_horizon` -> `ofi_by_window`, `prepare.ofi_horizon` ->
-    `prepare.ofi_by_window`, `OfiHorizonMetric` -> `OfiByWindowMetric`, and
-    the card's `horizons=` -> `windows=`. A *horizon* is now only the wait in
-    `transaction_costs(horizon=...)`.
-  - `window` is always a span of time, given as a pandas offset string. The
-    features that count bars back take `n_bars`:
-    `ReturnsFeature(window=20)` -> `ReturnsFeature(n_bars=20)`, and the same
-    for `VpinFeature` and `KyleLambdaFeature`. `DEFAULT_WINDOW` ->
-    `DEFAULT_N_BARS`.
-  - `depth_metrics(depth, bps=25, bins=20)` ->
-    `summarize_depth(depth, depth_bps=25, depth_bins=20)`, the names
-    `PipelineConfig` uses. `DepthMetricsEngine` -> `DepthSummaryEngine`.
-    Both build the depth summary. The API page "Depth Metrics" is now
-    "Depth".
-  - `depth_signals(summary, depth_levels=5)` ->
-    `book_signals(summary, levels=5)`, the name of its metric and the
-    argument name of `book_imbalance`. `ImbalanceFeature(depth_levels=...)`
-    -> `ImbalanceFeature(levels=...)`, and the `book_signals` metric's
-    `depth_levels=` and `attrs["depth_levels"]` -> `levels=` and
-    `attrs["levels"]`.
-  - `order_flow_imbalance` column `net_volume` -> `signed_volume`, the name
-    `bars` gives the same quantity.
-  - `trade_impacts` columns, to the names `bars` uses: `min_price` -> `low`,
-    `max_price` -> `high`, `hits` -> `n_trades`, `vol` -> `volume`,
-    `start_time` -> `timestamp_start`, `end_time` -> `timestamp_end`, `dir`
-    -> `direction`.
-  - `order_book(events, tp=...)` -> `order_book(events, at=...)`, the name
-    the engine uses for the same instant.
-  - `filter_depth(d, from_timestamp, to_timestamp)` ->
-    `filter_depth(depth, start_time, end_time)`, the names the plots use.
-  - `save_data(lob_data, path)` -> `save_data(data, path)`, the name of what
-    `load_data` returns.
-  - `classify_trade_sign(trades, method=...)` ->
-    `classify_trade_sign(trades, sign_method=...)`, the name every other
-    function uses.
-  - `bars_card(bars_df)` -> `bars_card(bars)`.
-  - `PipelineConfig.price_multiplier` and `PipelineConfig.bps_labels` ->
-    removed. Nothing in the package read them.
-  - The finders return a DataFrame of findings, as the measures do, with
-    the summary in `attrs`:
-    - `detect_icebergs` returns the icebergs frame (was
-      `IcebergDetection.icebergs`); `attrs` holds `max_delay` and
-      `n_filled_out`. Its `start` and `end` columns -> `timestamp_start` and
-      `timestamp_end`. The slices (was `IcebergDetection.slices`) come from
-      the new `iceberg_slices`, which takes the same arguments and adds each
-      iceberg's `direction`, `price` and `confidence`.
-      `IcebergDetection` -> removed.
-    - `prepare.hidden_liquidity_overlay(icebergs, slices, hidden)` ->
-      `prepare.hidden_liquidity_overlay(slices, hidden)`, with `slices` from
-      `iceberg_slices`.
-    - `hidden_trades` adds `attrs["n_trades"]` and `attrs["n_readable"]`.
-    - `detect_sequence_gaps` returns one row per break (`previous_sequence`,
-      `sequence`, `missing`, `out_of_order`, after the channel columns), so
-      `report.clean` -> `gaps.empty`. The counts move to `attrs`:
-      `report.n_missing` -> `gaps.attrs["n_missing"]`, and the same for
-      `n_sequenced`, `n_updates`, `n_out_of_order` and `max_gap`;
-      `report.first_break_seq` -> `gaps.attrs["first_break_sequence"]`;
-      `report.has_sequence` -> `gaps.attrs["n_sequenced"] > 0`;
-      `report.to_dict()` -> `gaps.attrs`. Its arguments
-      `sequence_col`, `order_col`, `group_cols` and `kind` ->
-      `sequence_column`, `order_column`, `group_columns` and
-      `sequence_kind`. `SequenceGapReport` -> removed.
-    - `detect_stale_orders` returns one row per stale order (`id`,
-      `direction`, `price`, `disproved_at`, `stale_seconds`,
-      `touch_seconds`), worst first, with `attrs["grace"]`. So does
-      `DataQualitySummary.stale_orders`. `StaleOrder` -> removed.
-  - In `ob_analytics.engine`: `book_state` -> `order_book` and `BookState`
-    -> `BookSnapshot`, the names of their frame faces in
-    `ob_analytics.book`. `ob_analytics.book.OrderBookSnapshot` ->
-    `BookSnapshot`.
-  - Every public module lists its exports in `__all__`, and holds no
-    private name there. The top level now also exports `iceberg_slices`, `list_writers`,
-    `register_writer` and `load_writer_plugins`, beside the other
-    registries.
-- **Three names now say what the papers mean** (#506). The package keeps no
-  aliases for the old names.
-  - The traded-volume imbalance is *trade imbalance*. "Order flow
-    imbalance" in the literature is built from changes of the best bid and
-    ask queues, so the name stays free for that measure.
-    `order_flow_imbalance` -> `trade_imbalance`, and its column `ofi` ->
-    `trade_imbalance`. `ofi_by_window` -> `trade_imbalance_by_window`, and
-    `OFI_WINDOWS` -> `TRADE_IMBALANCE_WINDOWS`. The metrics, plot concepts
-    and `prepare` functions of the same names change too, as do
-    `OrderFlowImbalanceMetric` -> `TradeImbalanceMetric`,
-    `OfiByWindowMetric` -> `TradeImbalanceByWindowMetric` and
-    `ofi_by_window_card` -> `trade_imbalance_by_window_card`. The horizon
-    graph's payload key `ofi` -> `trade_imbalance`, and the bar chart's
-    `ofi_df` -> `imbalance_df`. Titles that said "Order Flow Imbalance" now
-    say "Trade Imbalance". From 0.1, the plot concept `ofi_horizon` goes
-    straight to `trade_imbalance_by_window`; the `ofi_by_window` names above
-    never shipped in a release.
-  - The plot concept `volume_percentiles` -> `depth_bands`, and
-    `prepare.volume_percentiles` -> `prepare.depth_bands`. It draws depth by
-    distance band and holds no percentile. It now has the name of
-    `depth.depth_bands`, which computes its table. Its title "Volume
-    Percentiles" -> "Depth Bands".
-  - The order type `flashed-limit` -> `cancelled-limit`, the name of its
-    lifecycle outcome `cancelled`. It means created and deleted with no
-    fill, at any age. A `type` column saved by 0.1 holds the old value:
-    replace it, or run the pipeline again.
-- **Measures with side results return one shape, and take their settings by
-  keyword** (#510). A measure returns a table when the table says
-  everything. When it has more to report, it returns a frozen dataclass that
-  holds the table as a field, as `kyle_lambda` already did. So VPIN's
-  diagnostics no longer live only in a frame's `attrs`, which merge, concat
-  and groupby drop.
-  - `vpin(...)` returned a DataFrame with `attrs["bucket_volume"]`,
-    `attrs["bucket_volume_rule"]`, `attrs["n_buckets"]` and
-    `attrs["diagnostics"]` -> it returns the new `VpinResult`. The frame is
-    `fit.table`, and the rest is `fit.bucket_volume`,
-    `fit.bucket_volume_rule`, `fit.n_buckets` and `fit.diagnostics`, with
-    `fit.significant` as on `KyleLambdaResult`. The table itself has no
-    `attrs`. The `vpin` metric's table keeps all four in its `attrs`, as the
-    `kyle_lambda` metric keeps the fit.
-  - `prepare.vpin(vpin_df)` -> `prepare.vpin(fit)`, the `VpinResult`. The
-    keyword `vpin_df=` -> `vpin_result=`.
-  - `KyleLambdaResult.regression_df` -> `KyleLambdaResult.table`, the name
-    `VpinResult` uses.
-  - `order_book(...)` returned a dictionary -> it returns `BookSnapshot`, now
-    a frozen dataclass: `book["bids"]` -> `book.bids`, and the same for
-    `asks` and `timestamp`. `price_level_snapshots` returns the same type.
-    `prepare.book_snapshot` and `prepare.depth_chart` take a `BookSnapshot`,
-    not a dictionary.
-  - `ages, times, max_rank = queue_age_grid(events)` ->
-    `grid = queue_age_grid(events)`, a DataFrame with one row per queue rank
-    (index `rank`, from 1) and one column per sample time: `ages` ->
-    `grid.to_numpy()`, `times` -> `grid.columns`, `max_rank` -> `len(grid)`.
-  - Every setting after the input table is keyword-only:
-    - `vpin(trades, bucket_volume, n_buckets, sign_method, quotes)` ->
-      `vpin(trades, *, bucket_volume, n_buckets, sign_method, quotes)`.
-    - `vpin_bucket_volume(trades, buckets_per_day, trading_day)` ->
-      `vpin_bucket_volume(trades, *, buckets_per_day, trading_day)`.
-    - `kyle_lambda(trades, window, *, sign_method, ...)` ->
-      `kyle_lambda(trades, *, window, sign_method, ...)`.
-    - `order_flow_imbalance(trades, window, sign_method, quotes)` ->
-      `order_flow_imbalance(trades, *, window, sign_method, quotes)`.
-    - `ofi_by_window(trades, windows, grid, sign_method, quotes)` ->
-      `ofi_by_window(trades, *, windows, grid, sign_method, quotes)`.
-    - `order_book(events, at, max_levels, bps_range, uncross)` ->
-      `order_book(events, *, at, max_levels, bps_range, uncross)`.
-    - `price_level_snapshots(depth, times, max_levels)` ->
-      `price_level_snapshots(depth, times, *, max_levels)`.
-- **Plots draw sizes in the instrument's units** (#487). Every plot
-  multiplied sizes by a power of ten that no axis or colour bar showed, so a
-  2 BTC level was drawn at 200. Sizes now read off an axis as they are in
-  `display_result(result)`.
-  - `volume_scale=` -> removed from every `prepare` function, `plot_result`,
-    `PipelineResult.plot`, `build_gallery_model` and `generate_gallery`. Leave
-    it out. Where it was a positional argument (`prepare.book_snapshot`,
-    `prepare.order_activity` and `prepare.cancellations` at L3,
-    `prepare.liquidity_at_touch` at L2, `prepare.order_outcome`,
-    `prepare.trade_tape` at L3), the arguments after it each move up one
-    place.
-  - `ob-analytics gallery --volume-scale` -> removed.
-  - `infer_volume_scale` -> removed.
-  - The prepared payloads no longer hold a `volume_scale` key.
-  - `volume_from` and `volume_to` of `prepare.depth_heatmap`,
-    `prepare.order_activity` (L2) and `prepare.cancellations` (L2) are now
-    in the instrument's units. They compared against the multiplied sizes
-    before.
-- **`display_result` moved to `ob_analytics.display`** (#499). Data code can
-  now convert a result to display units without importing the plotting
-  package.
-  - `from ob_analytics.visualization.gallery import display_result` ->
-    `from ob_analytics.display import display_result`.
-    `from ob_analytics.visualization import display_result` still works.
-  - It now also converts the events `raw_size` column, which is a size in
-    lots like `volume`.
-  - `depth.bin_volume_columns(frame, side)` -> `[b.column for b in
-    schemas.depth_bins(frame.columns, side)]`.
-  - The capture-file column tuples in `ob_analytics.capture_files` are
-    renamed so they are not mistaken for the table contracts:
-    `ORDER_COLUMNS` -> `ORDERS_CSV_COLUMNS`, `TRADE_COLUMNS` ->
-    `TRADES_CSV_COLUMNS`, `DEPTH_COLUMNS` -> `DEPTH_CSV_COLUMNS`.
+**Sources and the pipeline**
+
+| 0.1 | Now |
+|---|---|
+| `Format` | `OfflineSource` |
+| `BitstampFormat`, `LobsterFormat` | `BitstampSource`, `LobsterSource` |
+| `register_format(name, fmt)`, `list_formats()` | `register_source(name, source_cls)`, `list_sources()` |
+| `Pipeline(format=...)` | `Pipeline(source=...)` |
+| `Pipeline.from_format(name)` | `Pipeline.from_source(name)` |
+| `Pipeline(trade_source=...)` | `Pipeline(trade_reader=...)` |
+| `TradeSource` | `TradeReader` |
+| `Pipeline.run(source=...)`, `EventLoader.load(source)`, `TradeSource.load(events, source)` | the argument is `path`; positional calls are unchanged |
+| `PipelineConfig(timestamp_unit=..., price_divisor=...)` | removed; each loader knows its feed's units. `PipelineConfig` now refuses a field it does not know |
+| `PipelineConfig.price_multiplier`, `PipelineConfig.bps_labels` | removed |
+| `LobsterWriter(price_divisor=...)` | removed |
+| `ob_analytics.live.LiveCapturer` | `ob_analytics.live.LiveSource` |
+| `ob_analytics.live.register_capturer`, `get_capturer`, `list_capturers` | `register_source`, `get_source`, `list_sources` |
+
+**Measures**
+
+| 0.1 | Now |
+|---|---|
+| `compute_vpin(trades, bucket_volume, n_buckets)`, a DataFrame | `vpin(trades, *, bucket_volume, n_buckets)`, a `VpinResult`; the table is `fit.table` |
+| `compute_kyle_lambda(trades, window)` | `kyle_lambda(trades, *, window)` |
+| `KyleLambdaResult.regression_df` | `KyleLambdaResult.table` |
+| `order_flow_imbalance(trades, window)`, columns `net_volume` and `ofi` | `trade_imbalance(trades, *, window)`, columns `signed_volume` and `trade_imbalance` |
+| `depth_metrics(depth, bps, bins)` | `summarize_depth(depth, *, depth_bps, depth_bins)` |
+| `DepthMetricsEngine` | `DepthSummaryEngine` |
+| `get_spread(depth_summary)` | `get_spread(quotes)` |
+| `filter_depth(d, from_timestamp, to_timestamp)` | `filter_depth(depth, *, start_time, end_time)` |
+| `order_aggressiveness(events, depth_summary)` | `order_aggressiveness(events, quotes)` |
+| `analytics.order_book(events, tp, max_levels, bps_range, min_bid, max_ask)`, a dict | `book.order_book(events, *, at, max_levels, bps_range, uncross)`, a `BookSnapshot`: `book["bids"]` is `book.bids`, and the same for `asks` and `timestamp`. `min_bid` and `max_ask` are removed |
+| `analytics.order_lifecycles` | `book.order_lifecycles` |
+| `ages, times, max_rank = queue_age_grid(events)` | `grid = queue_age_grid(events)`, one row per queue rank and one column per sample time: `ages` is `grid.to_numpy()`, `times` is `grid.columns`, `max_rank` is `len(grid)` |
+
+`order_book`, `order_lifecycles`, `vpin`, `kyle_lambda` and `trade_imbalance`
+are also at the package root.
+
+**Saving and loading**
+
+| 0.1 | Now |
+|---|---|
+| `save_data(lob_data, path)` | `save_data(data, path)` |
+| `save_data(data, "run.pkl", fmt="pickle")`, `load_data("run.pkl")` | removed, since a pickle runs code when it is loaded. Save a Parquet folder: `save_data(data, "run")`. To move an old pickle you wrote yourself, read it with `pandas.read_pickle` and save it with `save_data` |
+| `save_data(data, "run.parquet")` made a folder of that name | refused: the Parquet format takes a folder name with no file extension |
+| `save_data(data, "out/orders.csv", fmt="bitstamp")` | `save_data(data, "out", fmt="bitstamp")`, which writes `out/orders.csv` and `out/trades.csv` |
+| `load_data(file)` raised `ValueError` | raises `ConfigError`, which is also a `ValueError` |
+| the order type `flashed-limit` | `cancelled-limit`. `load_data` and `load_result` convert it in a saved run, with a warning |
+
+**Plots and the gallery**
+
+| 0.1 | Now |
+|---|---|
+| `plot("order_flow_imbalance", ...)` | `plot("trade_imbalance", ...)` |
+| `plot("ofi_horizon", ...)` | `plot("trade_imbalance_by_window", ...)` |
+| `plot("volume_percentiles", ...)` | `plot("depth_bands", ...)` |
+| `plot("cancellations", "L2", ...)` | removed: a price level cannot tell a cancel from a fill, so `cancellations` is an L3 plot only |
+| `plot("hidden_executions", "L2", ...)` | `plot("hidden_executions", "L3", ...)` |
+| `plot("time_series", "L2", ...)` | `plot("time_series", ...)`: it has no level |
+| `plot_result(result, concept)` for a concept drawn at L2 and L3 drew the L2 plot | raises `ConfigError`: pass `level="L2"` or `level="L3"` |
+| `plot_result(..., level=None)` picked the level | leave `level` out. `None` now means a plot with no level, such as a metric |
+| `volume_scale=` of `plot_result`, `PipelineResult.plot`, `build_gallery_model` and `generate_gallery` | removed: sizes are drawn in the instrument's units |
+| `infer_volume_scale` | removed |
+| `vpin_panel`, `ofi_panel` | removed: every gallery has the VPIN and trade imbalance cards |
+| `ofi_horizon_panel` | `trade_imbalance_by_window_card` |
+| `kyle_panel` | `kyle_lambda_card` |
+| `trading_halts_panel` | `trading_halts_card` |
+
+**`prepare` functions**
+
+Each `prepare` function now has the name of its plot concept and takes
+`level=` by the rule of `plot()`. Every `volume_scale` argument is removed, and
+the arguments after it move up one place. The payloads no longer hold a
+`volume_scale` key.
+
+| 0.1 | Now |
+|---|---|
+| `prepare.trades(...)` | `prepare.trade_tape(..., level="L2")` |
+| `prepare.trade_tape_l3(...)` | `prepare.trade_tape(..., level="L3")` |
+| `prepare.price_levels(...)` | `prepare.depth_heatmap(...)` |
+| `prepare.event_map(events, ...)` | `prepare.order_activity(depth, ..., level="L2")`, which reads the depth table |
+| `prepare.order_activity_l3(...)` | `prepare.order_activity(..., level="L3")` |
+| `prepare.volume_map(...)` | removed, with the L2 cancellations plot |
+| `prepare.cancellations_l3(...)` | `prepare.cancellations(...)` |
+| `prepare.liquidity_at_touch(...)` | `prepare.liquidity_at_touch(..., level="L2")` |
+| `prepare.liquidity_at_touch_l3(...)` | `prepare.liquidity_at_touch(..., level="L3")` |
+| `prepare.order_outcome_l3(...)` | `prepare.order_outcome(...)` |
+| `prepare.queue_position_l3(...)` | `prepare.queue_position(...)` |
+| `prepare.ofi(ofi_df, trades)` | `prepare.trade_imbalance(imbalance_df, trades)` |
+| `prepare.ofi_horizon(trades, horizons=...)` | `prepare.trade_imbalance_by_window(trades, windows=...)` |
+| `prepare.volume_percentiles(...)` | `prepare.depth_bands(...)` |
+| `prepare.book_snapshot(book)`, `prepare.book_snapshot(book, per_order=True)` | `prepare.book_snapshot(book, level="L2")`, `prepare.book_snapshot(book, level="L3")`, with a `BookSnapshot` |
+| `prepare.vpin(vpin_df)` | `prepare.vpin(vpin_result)`, with a `VpinResult` |
+
+**Command line**
+
+| 0.1 | Now |
+|---|---|
+| `ob-analytics process PATH -f bitstamp` (`--format`) | `ob-analytics process PATH -s bitstamp` (`--source`). `--format` now names the output format |
+| `ob-analytics formats` | `ob-analytics sources` |
+| `ob-analytics capture VENUE --out DIR` | `ob-analytics capture SOURCE -o DIR` (or `--output DIR`) |
+| `ob-analytics capture bitstamp` read `btcusd` | `--pair` has no default: `ob-analytics capture bitstamp --pair btcusd -o DIR` |
+| `ob-analytics gallery --volume-scale` | removed |
+| `ob-analytics bitstamp-demo --input PATH` | `ob-analytics bitstamp-demo PATH` |
+
+**Other changes a 0.1 user meets**
+
+- Prices are whole numbers of ticks and sizes whole numbers of lots. The price
+  in the quote currency is `price * tick_size`, and `display_result(result)`
+  (or `result.display()`) gives every table in the instrument's units.
+- Every timestamp is tz-aware UTC, in nanoseconds.
+- A Parquet folder saved by 0.1 has no schema version. `load_data` reads it
+  with a warning, and leaves its float prices and sizes as they are.
+- A capture writes its CSV files in format version 2: times in nanoseconds,
+  and `direction` and `volume` in place of `side` and `amount`. The package's
+  readers read both versions.
+- An unknown name, such as a format, plot backend or source, raises
+  `UnknownNameError`, which is also a `KeyError`. 0.1 raised `ValueError`, so
+  `except ValueError` around `save_data(fmt=...)` or `plot(backend=...)` ->
+  `except UnknownNameError`. Every other mistake the package reports raises
+  `ConfigError`, which is also a `ValueError`.
 
 ### Added
 
+- **Display units from the package root** (#577). `from ob_analytics import
+  BookSnapshot, display_result` works. `PipelineResult.display()` returns the
+  result in display units, and is kept after the first call; the gallery
+  shares it. `display_result(frame, table=..., config=...)` converts any table
+  with a contract in `schemas.TABLES` (lifecycles, queue, bars, costs, book),
+  and `display_result(book, config=...)` converts a `BookSnapshot`.
+  `PipelineResult.plot` takes `theme=`.
+- **`schemas.TURNOVER`** (#577), a column kind for a price times a size. The
+  bars' `turnover` carries it, and `display_result` scales it by both steps,
+  so `turnover / volume` stays the `vwap`. `bars()` copies `tick_size` and
+  `lot_size` from the trades' `attrs` onto the bars.
+- **A capture records whether the venue stated its tick and lot** (#578).
+  `meta.json` holds `tick_size_stated` and `lot_size_stated`, and
+  `ob-analytics audit` reports them. `CaptureRecord` reads both; a capture
+  without them reads as fitted. The Kraken capture reads the pair's tick and
+  lot from Kraken's `instrument` channel, so a BTC/USD capture records a tick
+  of 0.1, not 0.01. The cryptofeed capture states the tick when cryptofeed
+  knows it for the venue. `RecordedGrid.state()` lets a live source state the
+  steps its venue gives.
+- **`scripts/render_face_images.py`** (#585) writes one image per Plotly and
+  Bokeh face of the sample gallery.
+- **A page that says what is stable** (#584). The new docs page "Stability"
+  lists what 0.2.0 promises to keep, what may still change, and what is
+  internal.
 - **Read and aggregate a saved run in parts** (#206). The new module
   `ob_analytics.scan` reads one table of a saved Parquet folder one batch at a
   time, through `pyarrow.dataset`, so a run larger than memory can be used.
@@ -1241,6 +940,51 @@ Each break, old -> new. The package keeps no aliases for old names before 1.0.
 
 ### Changed
 
+- **A metric returns what the function it wraps returns** (#577).
+  `result.metric("vpin")` returns a `VpinResult` and
+  `result.metric("kyle_lambda")` a `KyleLambdaResult`, as `vpin()` and
+  `kyle_lambda()` do; they returned a DataFrame with the fit in `attrs`.
+  Each value of `result.metrics()` is what `result.metric(name)` returns.
+  `Metric.compute` returns the function's result (a table or a result
+  object), and `Metric.prepare(computed, /)` takes it.
+- **Settings are keyword-only after the input tables** (#577). For example
+  `bars(trades, "volume", 0.5)` -> `bars(trades, rule="volume",
+  threshold=0.5)`. This covers `bars`, `features`, `result.bars`,
+  `result.features`, `result.book` (`at`), `summarize_depth`,
+  `book_imbalance`, `book_levels` (`num_levels`), `filter_depth`,
+  `price_level_snapshots` (`times`), `classify_trade_sign`,
+  `bulk_volume_classification` (`bucket_volume`), `resolve_direction`,
+  `mid_before`, `prevailing_mid` and `volume_buckets` (`context`), and
+  `check_bucket_count`.
+- **`quotes` and `depth_summary` name two inputs** (#577). A parameter is
+  `quotes` when the function reads only the touch, and `depth_summary` when it
+  reads the depth bins too. `features(trades, quotes=...)` ->
+  `features(trades, depth_summary=...)`; `get_spread`, `micro_price`,
+  `hidden_trades` and `order_aggressiveness` take `quotes` where they took
+  `depth_summary`.
+- **`ob_analytics.engine.BookSnapshot` -> `ob_analytics.engine.BookSides`**
+  (#577), so only the user-facing `BookSnapshot` has that name.
+  `from ob_analytics.visualization import display_result` ->
+  `from ob_analytics import display_result`; the visualization re-export is
+  gone.
+- **The `scan` functions take `path`, and `aggregate_by_time` takes its
+  settings by keyword** (#584). `scan_table(folder, ...)` ->
+  `scan_table(path, ...)`, the name `load_data` uses, and the same for
+  `read_table`, `aggregate_by_time` and `summarize_depth_file`.
+  `aggregate_by_time(path, table, "1min", "mean")` ->
+  `aggregate_by_time(path, table, every="1min", how="mean")`.
+  `summarize_depth_file` reads the run's level and declarations as
+  `load_result` does, and warns when it cannot read them.
+- **A windowed run deletes the working folders an earlier run left** (#584).
+  `run_windows` works in a `.run_windows-*` folder inside the output folder.
+  A run stopped hard cannot delete it, so each run first deletes any such
+  folder it finds there.
+- **A ccxt or Kalshi capture whose venue gives no tick records one fitted to
+  its prices** (#578), instead of none. Every built-in live source names its
+  reader (`replay_source`), and `process` and `audit` warn when `--source`
+  names a different reader of the same level. The recorded grid attribute of
+  the live sources is `recorded_grid`; it was `grid` on the cryptofeed source
+  and the Bitstamp capturer, and `grid_seen` on Kraken.
 - **`LobsterTradeReader` no longer builds dicts over every event** (#203).
   It looked up each execution's `taker` and `taker_og` in two Python dicts of
   all event ids, one execution at a time. One pandas index lookup now does the
@@ -1856,6 +1600,25 @@ Each break, old -> new. The package keeps no aliases for old names before 1.0.
 
 ### Fixed
 
+- **A saved run that holds the order type `flashed-limit` loads with the
+  current name** (#584). `load_data`, `load_result` and the `scan` functions
+  convert it to `cancelled-limit`, with a warning, and give the column the
+  dtype a current run has. A type this version does not know is kept, with a
+  warning.
+- **Plotly and Bokeh plots read better** (#585). Plotly figures show prices
+  and sizes without SI prefixes (`78,432.5`, not `78.4k`), and a legend no
+  longer covers a colour bar, the toolbar or an axis on the right. The Plotly
+  cancellations plot uses a log colour scale, so cells other than the densest
+  one show. The Plotly book replay's slider labels no longer overlap. The
+  Plotly liquidity-at-the-touch plot names its event marks in the legend, and
+  its bid line shows under the ask line. The Plotly trade-imbalance price line
+  is dark enough to read on a white background. The Bokeh depth heatmap has
+  its legend outside the data and draws levels under one unit faint, as the
+  other backends do.
+- **The L3 book snapshot and depth chart leave out crossed orders** (#585) on
+  the wrong side of the touch, in the gallery and in `plot_result`. The
+  gallery card says how many.
+- **`grid_of(CryptofeedSource())` no longer raises `TypeError`** (#578).
 - **A US-equity day with orders under $1 loads on the default Databento
   tick** (#558). A US equity may quote under $1.00 in steps of $0.0001, so on
   2026-11-10 AAPL on Nasdaq held six bids at $0.0001. Since #500, `DatabentoLoader`

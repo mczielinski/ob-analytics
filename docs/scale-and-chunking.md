@@ -390,8 +390,8 @@ save_data(Pipeline().run("orders.csv"), "out")
 minutes = aggregate_by_time(
     "out",
     "depth_summary",
-    "1min",
-    {
+    every="1min",
+    how={
         "best_bid_price": "last",
         "best_ask_price": "last",
         "best_bid_vol": "mean",
@@ -438,7 +438,7 @@ sample's run, copies its `depth_summary` and `depth` files end to end to make
 longer ones, and measures each size in its own process. "As pandas" is the
 memory the table would take if `load_data` read it.
 
-`aggregate_by_time(folder, "depth_summary", "1min", "mean")`:
+`aggregate_by_time(path, "depth_summary", every="1min", how="mean")`:
 
 | rows | on disk | as pandas | peak RSS | time |
 |-----:|--------:|----------:|---------:|-----:|
@@ -451,7 +451,7 @@ The largest table would not fit in this machine's memory as a frame. Read in
 parts, it takes about 1.1 GiB. From 5M to 50M rows the peak rises by about
 130 MiB: Arrow keeps some freed memory for reuse rather than handing it back.
 
-`summarize_depth_file(folder, dest)`:
+`summarize_depth_file(path, dest)`:
 
 | depth rows | peak RSS | time |
 |-----------:|---------:|-----:|
