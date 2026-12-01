@@ -27,10 +27,6 @@ from ob_analytics.visualization.gallery import (
     trading_halts_card,
 )
 
-# ---------------------------------------------------------------------------
-# Shared helpers
-# ---------------------------------------------------------------------------
-
 
 def _save_and_gallery(
     result: PipelineResult,
@@ -48,7 +44,6 @@ def _save_and_gallery(
     of the bars cards every demo shows.
     """
     parquet_dir = output_dir / "parquet"
-    # Each Parquet file records the run's config, tick and lot size included.
     save_data(result, parquet_dir)
     logger.info("Parquet saved to: {}", parquet_dir)
 
@@ -104,11 +99,6 @@ def _lobster_analytics_cards(
     return cards
 
 
-# ---------------------------------------------------------------------------
-# Bitstamp demo
-# ---------------------------------------------------------------------------
-
-
 def _resolve_orders_path(path: Path) -> Path:
     """Return path to orders.csv (directory containing orders.csv is ok)."""
     return path / ORDERS_NAME if path.is_dir() else path
@@ -151,7 +141,6 @@ def run_bitstamp_demo(
     if input_path:
         raw_input = Path(input_path)
     else:
-        # The bundled sample (orders.csv.gz; pandas reads the gzip transparently).
         from ob_analytics import sample_csv_path
 
         raw_input = sample_csv_path()
@@ -200,11 +189,6 @@ def run_bitstamp_demo(
     )
 
 
-# ---------------------------------------------------------------------------
-# LOBSTER demo
-# ---------------------------------------------------------------------------
-
-
 def run_lobster_demo(
     path: Path | str,
     trading_date: str,
@@ -231,7 +215,6 @@ def run_lobster_demo(
     logger.info("LOBSTER Demo: {} ({})", src, trading_date)
     logger.info("=" * 60)
 
-    # The run's own loader, so its trading halts can be read after the run.
     loader = LobsterLoader(trading_date=trading_date)
     result = Pipeline(source=LobsterSource(), loader=loader).run(str(src))
 

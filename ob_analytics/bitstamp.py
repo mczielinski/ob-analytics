@@ -93,9 +93,7 @@ __all__ = [
     "BitstampWriter",
 ]
 
-# ── BitstampLoader ────────────────────────────────────────────────────
 
-#: How many order ids the duplicate-cancellation warning names.
 _SHOWN_IDS = 10
 
 #: How many shares :meth:`BitstampLoader.load_windows` splits the orders into
@@ -129,9 +127,7 @@ class BitstampLoader:
     #: is on but no explicit venue was supplied.
     _VENUE = "bitstamp"
 
-    #: How many rows :meth:`load_windows` reads from the file at a time.
     read_size: int = 250_000
-    #: About how many rows one group of orders holds in :meth:`load_windows`.
     rows_per_group: int = 1 << 19
 
     def __init__(
@@ -262,12 +258,10 @@ class BitstampLoader:
         capture_format = read_format(path)
         unit = capture_format.time_unit
 
-        # First, every part of the file, split by order id.
         shares = FrameFiles(working / "orders")
         dtypes: dict[str, list[Any]] = {}
         template: pd.DataFrame | None = None
         read = kept = 0
-        # The sequence number the last part ended on, and the lowest of all.
         carried: Any = None
         lowest: Any = None
         for raw in read_csv_parts(path, where, self.read_size):
@@ -301,7 +295,6 @@ class BitstampLoader:
             if len(set(found)) > 1 and all(isinstance(d, np.dtype) for d in found)
         }
 
-        # Then each group of orders, put in order and split by window.
         trade_file = _read_trade_file(path, self._config)
         matcher = None if trade_file is None else _TradeMatcher(trade_file)
         by_window = FrameFiles(working / "windows")
@@ -321,7 +314,6 @@ class BitstampLoader:
         if removed:
             _warn_on_duplicates(pd.concat(removed).sort_values(kind="stable"))
 
-        # Last, each window, numbered as in a whole read.
         named = np.empty(0, np.int64) if matcher is None else matcher.named()
         found: dict[Any, Any] = {}
         first = 1
@@ -618,9 +610,6 @@ def _share_groups(rows: dict[int, int], most: int) -> Iterator[list[int]]:
         yield group
 
 
-# ── BitstampTradeReader ───────────────────────────────────────────────
-
-#: The unit the writer saves times in: that of the current capture format.
 _WRITE_UNIT = FORMAT_TIME_UNITS[CURRENT_FORMAT]
 
 
@@ -674,7 +663,6 @@ def _read_trade_file(path: Any, config: PipelineConfig) -> _TradeFile | None:
 
     columns = csv_columns(TRADES_NAME, capture_format.version)
     validate_columns(raw, set(columns), "BitstampTradeReader.load")
-    # Read a format version 1 file under the current names.
     raw = raw.rename(columns=dict(zip(columns, TRADES_CSV_COLUMNS, strict=True)))
     for column, what in (("price", "price"), ("volume", "size")):
         raw[column] = finite_floats(raw[column], what, where)
@@ -730,9 +718,7 @@ class _TradeMatches:
     trades: _TradeFile | None
     maker_event_id: np.ndarray | None
     taker_event_id: np.ndarray | None
-    #: The ``original_number`` of each event a trade names, by ``event_id``.
     id_to_og: dict[Any, Any]
-    #: How many trades were matched to an instant order by its id.
     by_order: int
 
 
@@ -749,7 +735,6 @@ class _TradeMatcher:
     def __init__(self, trades: _TradeFile) -> None:
         self._trades = trades
         n = len(trades.amounts)
-        #: The ``original_number`` of the event each trade names, or -1.
         self._maker = np.full(n, -1, dtype=np.int64)
         self._taker = np.full(n, -1, dtype=np.int64)
         self._by_order = 0
@@ -1071,9 +1056,6 @@ class BitstampTradeReader:
         return matched
 
 
-# ── BitstampWriter ────────────────────────────────────────────────────
-
-
 class BitstampWriter:
     """Write pipeline events back to Bitstamp-format CSV.
 
@@ -1135,13 +1117,11 @@ class BitstampWriter:
             "exchange_timestamp": datetime_to_epoch(
                 events["exchange_timestamp"], _WRITE_UNIT
             ),
-            # Restore the quote-currency float from integer ticks (#155).
             "price": ticks_to_price(
                 events["price"],
                 self._config.tick_size,
                 decimals=self._config.price_decimals,
             ),
-            # Restore the base-asset float from integer lots (#226).
             "volume": lots_to_size(
                 events["volume"],
                 self._config.lot_size,
@@ -1150,8 +1130,6 @@ class BitstampWriter:
             "action": events["action"].astype(str),
             "direction": events["direction"].astype(str),
         }
-        # The capture's own columns, when the events carry them: the venue
-        # sequence, and which part of the capture wrote each row.
         if SEQUENCE_COLUMN in events.columns:
             columns[SEQUENCE_COLUMN] = events[SEQUENCE_COLUMN].astype("Int64")
         if ORIGIN_COLUMN in events.columns:
@@ -1220,9 +1198,6 @@ class BitstampWriter:
         out.to_csv(dest, index=False)
 
 
-# ── BitstampSource descriptor ─────────────────────────────────────────
-
-
 class BitstampSource:
     """The Bitstamp source: offline CSV replay **and** live WebSocket capture.
 
@@ -1239,7 +1214,6 @@ class BitstampSource:
     """
 
     name = "bitstamp"
-    # Per-order (market-by-order) feed — the full reconstruction model.
     level = Level.L3
     # The Bitstamp public feed is a placement/cancellation diff stream, not a
     # matched-engine view, so it can carry genuinely crossed resting orders.
@@ -1258,8 +1232,6 @@ class BitstampSource:
         # stream → shutdown share one connection and order-book state.
         self._engine: Any = None
 
-    # -- offline capability -------------------------------------------------
-
     def create_loader(self, config: PipelineConfig, ctx: RunContext) -> EventLoader:
         return BitstampLoader(config, venue=ctx.venue, symbol=ctx.symbol)
 
@@ -1276,8 +1248,6 @@ class BitstampSource:
         self, config: PipelineConfig | None, ctx: RunContext
     ) -> DataWriter:
         return BitstampWriter(config)
-
-    # -- live capability (delegated to the WebSocket engine, lazily) --------
 
     def _live_engine(self) -> Any:
         """Return the cached WebSocket engine, importing it on first use.
@@ -1316,8 +1286,6 @@ class BitstampSource:
         return self._live_engine().diagnostics()
 
 
-# ── Register this source ──────────────────────────────────────────────
-# Registration runs at the bottom, after ``BitstampSource`` is defined.
 from ob_analytics.sources import register_source
 
 register_source("bitstamp", BitstampSource)

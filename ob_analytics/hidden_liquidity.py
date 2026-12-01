@@ -230,9 +230,7 @@ def _find_icebergs(
         raise ConfigError(f"{context}: max_delay must not be negative.")
 
     visible = events[events["id"] != HIDDEN_ORDER_ID]
-    # Time order first: event_id only breaks ties, so a loader whose
-    # numbers do not follow time still gives the right order.
-    visible = visible.sort_values(["timestamp", "event_id"], kind="stable")
+    visible = visible.sort_values(time_order_keys(visible), kind="stable")
     filled_out = _filled_out(visible, trades)
     created = visible.loc[
         visible["action"] == "created",
@@ -290,7 +288,6 @@ def _refill_links(
             candidates.drop(columns="volume").assign(kind=1, size=candidates["volume"]),
         ]
     )
-    # Sizes for matching a new slice to the peak it replaces.
     peaks = created.drop_duplicates("id").set_index("id")["volume"]
 
     links: list[tuple[_OrderId, _OrderId, pd.Timedelta]] = []

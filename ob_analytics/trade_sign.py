@@ -100,9 +100,6 @@ MAX_VOLUME_BUCKETS = 1_000_000
 _MID_COLUMNS: tuple[str, ...] = ("mid", "midprice", "mid_price")
 
 
-# ── Normal CDF (no scipy dependency) ─────────────────────────────────
-
-
 def _norm_cdf(z: np.ndarray) -> np.ndarray:
     """Standard-normal CDF Φ(z), vectorised over :func:`math.erf`.
 
@@ -111,9 +108,6 @@ def _norm_cdf(z: np.ndarray) -> np.ndarray:
     """
     erf_vec = np.vectorize(erf, otypes=[np.float64])
     return 0.5 * (1.0 + erf_vec(np.asarray(z, dtype=np.float64) / _SQRT2))
-
-
-# ── Tick rule ────────────────────────────────────────────────────────
 
 
 def tick_rule(prices: npt.ArrayLike) -> np.ndarray:
@@ -159,9 +153,6 @@ def tick_rule(prices: npt.ArrayLike) -> np.ndarray:
     np.maximum.accumulate(src, out=src)
     src[src == -1] = nonzero[0]
     return raw[src]
-
-
-# ── Lee–Ready ────────────────────────────────────────────────────────
 
 
 def lee_ready(
@@ -213,9 +204,6 @@ def lee_ready(
     if undecided.any():
         signs[undecided] = tick_rule(p)[undecided]
     return signs
-
-
-# ── Unified per-trade entry point ────────────────────────────────────
 
 
 def classify_trade_sign(
@@ -293,7 +281,7 @@ def classify_trade_sign(
 
     if sign_method == "tick":
         signs_sorted = tick_rule(prices)
-    else:  # lee_ready
+    else:
         if quotes is None:
             raise ConfigError(
                 "classify_trade_sign: sign_method='lee_ready' requires quotes "
@@ -883,9 +871,6 @@ def _rows_at(column: pd.Series, rows: np.ndarray) -> pd.Series:
     return column.iloc[rows].reset_index(drop=True)
 
 
-# ── Bulk volume classification (BVC) ─────────────────────────────────
-
-
 def bulk_volume_classification(
     trades: pd.DataFrame,
     *,
@@ -996,7 +981,6 @@ def _bulk_volume_classification(
 
     prices = df["price"].to_numpy(dtype=np.float64)
     starts, ends = _bucket_bounds(buckets)
-    # Each bucket closes at the price of the trade that fills it.
     close = prices[ends]
     # Close-to-close change; the first bucket is anchored to the first price.
     delta_price = np.diff(close, prepend=prices[0])

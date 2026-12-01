@@ -32,10 +32,6 @@ from ob_analytics.visualization import (
 from ob_analytics.visualization._matplotlib import _create_axes, _step_envelope
 from tests._drawn import drawn
 
-# ---------------------------------------------------------------------------
-# Theme tests
-# ---------------------------------------------------------------------------
-
 
 class TestPlotTheme:
     def test_default_theme(self):
@@ -100,11 +96,6 @@ class TestPlotTheme:
             **prepare.trade_tape(plot_trades, level="L2"),
         )
         assert drawn(fig)["pathcollection"] == len(plot_trades)
-
-
-# ---------------------------------------------------------------------------
-# _create_axes / save_figure tests
-# ---------------------------------------------------------------------------
 
 
 class TestCreateAxes:
@@ -229,11 +220,6 @@ class TestSaveFigure:
         assert out.stat().st_size > 0
 
 
-# ---------------------------------------------------------------------------
-# Plot function return-type / ax-param contract
-# ---------------------------------------------------------------------------
-
-
 class TestPlotTimeSeries:
     def test_returns_figure(self):
         ts = pd.Series(pd.date_range("2020-01-01", periods=5, freq="s"))
@@ -299,7 +285,7 @@ class TestPlotEventMap:
         assert drawn(fig)["pathcollection"] > 0
 
     def test_has_legend_disambiguating_marks(self, plot_churn_depth):
-        # §3.9: the gray added/removed circles and the bid/ask direction dots
+        # The gray added/removed circles and the bid/ask direction dots
         # were unexplained; a legend must label all four.
         fig = plot(
             "order_activity",
@@ -454,7 +440,7 @@ class TestPlotCancellationsL3:
         assert all(c.get_rasterized() for c in ax.collections)
 
     def test_axes_are_log_log(self, sample_cancellation_events):
-        # §3.3: the latent populations only separate on log-log axes.
+        # The latent populations only separate on log-log axes.
         data = prepare.cancellations(sample_cancellation_events, level="L3")
         fig = plot("cancellations", Level.L3, **data)
         ax = fig.axes[0]
@@ -501,7 +487,6 @@ class TestPlotTradeTapeL3:
 
 
 class TestPlotLiquidityAtTouch:
-    # Now a comparable concept (L2 step + L3 composition), so level is explicit.
     def test_returns_figure(self, plot_depth_summary):
         data = prepare.liquidity_at_touch(plot_depth_summary, level="L2")
         fig = plot("liquidity_at_touch", Level.L2, **data)
@@ -521,7 +506,7 @@ class TestPlotLiquidityAtTouch:
         fig = plot("liquidity_at_touch", Level.L2, **data)
         ax = fig.axes[0]
         lines = ax.get_lines()
-        assert lines  # both series drawn
+        assert lines
         for ln in lines:
             alpha = ln.get_alpha()
             assert alpha is not None and alpha < 1.0
@@ -735,7 +720,6 @@ class TestPlotBookSnapshot:
             plot(concept, level, **data)
 
     def test_horizontal_ladder_orientation(self) -> None:
-        # §3.1: price on y, size on x (was the reverse).
         data = prepare.book_snapshot(self._order_book(), level="L3")
         fig = plot("book_snapshot", Level.L3, **data)
         ax = fig.axes[0]
@@ -749,7 +733,7 @@ class TestPlotBookSnapshot:
         fig = plot("book_snapshot", Level.L3, **data)
         ax = fig.axes[0]
         edges = [c.patches[0].get_edgecolor() for c in ax.containers if len(c.patches)]
-        assert edges  # at least one side drawn
+        assert edges
         for rgba in edges:
             assert np.allclose(rgba[:3], 1.0, atol=0.01)
 
@@ -759,14 +743,14 @@ class TestPlotBookSnapshot:
         fig = plot("book_snapshot", Level.L2, **data)
         ax = fig.axes[0]
         drawn_sides = [c for c in ax.containers if len(c.patches)]
-        assert drawn_sides  # at least one side drawn
+        assert drawn_sides
         for container in drawn_sides:
             assert container.patches[0].get_edgecolor()[3] == 0.0
 
     def test_l2_and_l3_render_differently(self) -> None:
         # The flagship acceptance: equal-total levels with different
         # composition must not render identically (they were md5-identical
-        # before §3.1). One level holds three orders; L3 segments it, L2 does
+        # before). One level holds three orders; L3 segments it, L2 does
         # not.
         book = BookSnapshot(
             timestamp=pd.Timestamp(1430438400, unit="s"),
@@ -860,7 +844,6 @@ class TestPlotVolumePercentiles:
             "depth_bands",
             **prepare.depth_bands(plot_depth_summary),
         )
-        # Twenty depth bands a side.
         assert drawn(fig)["fillbetweenpolycollection"] == 40
 
 
@@ -1033,10 +1016,8 @@ class TestPriceLevelsColBias:
         assert mid.get_drawstyle() == "steps-post"
 
 
-# ---------------------------------------------------------------------------
 # Hidden-liquidity overlay (#272): iceberg refills + trades against hidden
 # orders, on the depth heatmap and the L3 order-activity map.
-# ---------------------------------------------------------------------------
 
 
 class TestPrepareHiddenLiquidityOverlay:
@@ -1350,11 +1331,6 @@ class TestPriceLevelsNotice:
         assert [getattr(obj, "text", "") for obj in fig.above] == [data["notice"]]
 
 
-# ---------------------------------------------------------------------------
-# Subplot composition (key use-case for ax parameter)
-# ---------------------------------------------------------------------------
-
-
 class TestSubplotComposition:
     def test_two_plots_on_shared_figure(self, plot_trades):
         fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(16, 6))
@@ -1373,11 +1349,6 @@ class TestSubplotComposition:
         assert fig1 is fig
         assert fig2 is fig
         assert len(fig.axes) >= 2
-
-
-# ---------------------------------------------------------------------------
-# Backend dispatch
-# ---------------------------------------------------------------------------
 
 
 class TestBackendDispatch:
@@ -1452,7 +1423,6 @@ class TestRegisterBackend:
             assert "dummy" in _BACKEND_MODULES
 
             fig = plot("trade_tape", backend="dummy")
-            # Should return the sentinel, not a matplotlib Figure.
             assert type(fig).__name__ == "_Sentinel"
         finally:
             sys.path.pop(0)

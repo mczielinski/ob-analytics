@@ -148,11 +148,6 @@ EXPECTED: dict[str, str] = {
     "queue_positions": (
         "63785e579703c951d9177da4a4b4bdbdc1ec4884c161385cea0136538457c551"
     ),
-    # 2026-08-31 (#136, engine separation): added, not re-baselined. Recorded
-    # from the pre-#136 implementation and verified to still hold after the
-    # move, so it pins the numbers the old code produced. The lifecycle table
-    # had no fingerprint before, which is how a first pass at the engine lost
-    # the compensated summation behind ``filled_vol`` without any gate noticing.
     "order_lifecycles": (
         "4174444d00c90f79204005e8bed381ccc25c569b119ee4ae7a7ebe6329f2c5be"
     ),
@@ -218,8 +213,6 @@ def test_golden_session_is_reproducible() -> None:
     assert _fingerprints(result) == EXPECTED
 
 
-# ── Checks that do not come from the pipeline ─────────────────────────
-#
 # The fingerprints above only say the numbers have not moved.  These say the
 # numbers are right, from a source the pipeline does not compute: the
 # simulator's own book.  A market order sweeps the simulator's book from its

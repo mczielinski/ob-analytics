@@ -76,7 +76,6 @@ __all__ = [
     "write_record",
 ]
 
-#: The record's file name, in the capture folder or a segment's folder.
 RECORD_NAME = "meta.json"
 
 # The names of the fields this module reads.  A capture writes many more.
@@ -104,7 +103,6 @@ SYMBOL = "symbol"
 #: ``direction`` and ``volume`` in every file, and records the instrument.
 CURRENT_FORMAT = 2
 
-#: The unit of the integer epoch times in the CSV files of each format version.
 FORMAT_TIME_UNITS: dict[int, str] = {1: "ms", 2: "ns"}
 
 #: The offline source that reads the files a capture writes at each level:

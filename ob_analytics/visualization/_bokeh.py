@@ -62,10 +62,6 @@ def _import_bokeh() -> Any:
         ) from None
 
 
-# ---------------------------------------------------------------------------
-# Shared layout helpers
-# ---------------------------------------------------------------------------
-
 _BASE_FIGURE_KWARGS: dict[str, Any] = {
     "width": 900,
     "height": 520,
@@ -135,6 +131,16 @@ def _base_figure(
     return fig
 
 
+def _move_below(fig: Any, legend: Any) -> None:
+    """Move *legend* out of the plot area of *fig* to the space under its x axis.
+
+    bokeh before 3.8 adds the legend below and also leaves it over the data,
+    so it is taken out of the plot area first.
+    """
+    fig.center = [item for item in fig.center if item is not legend]
+    fig.add_layout(legend, "below")
+
+
 def _maybe_legend(fig: Any) -> None:
     """Place and enable click-to-hide on the legend, if any glyph declared one."""
     if fig.legend:
@@ -146,11 +152,6 @@ def _apply_y_range(fig: Any, y_range: tuple[float, float] | None) -> None:
     """Set the payload's y-range, if it has one; the prepare step padded it."""
     if y_range is not None:
         fig.y_range.start, fig.y_range.end = y_range
-
-
-# ---------------------------------------------------------------------------
-# Trade tape
-# ---------------------------------------------------------------------------
 
 
 def _bokeh_mid_line(fig: Any, mid_line: Any, pal: Palette) -> None:
@@ -257,7 +258,6 @@ def bokeh_trade_tape_per_order(data: dict, *, theme: PlotTheme = DEFAULT_THEME) 
 
     dense = data.get("dense", False)
     span_alpha = 0.12 if dense else 0.35
-    # Maker resting spans (horizontal), faint underneath the lollipops.
     for side, color in ((data["buys"], pal.buy), (data["sells"], pal.sell)):
         if side.empty:
             continue
@@ -285,11 +285,6 @@ def bokeh_trade_tape_per_order(data: dict, *, theme: PlotTheme = DEFAULT_THEME) 
     _apply_y_range(fig, data.get("y_range"))
     _maybe_legend(fig)
     return fig
-
-
-# ---------------------------------------------------------------------------
-# Trades and quotes: trade size, volume profile, signed volume, spread
-# ---------------------------------------------------------------------------
 
 
 def _too_few_figure(bpl: Any, theme: PlotTheme, title: str, text: str) -> Any:
@@ -662,10 +657,6 @@ def bokeh_order_outcome_per_order(
     return fig
 
 
-# ---------------------------------------------------------------------------
-# Depth heatmap
-# ---------------------------------------------------------------------------
-
 # Re-exported under the backend's own name: shared with the plotly backend's
 # depth-heatmap color mapping (see _data.biased_color_norm's docstring).
 _bokeh_color_field = biased_color_norm
@@ -712,9 +703,6 @@ def bokeh_depth_heatmap(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
                 "y": depth["price"],
                 "t": color_t,
                 "volume": vol,
-                # Faint under one unit, as on the other backends.  The
-                # constant is temporary: a limit read from the data replaces
-                # it on all three (#581).
                 "alpha": np.where(
                     depth["volume"].isna(), 0.0, np.where(vol < 1, 0.1, 0.8)
                 ),
@@ -823,15 +811,8 @@ def bokeh_depth_heatmap(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
         # under the time axis; the colour bar takes the right.
         legend = fig.legend[0]
         legend.orientation = "horizontal"
-        # Older Bokeh (3.4 and before) leaves the legend in the plot area as well.
-        fig.center = [r for r in fig.center if r is not legend]
-        fig.add_layout(legend, "below")
+        _move_below(fig, legend)
     return fig
-
-
-# ---------------------------------------------------------------------------
-# Hidden-liquidity overlay: iceberg refills + trades against hidden orders
-# ---------------------------------------------------------------------------
 
 
 def _bokeh_iceberg_overlay(
@@ -900,11 +881,6 @@ def _bokeh_hidden_trades_overlay(fig: Any, hidden: Any | None, pal: Palette) -> 
         line_color="black",
         legend_label="Hidden-order trade",
     )
-
-
-# ---------------------------------------------------------------------------
-# Book snapshot + depth chart
-# ---------------------------------------------------------------------------
 
 
 def _bokeh_book_bars(

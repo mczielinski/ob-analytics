@@ -53,9 +53,6 @@ def _draw(specs: dict, key: str, level: Level | None, backend: str) -> Any:
     return plot(key, level, backend=backend, **spec.prepare(**spec.prep_kwargs))
 
 
-# ── One tick format on every Plotly axis ──────────────────────────────
-
-
 def test_price_axis_takes_the_price_format() -> None:
     fig = _format_axes(go.Figure(layout={"yaxis": {"title": {"text": "Price"}}}))
     assert fig.layout.yaxis.exponentformat == "none"
@@ -175,9 +172,6 @@ def test_a_placed_legend_stays_where_it_is() -> None:
     assert _clear_legend(fig).layout.legend.x == 0.1
 
 
-# ── The faces the issue names ─────────────────────────────────────────
-
-
 def test_cancellations_colour_is_log(specs: dict) -> None:
     fig = _draw(specs, "cancellations", L3, "plotly")
     heatmaps = [t for t in fig.data if t.type == "heatmap"]
@@ -268,9 +262,6 @@ def test_trade_imbalance_price_line_reads_on_the_theme() -> None:
     price = next(t for t in fig.data if t.name == "Price")
     assert price.line.color == DEFAULT_THEME.palette.price_line
     assert fig.layout.yaxis2.tickfont.color == DEFAULT_THEME.palette.price_line
-
-
-# ── The image script ──────────────────────────────────────────────────
 
 
 def test_image_script_reads_its_sizes_and_finds_no_pages(tmp_path) -> None:

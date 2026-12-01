@@ -70,15 +70,10 @@ __all__ = [
     "repair_files",
 ]
 
-#: The L3 book file: one row per order event.
 ORDERS_NAME = "orders.csv"
-#: The L2 book file: one row per price-level change.
 DEPTH_NAME = "depth.csv"
-#: The trades file, written at both levels.
 TRADES_NAME = "trades.csv"
-#: Every frame the venue sent, one JSON object per line.
 RAW_NAME = "raw.jsonl"
-#: The book files, in the order a reader looks for them.
 BOOK_NAMES = (ORDERS_NAME, DEPTH_NAME)
 
 #: Which part of the capture wrote a book row (the :data:`ORIGIN_COLUMN`):
@@ -139,7 +134,6 @@ DEPTH_CSV_COLUMNS: tuple[str, ...] = (
     ORIGIN_COLUMN,
 )
 
-#: Each CSV file of a capture with its columns.
 CSV_FILES: dict[str, tuple[str, ...]] = {
     ORDERS_NAME: ORDERS_CSV_COLUMNS,
     DEPTH_NAME: DEPTH_CSV_COLUMNS,
@@ -170,11 +164,6 @@ def book_file(folder: Path) -> Path | None:
         if (folder / name).is_file():
             return folder / name
     return None
-
-
-# ---------------------------------------------------------------------------
-# Writing a capture
-# ---------------------------------------------------------------------------
 
 
 def record_format(folder: Path) -> None:
@@ -225,10 +214,8 @@ class FileCaptureSink:
         self.out_dir.mkdir(parents=True, exist_ok=True)
         self._keep_raw = keep_raw
         self._level = level
-        # The instrument, from the first row that names it (see format_fields).
         self._venue: str | None = None
         self._symbol: str | None = None
-        # The kinds of row whose keys have been checked (see _check_keys).
         self._checked: set[str] = set()
         # A meta.json from the start, so a folder a crash leaves open is still
         # read in the right format. finalize replaces it.
@@ -277,7 +264,6 @@ class FileCaptureSink:
         # with no such key turns it off, since _encode is slower.
         self._raw_keys_as_text = False
         self._frame_had_text_key = False
-        #: The first error closing a file, set by :meth:`finalize`.
         self.close_error: str | None = None
 
     def write_order(self, event: EventDict) -> None:
@@ -536,11 +522,6 @@ def _iso_or_none(ts: pd.Timestamp | None) -> str | None:
     return None if ts is None else str(ts)
 
 
-# ---------------------------------------------------------------------------
-# Repairing a capture a crash left open
-# ---------------------------------------------------------------------------
-
-
 @dataclass(frozen=True)
 class RepairedFiles:
     """What :func:`repair_files` found and wrote.
@@ -579,7 +560,6 @@ def repair_files(folder: Path) -> RepairedFiles:
     for name in CSV_FILES:
         _restore_header(folder / name, csv_columns(name, capture_format.version))
 
-    # The times as written, in the folder's unit.
     stamps = [
         last
         for name in CSV_FILES

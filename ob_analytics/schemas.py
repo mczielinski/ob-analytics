@@ -168,18 +168,6 @@ __all__ = [
     "validate_trades_df",
 ]
 
-# ── Schema version ────────────────────────────────────────────────────
-#
-# The canonical Parquet/Arrow output is versioned so the on-disk format is a
-# contract, not an implementation detail.  ``save_data`` writes SCHEMA_VERSION
-# into each Parquet file's key-value metadata under SCHEMA_VERSION_KEY;
-# ``load_data`` reads it back and calls ``check_schema_version`` before
-# returning the frame.  The written spec is in ``docs/schema.md``.
-#
-# Bump SCHEMA_VERSION when a change would make an older reader misread a newer
-# file: a renamed or removed column, a changed unit or dtype, or a new required
-# column.  List every version this build can still read in
-# ``_SUPPORTED_SCHEMA_VERSIONS``.
 
 SCHEMA_VERSION: str = "4.0"
 """Version of the canonical Parquet/Arrow schema written to file metadata.
@@ -326,16 +314,6 @@ def check_schema_version(
         )
 
 
-# ── Tick-size metadata (issue #155) ───────────────────────────────────
-#
-# ``price`` columns are integer ticks; the tick size that scales them back to
-# the quote currency travels in Parquet key-value metadata under
-# :data:`TICK_SIZE_KEY`, as a JSON map from an instrument key to its tick size.
-# These helpers encode and decode that map and resolve the tick size for a
-# given instrument, keyed so the per-``(venue, symbol)`` case (issue #147) is a
-# clean extension of the single-instrument default written today.
-
-
 def encode_tick_sizes(tick_sizes: dict[str, float]) -> bytes:
     """Serialise a ``{instrument_key: tick_size}`` map for Parquet metadata."""
     return json.dumps(tick_sizes).encode()
@@ -377,14 +355,6 @@ def resolve_tick_size(
     if len(tick_sizes) == 1:
         return next(iter(tick_sizes.values()))
     return default
-
-
-# ── Lot-size metadata (issue #226) ────────────────────────────────────
-#
-# The same three helpers for sizes.  ``volume`` and ``fill`` are integer lots;
-# the lot size that scales them back to the base asset travels in Parquet
-# key-value metadata under :data:`LOT_SIZE_KEY`, as a JSON map from an
-# instrument key to its lot size.
 
 
 def encode_lot_sizes(lot_sizes: dict[str, float]) -> bytes:
@@ -457,7 +427,6 @@ def lot_sizes_from_config(config: Any) -> dict[str, float] | None:
     return {_DEFAULT_LOT_KEY: float(lot_size)}
 
 
-#: The ``attrs`` keys :func:`put_units` writes on a frame.
 UNIT_ATTRS: tuple[str, ...] = ("tick_sizes", "tick_size", "lot_sizes", "lot_size")
 
 
@@ -566,11 +535,6 @@ INGEST_SEQ_COLUMN: str = "ingest_seq"
 TIMESTAMP_COLUMN: str = "timestamp"
 """Name of the primary (receive-clock) timestamp column."""
 
-# Tie-break keys applied after ``timestamp``, in priority order, to totally
-# order events that share an instant (issue #154).  The venue ``sequence`` is
-# the authoritative order when a source publishes one; ``event_id`` is the dense
-# per-order key always present on the L3 path; ``ingest_seq`` is the local
-# arrival counter that backs the price-level (L2) path when tracking is on.
 _TIME_ORDER_TIEBREAKS: tuple[str, ...] = (
     SEQUENCE_COLUMN,
     "event_id",
@@ -613,8 +577,6 @@ def time_order_keys(df: pd.DataFrame) -> list[str]:
     return [TIMESTAMP_COLUMN, *(k for k in _TIME_ORDER_TIEBREAKS if k in df.columns)]
 
 
-# ── Column dtypes ─────────────────────────────────────────────────────
-#
 # A category list for a side, an action or an order type is written only
 # here.  ``docs/schema.md`` lists the same types as Arrow types, and
 # ``tests/test_schema_doc.py`` holds the two to each other.
@@ -644,14 +606,6 @@ TRADE_SIDE_DTYPE = pd.CategoricalDtype(["buy", "sell"], ordered=True)
 UTC_NS_DTYPE = "datetime64[ns, UTC]"
 """Dtype of every timestamp column (see the timestamp policy above)."""
 
-
-# ── Table contracts ───────────────────────────────────────────────────
-#
-# One contract per table the package returns.  Each column has its dtype and
-# says whether it holds a price, a size or neither, so code that converts
-# units (``ob_analytics.display``) reads the contract instead of keeping a
-# column list of its own.  The column tuples and dtype maps further down
-# (``EVENT_COLUMNS``, ``EVENT_DTYPES`` and the rest) are taken from these.
 
 Kind = Literal["price", "size", "turnover"]
 """What a column measures, when it is a price, a size or a price times a size."""
@@ -773,8 +727,6 @@ class Table:
         )
 
 
-# ── Depth-bin columns ─────────────────────────────────────────────────
-#
 # ``depth_summary`` has one size column per depth bin on each side.  Their
 # count follows ``depth_bins`` and their distances follow ``depth_bps``, so
 # the names are built and read here, and nowhere else.
@@ -1054,11 +1006,6 @@ and taker attribution."""
 DEPTH_COLUMNS: tuple[str, ...] = DEPTH.required
 """The columns every depth frame must have."""
 
-# Every trade reader, the empty frames, the toy dataset and the simulator cast
-# through these maps, ``load_data`` casts a saved trades table back through
-# ``TRADE_DTYPES``, and every event loader casts through ``EVENT_DTYPES``
-# (:func:`cast_events`), so every frame of one table has the same dtypes and a
-# concat of two runs keeps them.  The validators check the same maps.
 
 EVENT_DTYPES: dict[str, str | pd.CategoricalDtype] = EVENTS.dtypes
 """Dtype of each column of the events table: :data:`EVENT_COLUMNS` plus the
@@ -1120,24 +1067,6 @@ def empty_frame(dtypes: dict[str, str | pd.CategoricalDtype]) -> pd.DataFrame:
         {col: pd.Series([], dtype=dtype) for col, dtype in dtypes.items()}
     )
 
-
-# ── Instrument identity (optional, additive) ──────────────────────────
-#
-# Two optional per-row columns identify the instrument and the source venue,
-# so one frame can hold rows from more than one instrument or venue and still
-# be told apart (issue #147, additive stage).  They are deliberately NOT part
-# of the required column sets above: loaders add them only when a symbol or
-# venue is supplied for the run, so an existing single-instrument frame keeps
-# its schema and consumers read the columns only when present.
-#
-# * ``venue``  — the source venue as a short string (e.g. "bitstamp",
-#   "lobster", or a CCXT exchange id).  NA when unknown.
-# * ``symbol`` — the instrument as a readable string (e.g. "BTC/USD").  NA when
-#   unknown.
-#
-# Both are held as the pandas nullable ``string`` dtype: it carries NA cleanly
-# and concatenates across venues without dtype surprises.  A Parquet writer may
-# dictionary-encode either column for near-zero storage.
 
 ORIGIN_COLUMN: str = "origin"
 """Name of the optional per-row column saying which part of a capture wrote it.

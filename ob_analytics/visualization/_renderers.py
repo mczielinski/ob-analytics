@@ -182,10 +182,6 @@ def renders(concept: str, level: Level | None, backend: str) -> Callable[[_Fn], 
     return register
 
 
-# Lazy-import bootstrap: backend name → module that registers its renderers
-# on import.  matplotlib is a hard dep, imported with the
-# visualization package for its save and theme helpers, which also fires its
-# registration; plotly and bokeh are optional and imported on first use.
 _BACKEND_MODULES: dict[str, str] = {
     "matplotlib": "ob_analytics.visualization._matplotlib",
     "plotly": "ob_analytics.visualization._plotly",

@@ -86,8 +86,8 @@ class TestQueuePositions:
         out = queue_positions(_events(SCENARIO), levels="all")
         a = _rows_for(out, 1)
         changed = a[a["action"] == "changed"].iloc[0]
-        assert changed["rank"] == 1  # A keeps the front
-        assert changed["remaining"] == 4.0  # 10 -> 4
+        assert changed["rank"] == 1
+        assert changed["remaining"] == 4.0
 
     def test_deletion_ahead_promotes_followers(self) -> None:
         out = queue_positions(_events(SCENARIO), levels="all")
@@ -112,7 +112,7 @@ class TestQueuePositions:
     def test_age_seconds(self) -> None:
         out = queue_positions(_events(SCENARIO), levels="all")
         a = _rows_for(out, 1)
-        assert a.iloc[0]["age_s"] == 0.0  # created
+        assert a.iloc[0]["age_s"] == 0.0
         assert a[a["action"] == "changed"].iloc[0]["age_s"] == 3.0  # t3 - t0
 
 

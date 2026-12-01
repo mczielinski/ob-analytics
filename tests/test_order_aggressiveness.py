@@ -79,7 +79,6 @@ class TestOrderAggressiveness:
         """Two bids at identical timestamps are both evaluated against PRIOR depth."""
         events, depth = _make_events_and_depth(
             [
-                # Seed depth event
                 (1, "bid", "created", "resting-limit", "2015-01-01 00:00:01", 100),
                 # Two bids in the same millisecond burst
                 (2, "bid", "created", "cancelled-limit", "2015-01-01 00:00:02", 105),

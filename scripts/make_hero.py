@@ -54,7 +54,6 @@ def main() -> None:
     result = Pipeline().run(sample_csv_path())
     tr = result.trades
 
-    # Focus on the busiest window (the price spike) and the price band there.
     counts = (
         tr.set_index("timestamp").sort_index().assign(n=1)["n"].resample("1min").sum()
     )
@@ -77,9 +76,6 @@ def main() -> None:
         price_to=hi + pad,
     )
 
-    # The gray background, white midprice, and white y-grid are defaults of the
-    # depth_heatmap face now. The hero adds only a clearer time axis: regular
-    # HH:MM ticks, unrotated, with the date in the label.
     ax = next(
         (a for a in fig.axes if a.get_title() == "Price Levels Over Time"), fig.axes[0]
     )

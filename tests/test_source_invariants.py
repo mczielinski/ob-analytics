@@ -129,8 +129,6 @@ def run(case: Case, tmp_path_factory) -> PipelineResult:
     return case.pipeline(case.ctx).run(source)
 
 
-# ── Units ──────────────────────────────────────────────────────────────
-
 _INTEGER_COLUMNS = {
     "events": ("price", "volume", "fill"),
     "trades": ("price", "volume"),
@@ -161,9 +159,6 @@ def test_every_clock_is_utc_nanoseconds(run: PipelineResult) -> None:
                 )
                 clocks += 1
     assert clocks >= 3
-
-
-# ── The book ────────────────────────────────────────────────────────────
 
 
 def test_the_touch_is_never_crossed(run: PipelineResult) -> None:
@@ -230,9 +225,6 @@ def test_an_l2_replay_equals_the_l3_run(run: PipelineResult, tmp_path) -> None:
         replay.depth_summary[touch].reset_index(drop=True),
         run.depth_summary[touch].reset_index(drop=True),
     )
-
-
-# ── Writers ───────────────────────────────────────────────────────────
 
 
 def test_the_parquet_writer_round_trips(run: PipelineResult, tmp_path) -> None:

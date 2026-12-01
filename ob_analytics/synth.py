@@ -338,10 +338,7 @@ class _Simulator:
 
         self.events: list[_EventRow] = []
         self.trades: list[_TradeRow] = []
-        # (slice order id, first slice's order id) for every iceberg slice.
         self.iceberg_slices: list[tuple[int, int]] = []
-
-    # ── Public driver ────────────────────────────────────────────────
 
     def run(self) -> None:
         """Generate all arrivals and process them in time order."""
@@ -378,8 +375,6 @@ class _Simulator:
         # self-consistent and re-running the pipeline is idempotent.
         events = set_order_types(events, trades)
         return events, trades
-
-    # ── Arrival processes ────────────────────────────────────────────
 
     def _arrival_times(self, rate: float) -> list[float]:
         if rate <= 0:
@@ -431,8 +426,6 @@ class _Simulator:
                 if len(times) >= cap:
                     break
         return times
-
-    # ── Arrival handlers ─────────────────────────────────────────────
 
     def _limit_order(self, t: float) -> None:
         is_bid = float(self.rng.random()) < self.cfg.limit_bid_prob
@@ -528,8 +521,6 @@ class _Simulator:
         for parent in iceberg_parents:
             self._replenish_iceberg(parent, t)
 
-    # ── Book operations ──────────────────────────────────────────────
-
     def _sweep(
         self, taker_side: str, desired: int
     ) -> tuple[list[tuple[_Order, int]], list[_Order]]:
@@ -623,8 +614,6 @@ class _Simulator:
         levels.setdefault(price_tick, deque()).append(oid)
         self._add_live(oid)
 
-    # ── Live-order bookkeeping (O(1) random pick + removal) ──────────
-
     def _add_live(self, oid: int) -> None:
         self.live_pos[oid] = len(self.live_ids)
         self.live_ids.append(oid)
@@ -637,8 +626,6 @@ class _Simulator:
         if last != oid:
             self.live_ids[pos] = last
             self.live_pos[last] = pos
-
-    # ── Draw helpers ─────────────────────────────────────────────────
 
     def _draw_offset(self) -> int:
         k = int(self.rng.geometric(self.cfg.level_decay)) - 1
@@ -679,8 +666,6 @@ class _Simulator:
         self.events.append((eid, oid, t, price_tick, volume, fill, action, side))
         return eid
 
-    # ── Frame construction ───────────────────────────────────────────
-
     def iceberg_frame(self) -> pd.DataFrame:
         """Return the iceberg ground truth: slice ``id`` → ``iceberg``."""
         return pd.DataFrame(
@@ -707,10 +692,6 @@ class _Simulator:
         directions = [r[7] for r in rows]
 
         timestamp = self._timestamps(seconds)
-        # The simulator already carries prices as integer tick counts and sizes
-        # as integer lot counts, which is exactly the canonical storage
-        # (issues #155 and #226), so emit both directly instead of scaling to a
-        # quote-currency and base-asset float.
         price = ticks
 
         events = pd.DataFrame(
@@ -744,7 +725,6 @@ class _Simulator:
         maker = np.fromiter((r[6] for r in rows), dtype=np.int64, count=n)
         taker = np.fromiter((r[7] for r in rows), dtype=np.int64, count=n)
 
-        # Integer tick counts are the canonical price storage (issue #155).
         price = ticks
 
         trades = pd.DataFrame(

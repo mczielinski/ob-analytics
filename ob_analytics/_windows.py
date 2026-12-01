@@ -399,18 +399,13 @@ class OrderTypeFiles:
         the folder.
     """
 
-    #: About how many rows of order facts one group holds.
     rows_per_group: int = 1 << 20
 
     def __init__(self, folder: Path) -> None:
         self._folder = folder
-        #: Per part of the facts, the number of rows each window wrote.
         self._chunks: dict[str, list[int]] = {name: [] for name in _FACT_COLUMNS}
-        #: Bits of the key that name a group; ``None`` until :meth:`decide`.
         self._bits: int | None = None
-        #: Whether the order ids are text, whose hashes are checked.
         self._text = False
-        #: Bytes of id text written so far.
         self._text_bytes = 0
 
     def _file(self, name: str) -> Path:
@@ -472,7 +467,6 @@ class OrderTypeFiles:
         rows = sum(sum(chunks) for chunks in self._chunks.values())
         groups = max(1, -(-rows // self.rows_per_group))
         self._bits = bits = (groups - 1).bit_length()
-        # Only the two columns the rule reads.
         named = trades[["maker_event_id", "taker_event_id"]]
         unknown = 0
         for group in range(1 << bits):

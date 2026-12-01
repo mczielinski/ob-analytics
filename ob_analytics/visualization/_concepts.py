@@ -49,17 +49,11 @@ from ob_analytics.visualization._renderers import (
 
 L2, L3 = Level.L2, Level.L3
 
-#: The backends this package ships.
 BUILTIN_BACKENDS: tuple[str, ...] = ("matplotlib", "plotly", "bokeh")
 
 _ALL = BUILTIN_BACKENDS
 _MPL_PLOTLY = ("matplotlib", "plotly")
 _PLOTLY = ("plotly",)
-
-
-# ---------------------------------------------------------------------------
-# The run a gallery is drawn from
-# ---------------------------------------------------------------------------
 
 
 @dataclass
@@ -289,11 +283,6 @@ class Needs:
             names = " and ".join(missing)
             return f"it needs the events' {names}, and this run's events lack it"
         return None
-
-
-# ---------------------------------------------------------------------------
-# The table
-# ---------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -605,7 +594,6 @@ _HIDDEN_LEVELS_NOTE = (
 _BOOK_L2 = Needs(("depth",))
 _BOOK_L3 = Needs(("events",), classified=True)
 
-#: Every plot concept, in gallery order.
 CONCEPTS: tuple[Concept, ...] = (
     Concept(
         "trade_tape",
@@ -885,7 +873,6 @@ CONCEPTS: tuple[Concept, ...] = (
     ),
 )
 
-#: The same table keyed by the coordinate ``(concept, level, backend)``.
 PLOTS: dict[RendererKey, Face] = {
     (concept.key, level, backend): face
     for concept in CONCEPTS
@@ -894,11 +881,6 @@ PLOTS: dict[RendererKey, Face] = {
 }
 
 _BY_KEY: dict[str, Concept] = {concept.key: concept for concept in CONCEPTS}
-
-
-# ---------------------------------------------------------------------------
-# Reading the table
-# ---------------------------------------------------------------------------
 
 
 def concept(key: str) -> Concept | None:

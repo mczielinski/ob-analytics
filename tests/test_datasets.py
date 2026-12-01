@@ -206,8 +206,8 @@ class TestBookAndDepth:
         tp = classified["timestamp"].iloc[0] + pd.Timedelta(seconds=30)
         snap = order_book(classified, at=tp)
         bids, asks = snap.bids, snap.asks
-        assert bids["price"].max() == 99.0  # best bid
-        assert asks["price"].min() == 101.0  # best ask — spread 2, mid 100
+        assert bids["price"].max() == 99.0
+        assert asks["price"].min() == 101.0
         assert bids.groupby("price")["volume"].sum().to_dict() == {98.0: 4.0, 99.0: 4.0}
         assert asks.groupby("price")["volume"].sum().to_dict() == {
             101.0: 2.0,

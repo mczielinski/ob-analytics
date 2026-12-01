@@ -13,8 +13,6 @@ import numpy as np
 
 from ob_analytics.engine._events import NAT_NS, Action, Code, OrderEvents
 
-# ── Outcome code vocabulary ───────────────────────────────────────────
-
 
 class Outcome(Code):
     """How an order ended."""
@@ -191,8 +189,6 @@ def order_lifecycles(
     slot = _slots(order_id, events.order_id)
     known = slot >= 0
 
-    # A missing fill contributes nothing, matching the aggregation this
-    # replaced; the schema says the column is 0 when nothing traded.
     counted = known & ~np.isnan(fill)
     filled_vol = _grouped_sum(slot[counted], fill[counted], n)
 

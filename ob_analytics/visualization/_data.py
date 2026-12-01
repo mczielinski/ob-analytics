@@ -300,9 +300,7 @@ def biased_color_norm(
 _VP_HUE_ANCHORS: dict[
     str, tuple[tuple[float, float, float], tuple[float, float, float]]
 ] = {
-    # asks — blue family (#08519C → #DEEBF7)
     "blue": ((0.031, 0.318, 0.612), (0.871, 0.921, 0.969)),
-    # bids — vermillion/orange family (#A63603 → #FDE7CE)
     "orange": ((0.651, 0.212, 0.012), (0.992, 0.906, 0.808)),
 }
 
@@ -334,11 +332,6 @@ def _depth_band_palette(
         )
         for i in range(n)
     )
-
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
 
 
 def _default_start_end(
@@ -454,7 +447,6 @@ def resolve_level(concept: str, level: Level | str | None) -> Level | None:
         If *level* was left out and *concept* is drawn at both L2 and L3, or
         *concept* is not drawn at *level*.
     """
-    # Imported here: the concept table imports this module.
     from ob_analytics.visualization import _concepts, _resolve_level
 
     levels = tuple(dict.fromkeys(lvl for lvl, _ in _concepts.placements(concept)))
@@ -471,10 +463,6 @@ def resolve_level(concept: str, level: Level | str | None) -> Level | None:
         )
     return resolved
 
-
-# ---------------------------------------------------------------------------
-# Thinning: long series cut down to what a screen can show
-# ---------------------------------------------------------------------------
 
 #: The number of time bins a long series is thinned to: about one bin per
 #: pixel column of a wide plot.
@@ -804,11 +792,6 @@ def depth_raster(
     }
 
 
-# ---------------------------------------------------------------------------
-# Prepare functions — one per plot face
-# ---------------------------------------------------------------------------
-
-
 def prepare_time_series_data(
     timestamp: pd.Series,
     series: pd.Series,
@@ -927,7 +910,6 @@ def prepare_trade_tape_l2_data(
     }
 
 
-#: What the depth heatmap shows when it is given no depth rows at all.
 NO_DEPTH_NOTICE = "No depth data to draw."
 
 
@@ -1387,7 +1369,6 @@ def prepare_order_activity_l3_data(
     life = _lifecycles_of(events, lifecycles)
     life = life[life["type"].isin(["cancelled-limit", "resting-limit"])]
 
-    # Lifecycles overlapping the window, clipped to it for display.
     overlaps = (life["placed_ts"] <= end_time) & (
         life["end_ts"].isna() | (life["end_ts"] >= start_time)
     )
@@ -1438,7 +1419,6 @@ def prepare_order_activity_l3_data(
         price_by, _ = _price_axis_breaks(spans["price"].min(), spans["price"].max())
         y_range = (float(spans["price"].min()), float(spans["price"].max()))
 
-    # Line width encodes size: lw = 0.5 + 4*(size / max size).
     vmax = spans["volume"].max() if not spans.empty else 0.0
     if vmax > 0:
         spans = spans.assign(linewidth=0.5 + 4.0 * (spans["volume"] / vmax))
@@ -3107,8 +3087,6 @@ def prepare_depth_bands_data(
     # ask/bid columns below are ordered touch-first to match, so the near-touch
     # band sits against the zero line and is the most salient.
     n_bps = len(bps_levels)
-    # Match the package CVD palette used by every other face: bid = blue,
-    # ask = orange (was inverted here, the lone exception).
     ask_pal = list(_depth_band_palette(n_bps, hue="orange"))
     bid_pal = list(_depth_band_palette(n_bps, hue="blue"))
 
@@ -3145,7 +3123,6 @@ def prepare_depth_bands_data(
     legend_entries = [(f"+{bps_levels[i]:0{pad}d}bps", ask_pal[i]) for i in rep_idx] + [
         (f"-{bps_levels[i]:0{pad}d}bps", bid_pal[i]) for i in rep_idx
     ]
-    # Back-compat: the flat label list (renderers prefer ``legend_entries``).
     legend_names = [label for label, _ in legend_entries]
 
     return {
@@ -3731,11 +3708,6 @@ def prepare_kyle_lambda_data(
     }
 
 
-# ---------------------------------------------------------------------------
-# LOBSTER-enriched plots (gracefully degrade for non-LOBSTER data)
-# ---------------------------------------------------------------------------
-
-
 def prepare_hidden_executions_data(
     events: pd.DataFrame,
     trades: pd.DataFrame,
@@ -3837,11 +3809,6 @@ def prepare_trading_halts_data(
         halts_f = halts[
             (halts["timestamp"] >= start_time) & (halts["timestamp"] <= end_time)
         ].sort_values("timestamp")
-        # Group consecutive halt events into periods.
-        # Halts come in pairs: start (direction == -1 or price == -1)
-        # and end (direction == 1 or next non-halt event).
-        # Simple heuristic: treat each halt timestamp as a point and
-        # create thin bands around them.
         for _, row in halts_f.iterrows():
             ts = row["timestamp"]
             half = pd.Timedelta(seconds=30)

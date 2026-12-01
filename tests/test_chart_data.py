@@ -13,10 +13,6 @@ from ob_analytics.visualization._data import (
     normalized_marker_areas,
 )
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
 
 class TestDefaultStartEnd:
     def test_fills_none_from_df(self, plot_trades: pd.DataFrame) -> None:
@@ -73,11 +69,6 @@ class TestPriceAxisBreaks:
         step, breaks = _price_axis_breaks(236.0, 236.0)
         assert step == 1.0
         assert len(breaks) == 1
-
-
-# ---------------------------------------------------------------------------
-# Prepare functions
-# ---------------------------------------------------------------------------
 
 
 class TestPrepareTimeSeries:
@@ -223,7 +214,6 @@ class TestPrepareCancellationsL3:
         data = prepare.cancellations(sample_cancellation_events, level="L3")
         both = pd.concat([data["bids"], data["asks"]])
         assert not both.empty
-        # §3.3: floored onto the log scale (no zeros), distance is positive bps.
         assert (both["age_s"] >= 1e-3).all()
         assert (both["distance_from_touch"] >= 0.05).all()
 
@@ -294,7 +284,6 @@ class TestPrepareOrderActivityL3:
         for fate in (data["filled"], data["cancelled"], data["resting"]):
             assert isinstance(fate, pd.DataFrame)
             assert {"start_ts", "end_ts", "price", "linewidth"} <= set(fate.columns)
-        # Fixture exercises all three outcomes.
         assert not data["filled"].empty
         assert not data["cancelled"].empty
         assert not data["resting"].empty
@@ -617,14 +606,14 @@ class TestPrepareVolumePercentiles:
         data = prepare.depth_bands(pd.DataFrame(cols))
         assert len(data["asks_cols"]) == 20
         assert len(data["colors_dict"]) == 40
-        # §3.7: legend collapsed to 3 representative depths per side
+        # Legend collapsed to 3 representative depths per side
         # (touch / mid / far), ordered touch-first.
         assert len(data["legend_entries"]) == 6
         assert len(data["legend_names"]) == 6
         assert data["legend_names"][0] == "+0050bps"
 
     def test_ramp_is_dark_at_touch(self) -> None:
-        # §3.7 importance ↦ salience: the near-touch band (index 0) is the
+        # Importance ↦ salience: the near-touch band (index 0) is the
         # darkest and fades outward to the far-depth band.
         from ob_analytics.visualization._data import _depth_band_palette
 
@@ -633,7 +622,7 @@ class TestPrepareVolumePercentiles:
         assert lum[0] < lum[-1]
 
     def test_two_hue_families_share_luminance(self) -> None:
-        # §3.7: bids (blue) and asks (orange) share a luminance ramp so they
+        # Bids (blue) and asks (orange) share a luminance ramp so they
         # stay distinguishable in grayscale, but differ in hue in colour.
         from ob_analytics.visualization._data import _depth_band_palette
 
@@ -739,7 +728,6 @@ class TestPrepareTradeImbalanceByWindow:
             "sell_bands",
         }
         assert list(data["windows"]) == list(windows)
-        # One row per window; one column per grid step.
         assert data["trade_imbalance"].shape[0] == len(windows)
         assert data["trade_imbalance"].shape[1] == len(data["times"])
 
@@ -756,7 +744,7 @@ class TestPrepareTradeImbalanceByWindow:
         data = prepare.trade_imbalance_by_window(trades, start_time=after)
         assert data["trade_imbalance"].size == 0
         assert len(data["times"]) == 0
-        assert data["windows"]  # windows still reported
+        assert data["windows"]
 
 
 class TestPrepareKyleLambda:
@@ -808,7 +796,7 @@ class TestPrepareHiddenExecutions:
         return events, trades
 
     def test_marker_area_is_bounded(self) -> None:
-        # The whole point of §3.6: heavy-tailed volume must map to bounded
+        # Heavy-tailed volume must map to bounded
         # marker areas (not raw ``volume * 2`` blobs).
         events, trades = self._frames(with_hidden=True)
         data = prepare.hidden_executions(events, trades)
@@ -871,7 +859,7 @@ class TestPreparePriceView:
             "microprice",
             "trades",
         } <= set(data)
-        assert data["trades"] is None  # none passed
+        assert data["trades"] is None
         trades = pd.DataFrame(
             {
                 "timestamp": [pd.Timestamp("2015-05-01 00:00:01")],

@@ -84,6 +84,14 @@ not matter to them.
   to compiling without a cache. *Updated 2026-11-29 (#580): the depth replay
   was in the analytics layer until then, with its own copy of the helper.*
 
+- A compiled function and the compiled functions it calls stay in one file.
+  numba's disk cache checks only the file of the function it compiled for
+  changes, so a callee kept in another file could change while the caller's
+  cached machine code stays as it was. The crossed-touch rule
+  (`crossed_prefix_counts`) is therefore in the depth replay's file, beside
+  the loops that call it, and `tests/test_engine_compiled.py` checks that it
+  is defined there. *Added 2026-11-30, from code comments written for #580.*
+
 ## Related
 
 - #138 is the plan and holds the measurements.

@@ -38,13 +38,6 @@ TimestampLike = datetime | np.datetime64 | str | pd.Timestamp
 """What :func:`instant_ns` accepts as a snapshot instant."""
 
 
-# ── Time ──────────────────────────────────────────────────────────────
-#
-# The engine works in int64 nanoseconds since the epoch, UTC (issue #154): a
-# time zone is a presentation detail, so it is stripped on the way in and
-# re-attached on the way out from whichever column the caller is mirroring.
-
-
 def instant_ns(value: TimestampLike, *, like: pd.Series) -> int:
     """Return one snapshot instant as int64 nanoseconds, on *like*'s clock.
 
@@ -80,9 +73,6 @@ def timestamps(values: np.ndarray, *, like: pd.Series) -> pd.DatetimeIndex:
     # `astype` carries the column's own time zone and resolution across, so the
     # rebuilt column is indistinguishable from one the loader produced.
     return pd.DatetimeIndex(index.astype(like.dtype))
-
-
-# ── Events in ─────────────────────────────────────────────────────────
 
 
 def _codes(values: pd.Series, labels: tuple[str, ...]) -> np.ndarray:
@@ -142,7 +132,6 @@ def resting_price(events: pd.DataFrame) -> pd.Series:
         # Ids that numpy cannot sort quickly, such as UUID strings.
         order_id = pd.factorize(events["id"])[0]
     is_bid = (events["direction"] == "bid").to_numpy()
-    # Group each order's rows together, keeping their order within the order.
     by_order = np.lexsort((is_bid, order_id))
     grouped_id = order_id[by_order]
     grouped_bid = is_bid[by_order]
@@ -206,8 +195,6 @@ def to_order_events(
         is_hidden=(events["id"] == HIDDEN_ORDER_ID).to_numpy(),
     )
 
-
-# ── Results out ───────────────────────────────────────────────────────
 
 # The columns taken from the order's latest event.  The book contract
 # (``schemas.BOOK``) has these first, then the two the engine computes.

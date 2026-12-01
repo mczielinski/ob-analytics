@@ -76,7 +76,6 @@ class Registry(Generic[K, V]):
         return key.lower() if isinstance(key, str) else key
 
 
-#: The entry-point groups already scanned in this process.
 _loaded_groups: set[str] = set()
 
 

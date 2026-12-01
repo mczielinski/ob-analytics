@@ -39,9 +39,6 @@ def _plotly_text(fig) -> str:
     return " ".join(parts)
 
 
-# ── Book signals: the range of readable quotes ───────────────────────
-
-
 def _summary_with_empty_side() -> pd.DataFrame:
     """Three quotes: an empty bid side (price 0), then two good ones."""
     return pd.DataFrame(
@@ -95,9 +92,6 @@ class TestBookSignalsRange:
         assert axis_low > 0.5 * high and axis_high >= high
 
 
-# ── Roll and Amihud: one window is a number ──────────────────────────
-
-
 def _amihud(values: list[float]) -> pd.DataFrame:
     return pd.DataFrame(
         {
@@ -148,9 +142,6 @@ class TestOneWindowIsANumber:
         float(amihud["headline"])
 
 
-# ── VPIN: enough trades per bucket ───────────────────────────────────
-
-
 def _vpin(n_trades: list[int]) -> VpinResult:
     n = len(n_trades)
     table = pd.DataFrame(
@@ -198,9 +189,6 @@ class TestVpinNeedsEnoughTrades:
         payload = _card(bundled_sample_result, "vpin", bucket_volume="fit")
         assert payload["vpin_df"]["n_takers"].median() < MIN_TRADES
         assert payload["too_few"].startswith("Too few taker orders")
-
-
-# ── Trade imbalance: enough trades per window ────────────────────────
 
 
 def _imbalance(n_trades: list[int]) -> pd.DataFrame:

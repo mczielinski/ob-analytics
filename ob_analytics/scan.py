@@ -106,13 +106,6 @@ _COMBINE = {"first": "first", "last": "last", "min": "min", "max": "max",
 _COMBINE_EVERY = 64
 
 
-# ── Reading ───────────────────────────────────────────────────────────
-
-# Parquet read with pre-buffering off.  Pre-buffering fetches the bytes of the
-# coming row groups ahead of the reader and keeps them, so its memory grew with
-# the part of the file read so far: about 0.7 GiB after 20M rows of a depth
-# summary, against about 0.25 GiB, level, without it.  The files are local, so
-# fetching ahead saves nothing.
 _PARQUET = ds.ParquetFileFormat(
     default_fragment_scan_options=ds.ParquetFragmentScanOptions(pre_buffer=False)
 )
@@ -142,8 +135,6 @@ class _SavedTable:
                 f"{self.path} is not a Parquet file this build can read: {exc}"
             ) from exc
         self.metadata: dict[bytes, bytes] = dict(self.schema.metadata or {})
-        # The user's call: check_schema_version, _checked_version, this
-        # constructor, the public function, then the user.
         self.version = _checked_version(self.metadata, self.path, stacklevel=5)
 
     def batches(
@@ -211,13 +202,6 @@ class _SavedTable:
         batch_rows: int,
     ) -> Iterator[pd.DataFrame]:
         dataset = ds.dataset(self.path, format=_PARQUET)
-        # The scanner gives the batches in the file's order, so a rolling
-        # computation over them sees the rows as a single read would.  With
-        # threads, or with its default read-ahead, the scanner decodes row
-        # groups before they are asked for, as fast as it can, so a consumer
-        # slower than the reader (any aggregation) lets them pile up: on a
-        # 5M-row depth summary Arrow held about 1.3 GiB with threads and about
-        # 0.3 GiB without, at the same speed.  See _PARQUET for the rest.
         for batch in dataset.to_batches(
             columns=columns,
             filter=expression,
@@ -361,9 +345,6 @@ def read_table(
     return _SavedTable(folder, table).whole(columns, start, end, filter)
 
 
-# ── Aggregating ───────────────────────────────────────────────────────
-
-
 def aggregate_by_time(
     folder: str | Path,
     table: str,
@@ -445,7 +426,6 @@ def aggregate_by_time(
         result.attrs = units
         return result
     combined = _combine(pending, plan)
-    # Back from nanoseconds to the timestamp column's own type.
     starts = pd.to_datetime(combined.index, unit="ns", utc=True)
     zone = empty[TIMESTAMP_COLUMN].dt.tz
     starts = starts.tz_localize(None) if zone is None else starts.tz_convert(zone)
@@ -546,9 +526,6 @@ def _empty_dtype(column: pd.Series, reduction: str) -> Any:
     if reduction == "mean":
         return "float64"
     return column.dtype
-
-
-# ── Rebuilding the depth summary ──────────────────────────────────────
 
 
 def summarize_depth_file(

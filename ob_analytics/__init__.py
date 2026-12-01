@@ -72,9 +72,6 @@ from ob_analytics.bars import (
     register_bar_rule,
     volume_profile,
 )
-
-# Importing the source modules fires their register_source(...) self-registration
-# at import time; the Source classes are also the public per-venue entry points.
 from ob_analytics.bitstamp import BitstampSource
 from ob_analytics.book import (
     BookSnapshot,
@@ -146,10 +143,6 @@ from ob_analytics.interop import (
     to_hftbacktest_array,
     to_nautilus_deltas,
 )
-
-# Importing the live package registers the ccxt and cryptofeed live sources
-# (the bitstamp live capability rides on BitstampSource, already registered
-# above).
 from ob_analytics.live import LiveSource
 from ob_analytics.lobster import LobsterSource
 from ob_analytics.metrics import (
@@ -210,8 +203,6 @@ from ob_analytics.trade_sign import (
     tick_rule,
 )
 
-# Discover what other packages advertise through entry points, now that every
-# built-in is registered.  Plot backends load with ob_analytics.visualization.
 load_source_plugins()
 load_metric_plugins()
 load_bar_rule_plugins()

@@ -51,7 +51,6 @@ from tests import _lobster_few_levels as few
 from tests._drawn import drawn
 from tests._logging import warnings_logged
 
-# ---------------------------------------------------------------------------
 # Stub renderers
 #
 # The gallery dispatches through ``plot(concept, level, backend=...)``, which
@@ -60,7 +59,6 @@ from tests._logging import warnings_logged
 # ``"stub"`` can be made comparable), a deliberately-failing face, and a
 # level-less analytic -- all without running a pipeline.  Matplotlib renderers
 # take ``(data, ax)``; plotly renderers take ``(data,)``.
-# ---------------------------------------------------------------------------
 
 
 def _stub_mpl(data, ax=None):
@@ -118,11 +116,6 @@ def _register_stub_renderers(restore_registries):
         RENDERERS.register(key, fn)
 
 
-# ---------------------------------------------------------------------------
-# Builders
-# ---------------------------------------------------------------------------
-
-
 def _spec(name="stub", title="Stub", plot_name="stub", **kw) -> PlotSpec:
     return PlotSpec(name, title, plot_name, dict, kw)
 
@@ -149,11 +142,6 @@ def _metric_spec() -> PlotSpec:
     return PlotSpec("stubmetric", "Stub Metric", "stubmetric", dict, {})
 
 
-# ---------------------------------------------------------------------------
-# Model semantics
-# ---------------------------------------------------------------------------
-
-
 class TestPlotConcept:
     def test_at_returns_variant(self) -> None:
         c = _l2_concept()
@@ -174,11 +162,6 @@ class TestGalleryModel:
     def test_analytics_defaults_empty(self) -> None:
         m = GalleryModel(concepts=[_l2_concept()])
         assert m.analytics == []
-
-
-# ---------------------------------------------------------------------------
-# View projection
-# ---------------------------------------------------------------------------
 
 
 class TestProject:
@@ -239,8 +222,6 @@ class TestProject:
         assert {p.backend for p in card.panels} == {"plotly"}
 
     def test_comparison_keeps_single_variant_as_one_column(self) -> None:
-        # §8.6: non-comparable concepts were silently dropped from the
-        # comparison view; now they render as a one-column "L2-only" card.
         model = GalleryModel(
             concepts=[_comparable_concept(), _l2_concept("only", "OnlyL2")]
         )
@@ -258,11 +239,6 @@ class TestProject:
     def test_unknown_view_raises(self) -> None:
         with pytest.raises(UnknownNameError, match="Unknown gallery view"):
             _project(GalleryModel(concepts=[]), "nope", ["matplotlib"])
-
-
-# ---------------------------------------------------------------------------
-# _render_panel
-# ---------------------------------------------------------------------------
 
 
 def _panel(backend="plotly", stem="stub.L2", rendered=True, role="primary") -> _Panel:
@@ -314,11 +290,6 @@ class TestRenderPanel:
         assert "<img" not in html
 
 
-# ---------------------------------------------------------------------------
-# _write_gallery_html
-# ---------------------------------------------------------------------------
-
-
 class TestWriteGalleryHtml:
     def test_renders_card_with_panels(self, tmp_path: Path) -> None:
         out = tmp_path / "g.html"
@@ -347,11 +318,6 @@ class TestWriteGalleryHtml:
         html = out.read_text(encoding="utf-8")
         assert "<script>X</script>" not in html
         assert "&lt;script&gt;X&lt;/script&gt;" in html
-
-
-# ---------------------------------------------------------------------------
-# generate_gallery (end-to-end with a stub model)
-# ---------------------------------------------------------------------------
 
 
 class TestGenerateGallery:
@@ -730,11 +696,6 @@ class TestMisplacedCard:
             result=None, output_dir=tmp_path, model=model, backends=["matplotlib"]
         )
         assert "Not available" not in path.read_text(encoding="utf-8")
-
-
-# ---------------------------------------------------------------------------
-# build_gallery_model (real tiny pipeline)
-# ---------------------------------------------------------------------------
 
 
 class TestBuildGalleryModel:
@@ -1175,11 +1136,6 @@ class TestBuildGalleryModel:
         assert len(hidden) == 1
         assert hidden["price"].iloc[0] == pytest.approx(236.60)
         assert hidden["best_bid_price"].iloc[0] == pytest.approx(236.50)
-
-
-# ---------------------------------------------------------------------------
-# Card builders: the cards a caller adds to GalleryModel.analytics by hand
-# ---------------------------------------------------------------------------
 
 
 def _draw(card: PlotSpec):

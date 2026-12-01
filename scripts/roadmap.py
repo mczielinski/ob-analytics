@@ -89,7 +89,6 @@ from typing import Protocol
 
 LOG = logging.getLogger("roadmap")
 
-# The roadmap epic. Its children are the whole graph.
 EPIC = 124
 
 
@@ -272,10 +271,6 @@ def load_config(path: Path) -> Config:
     )
 
 
-# ---------------------------------------------------------------------------
-# Drawing
-# ---------------------------------------------------------------------------
-
 # Readiness fill, plus a heavy stroke for a foundational issue.  Mermaid's
 # ":::" applies exactly one class, so "foundational" cannot be a second class
 # on the node; each combined class repeats the fill and adds the stroke.
@@ -314,7 +309,6 @@ def _readiness(node: Node) -> str:
     return base + "F" if "foundational" in node.labels else base
 
 
-# How wide a derived label may run before it is cut, in characters.
 LABEL_WIDTH = 24
 
 
@@ -474,11 +468,6 @@ def _goal_summary(graph: Graph, config: Config, goal: Node) -> str:
             f"blocked, waiting on {len(outstanding)} of {len(prereqs)} prerequisites"
         )
     return f"- [{box}] #{goal.number} {goal.title} — {state}"
-
-
-# ---------------------------------------------------------------------------
-# What to pick up next
-# ---------------------------------------------------------------------------
 
 
 def _held(config: Config, number: int) -> str | None:
@@ -643,11 +632,6 @@ def render_next_up(graph: Graph, config: Config) -> list[str]:
     return out
 
 
-# ---------------------------------------------------------------------------
-# The generated block for epic #124
-# ---------------------------------------------------------------------------
-
-
 def render_epic_body(graph: Graph, config: Config) -> str:
     """Render the generated block for epic #124."""
     work = graph.work
@@ -725,11 +709,6 @@ def render_epic_body(graph: Graph, config: Config) -> str:
     return "\n".join(out)
 
 
-# ---------------------------------------------------------------------------
-# The generated block for a goal issue
-# ---------------------------------------------------------------------------
-
-
 def _prereq_line(graph: Graph, prereq: Prerequisite) -> str:
     """One checklist row: the issue and its title, or the choice and its name."""
     box = "x" if _satisfied(graph, prereq) else " "
@@ -771,10 +750,6 @@ def render_goal_body(graph: Graph, config: Config, number: int) -> str:
     out += [_render_mermaid(node_lines, edges), ""]
     return "\n".join(out)
 
-
-# ---------------------------------------------------------------------------
-# Guards against prose that goes stale
-# ---------------------------------------------------------------------------
 
 # An issue number in the hand-written half of a body. Written as a pattern
 # rather than a search for "#" so that a heading, a hex colour or a plain hash
@@ -833,11 +808,6 @@ def unknown_holds(config: Config) -> list[str]:
     ]
 
 
-# ---------------------------------------------------------------------------
-# Writing a block into an issue body
-# ---------------------------------------------------------------------------
-
-
 def splice_generated_block(body: str, block: str) -> str:
     """Return ``body`` with the text between the markers replaced by ``block``.
 
@@ -856,11 +826,6 @@ def splice_generated_block(body: str, block: str) -> str:
     head = body[:start]
     tail = body[end + len(END) :]
     return f"{head}{BEGIN}\n{block.strip()}\n{END}{tail}"
-
-
-# ---------------------------------------------------------------------------
-# One run
-# ---------------------------------------------------------------------------
 
 
 class Issues(Protocol):
@@ -908,10 +873,6 @@ def build_graph(client: Issues, epic: int) -> Graph:
             title=payload["title"],
             state=payload["state"],
             labels=tuple(label["name"] for label in payload["labels"]),
-            # This count is unfiltered: it includes open blockers whose edges
-            # are dropped below, so an issue can draw as blocked with no
-            # incoming arrow. Whether readiness should use the filtered count
-            # instead is a separate decision.
             open_blockers=payload.get("issue_dependencies_summary", {}).get(
                 "blocked_by", 0
             ),
@@ -1001,11 +962,6 @@ def run(client: Issues, config: Config, epic: int = EPIC) -> Report:
             tracked,
         )
     return report
-
-
-# ---------------------------------------------------------------------------
-# Talking to GitHub, and the command line
-# ---------------------------------------------------------------------------
 
 
 class GhClient:

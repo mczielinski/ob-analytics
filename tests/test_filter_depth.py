@@ -18,8 +18,8 @@ class TestFilterDepth:
     def test_pre_range_timestamps_clipped(self):
         """Timestamps before start_time are clipped upward to start_time."""
         d = _depth(
-            ("2015-01-01 00:00:00", 100, 5.0),  # before range
-            ("2015-01-01 00:00:30", 100, 3.0),  # in range
+            ("2015-01-01 00:00:00", 100, 5.0),
+            ("2015-01-01 00:00:30", 100, 3.0),
         )
         from_ts = pd.Timestamp("2015-01-01 00:00:10")
         to_ts = pd.Timestamp("2015-01-01 00:01:00")
@@ -36,7 +36,7 @@ class TestFilterDepth:
         d = _depth(
             ("2015-01-01 00:00:00", 100, 5.0),
             ("2015-01-01 00:00:05", 100, 0.0),  # vol went to 0 before range
-            ("2015-01-01 00:00:30", 200, 3.0),  # in range
+            ("2015-01-01 00:00:30", 200, 3.0),
         )
         from_ts = pd.Timestamp("2015-01-01 00:00:10")
         to_ts = pd.Timestamp("2015-01-01 00:01:00")
@@ -49,7 +49,7 @@ class TestFilterDepth:
     def test_open_end_rows_added(self):
         """Surviving levels get a volume=0 closing row at end_time."""
         d = _depth(
-            ("2015-01-01 00:00:30", 100, 5.0),  # in range, still alive
+            ("2015-01-01 00:00:30", 100, 5.0),
         )
         from_ts = pd.Timestamp("2015-01-01 00:00:00")
         to_ts = pd.Timestamp("2015-01-01 00:01:00")
@@ -69,7 +69,5 @@ class TestFilterDepth:
         to_ts = pd.Timestamp("2015-01-01 00:01:00")
         result = filter_depth(d, start_time=from_ts, end_time=to_ts)
 
-        # Should contain both original rows plus closing rows
         assert len(result) >= 2
-        # No rows at from_ts since nothing was pre-range
         assert (result["timestamp"] >= from_ts).all()

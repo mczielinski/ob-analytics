@@ -58,9 +58,6 @@ def _assert_tables_equal(
     pd.testing.assert_frame_equal(b, a, obj="events")
 
 
-# ── L3 ────────────────────────────────────────────────────────────────
-
-
 @pytest.fixture(scope="module")
 def synth_session():
     return generate_session(seed=7, duration=900.0)
@@ -90,7 +87,7 @@ def bitstamp_head(tmp_path, bitstamp_sample_dir):
     """The first minute of the bundled Bitstamp sample, as a capture."""
     orders = pd.read_csv(bitstamp_sample_dir / "orders.csv.gz")
     trades = pd.read_csv(bitstamp_sample_dir / "trades.csv")
-    end = orders["timestamp"].min() + 60_000  # ms
+    end = orders["timestamp"].min() + 60_000
     folder = tmp_path / "head"
     folder.mkdir()
     orders[orders["timestamp"] < end].to_csv(folder / "orders.csv", index=False)
@@ -353,9 +350,6 @@ def test_a_window_with_no_rows_is_skipped(synth_session, tmp_path):
     _assert_tables_equal(single, load_data(out))
 
 
-# ── L2 ────────────────────────────────────────────────────────────────
-
-
 @pytest.fixture
 def toy_l2_dir(tmp_path):
     """The bundled toy L2 fixture, with the trades' sides left out.
@@ -461,9 +455,6 @@ def test_without_carry_a_trade_reads_no_quote_from_an_earlier_window(tmp_path):
     assert load_data(out)["trades"]["direction"].tolist() == ["buy", "sell"]
 
 
-# ── The pieces ────────────────────────────────────────────────────────
-
-
 def test_summary_engine_carries_on_from_its_own_book():
     depth = pd.DataFrame(
         {
@@ -509,9 +500,6 @@ def test_bounds_must_be_given_and_strictly_increase(boundaries):
         window_bounds(boundaries)
 
 
-# ── Databento ─────────────────────────────────────────────────────────
-
-
 def test_databento_windowed_run_matches_a_single_run(tmp_path):
     from ob_analytics.databento import DatabentoSource
     from tests.test_databento import T0, mbo_frame, px
@@ -529,7 +517,6 @@ def test_databento_windowed_run_matches_a_single_run(tmp_path):
         (20, "M", "A", px(100.30), 45),  # the fill's book record
         (21, "M", "A", px(100.50), 40),  # a carried order moves
         (12, "A", "B", px(100.20), 60),
-        # cut 2
         (0, "T", "A", px(100.20), 60),
         (12, "F", "B", px(100.20), 60),
         (12, "C", "B", px(100.20), 60),
@@ -748,9 +735,6 @@ def test_a_failed_databento_run_leaves_the_folder_as_it_was(tmp_path, monkeypatc
     # The windows saved on the way are gone too.
     assert sorted(p.name for p in out.iterdir()) == ["events.parquet"]
     assert (out / "events.parquet").read_bytes() == b"earlier run"
-
-
-# ── The output folder ─────────────────────────────────────────────────
 
 
 def test_a_failed_run_leaves_the_folder_as_it_was(synth_session, tmp_path, monkeypatch):

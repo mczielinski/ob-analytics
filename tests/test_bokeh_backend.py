@@ -29,10 +29,6 @@ from ob_analytics.visualization._bokeh import (
 )
 from tests._drawn import drawn
 
-# ---------------------------------------------------------------------------
-# Tests – each bokeh_*() function returns a Bokeh figure
-# ---------------------------------------------------------------------------
-
 
 class TestBokehTrades:
     def test_returns_bokeh_figure(self, plot_trades: pd.DataFrame) -> None:
@@ -154,7 +150,7 @@ class TestBokehBookSnapshot:
         data = prepare.book_snapshot(plot_order_book, level="L2")
         fig = bokeh_book_snapshot_aggregate(data)
         assert isinstance(fig, bpl.figure)
-        assert len(fig.renderers) >= 2  # bid + ask bars
+        assert len(fig.renderers) >= 2
 
     def test_per_order_returns_figure(self, plot_order_book: BookSnapshot) -> None:
         data = prepare.book_snapshot(plot_order_book, level="L3")
@@ -184,7 +180,7 @@ class TestBokehDepthChart:
         data = prepare.book_snapshot(plot_order_book, level="L2")
         fig = bokeh_depth_chart_aggregate(data)
         assert isinstance(fig, bpl.figure)
-        assert len(fig.renderers) >= 2  # bid + ask curves (step + varea each)
+        assert len(fig.renderers) >= 2
 
     def test_per_order_returns_figure(self, plot_order_book: BookSnapshot) -> None:
         data = prepare.book_snapshot(plot_order_book, level="L3")
@@ -207,11 +203,6 @@ class TestBokehDepthChart:
         )
         with pytest.raises(ConfigError, match="prepare.book_snapshot"):
             renderer(data)
-
-
-# ---------------------------------------------------------------------------
-# Backend dispatch via public API
-# ---------------------------------------------------------------------------
 
 
 class TestBackendDispatch:

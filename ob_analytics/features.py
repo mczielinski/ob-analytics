@@ -113,10 +113,8 @@ DEFAULT_FEATURES: tuple[str, ...] = (
     "kyle_lambda",
 )
 
-#: How many bars back a trailing-window feature looks by default.
 DEFAULT_N_BARS: int = 20
 
-#: Basis points in one, the scale ``spread_bps`` is written on.
 _BPS = 10_000.0
 
 
@@ -188,8 +186,6 @@ def _check_n_bars(feature: str, n_bars: object, least: int) -> None:
         )
 
 
-# ── Trade features ───────────────────────────────────────────────────
-#
 # These read the bar's own columns, which hold what traded between the bar's
 # open and its close and nothing else.
 
@@ -294,8 +290,6 @@ class FlowFeature:
         }
 
 
-# ── Book features ────────────────────────────────────────────────────
-#
 # These read the book as it stood at the bar's close, joined on from the
 # depth summary.  Without one they are skipped.
 
@@ -439,8 +433,6 @@ def _side_depth(frame: pd.DataFrame, side: str) -> np.ndarray:
     return frame[bins].to_numpy(dtype=float).sum(axis=1)
 
 
-# ── Toxicity features ────────────────────────────────────────────────
-#
 # Both read a trailing window of bars.  They include the row they are on,
 # which is past-only: a bar's own trades all happened before it closed.
 
@@ -580,9 +572,6 @@ for _feature in (
     KyleLambdaFeature(),
 ):
     register_feature(_feature)
-
-
-# ── The entry point ──────────────────────────────────────────────────
 
 
 def features(

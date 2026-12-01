@@ -147,8 +147,6 @@ def faces(bundled_sample_result: PipelineResult) -> Faces:
     return Faces(display, specs)
 
 
-# ── Reading the axes of a figure ──────────────────────────────────────
-
 _PRICE = re.compile(r"\bprice\b", re.IGNORECASE)
 _SIZE = re.compile(r"size|volume|liquidity", re.IGNORECASE)
 # ``placed`` is the order outcome's size at placement.
@@ -320,7 +318,7 @@ def _figure_text(fig: Any) -> str:
 
     if isinstance(fig, Figure):
         return " ".join(t.get_text() for t in fig.findobj(Text))
-    if hasattr(fig, "layout"):  # plotly
+    if hasattr(fig, "layout"):
         parts = [fig.layout.title.text or ""]
         parts += [a.text or "" for a in fig.layout.annotations]
         # Plotly breaks a line with <br>.
@@ -329,9 +327,6 @@ def _figure_text(fig: Any) -> str:
 
     models = [*fig.select({"type": Label}), *fig.select({"type": Title})]
     return " ".join(m.text or "" for m in models)
-
-
-# ── The test ──────────────────────────────────────────────────────────
 
 
 def _coordinates() -> list[Any]:
@@ -401,9 +396,6 @@ def test_face_draws_inside_the_data(faces: Faces, coordinate: Coordinate) -> Non
                 f"{axis.title!r} axis draws up to {drawn_max}; "
                 f"the largest size given is {sizes}"
             )
-
-
-# ── Every backend reads the same payload ──────────────────────────────
 
 
 class _ReadLog(dict[str, Any]):

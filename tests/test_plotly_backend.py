@@ -42,10 +42,6 @@ from ob_analytics.visualization._plotly import (
 )
 from tests._drawn import drawn
 
-# ---------------------------------------------------------------------------
-# Tests – each plotly_*() function returns a plotly Figure
-# ---------------------------------------------------------------------------
-
 
 class TestPlotlyTimeSeries:
     def test_returns_plotly_figure(self) -> None:
@@ -64,7 +60,7 @@ class TestPlotlyTrades:
         assert drawn(fig)["scattergl markers"] == len(plot_trades)
 
     def test_has_lollipop_traces(self, plot_trades: pd.DataFrame) -> None:
-        # §3.4: signed lollipops by aggressor side, not one "Price" step line.
+        # Signed lollipops by aggressor side, not one "Price" step line.
         data = prepare.trade_tape(plot_trades, level="L2")
         fig = plotly_trade_tape_aggregate(data)
         names = {tr.name for tr in fig.data}
@@ -121,7 +117,6 @@ class TestBiasedColorNorm:
 
 class TestPlotlyPriceLevels:
     def test_returns_plotly_figure(self, plot_events: pd.DataFrame) -> None:
-        # Use a minimal depth-like DataFrame
         depth = plot_events[["timestamp", "price", "volume"]].copy()
         depth["direction"] = "bid"
         data = prepare.depth_heatmap(depth)
@@ -232,12 +227,12 @@ class TestPlotlyCancellationsL3:
     def test_uses_prebinned_heatmap(
         self, sample_cancellation_events: pd.DataFrame
     ) -> None:
-        # §3.3: a server-side-binned density grid per side (not one Scattergl
+        # A server-side-binned density grid per side (not one Scattergl
         # marker per cancelled order) -- reveals the latent populations on
         # log-log axes and keeps the exported HTML small.
         data = prepare.cancellations(sample_cancellation_events, level="L3")
         fig = plotly_cancellations_per_order(data)
-        assert fig.data  # at least one populated side
+        assert fig.data
         assert all(trace.type == "heatmap" for trace in fig.data)
 
 
@@ -319,7 +314,7 @@ class TestPlotlyLiquidityAtTouch:
 
 class TestPlotlyLiquidityAtTouchL3:
     def test_returns_heatmap(self) -> None:
-        # §4.1c queue-composition strip -> a single binned Heatmap.
+        # Queue-composition strip -> a single binned Heatmap.
         ages = np.array([[1.0, 2.0, np.nan], [np.nan, 5.0, 6.0]])
         data = {
             "ages": ages,
@@ -355,7 +350,7 @@ class TestPlotlyTradeImbalanceByWindow:
         assert isinstance(fig, go.Figure)
         # Horizon graph = stacked filled scatter bands (one subplot per row),
         # not a single heatmap.
-        assert fig.data  # bands drawn
+        assert fig.data
         assert all(tr.type == "scatter" for tr in fig.data)
         assert all(tr.fill == "tozeroy" for tr in fig.data)
 
@@ -421,7 +416,7 @@ class TestPlotlyBookSnapshot:
         data = prepare.book_snapshot(plot_order_book, level="L2")
         fig = plotly_book_snapshot_aggregate(data)
         assert isinstance(fig, go.Figure)
-        assert len(fig.data) >= 2  # bid + ask bars
+        assert len(fig.data) >= 2
 
     def test_per_order_returns_figure(self, plot_order_book: BookSnapshot) -> None:
         data = prepare.book_snapshot(plot_order_book, level="L3")
@@ -442,7 +437,7 @@ class TestPlotlyBookSnapshot:
         )
 
     def test_horizontal_orientation(self, plot_order_book: BookSnapshot) -> None:
-        # §3.1: ladder is horizontal (price on y, size on x).
+        # Ladder is horizontal (price on y, size on x).
         data = prepare.book_snapshot(plot_order_book, level="L2")
         fig = plotly_book_snapshot_aggregate(data)
         bars = [tr for tr in fig.data if tr.type == "bar"]
@@ -474,7 +469,7 @@ class TestPlotlyDepthChart:
         data = prepare.book_snapshot(plot_order_book, level="L2")
         fig = plotly_depth_chart_aggregate(data)
         assert isinstance(fig, go.Figure)
-        assert len(fig.data) >= 2  # bid + ask step curves
+        assert len(fig.data) >= 2
 
     def test_per_order_returns_figure(self, plot_order_book: BookSnapshot) -> None:
         data = prepare.book_snapshot(plot_order_book, level="L3")
@@ -558,7 +553,7 @@ class TestPlotlyVpin:
         assert len(fig.data) >= 2  # bar + rolling avg line
 
     def test_bar_honours_computed_width(self) -> None:
-        # §3.9: the Bar ignored the computed bucket width and auto-sized,
+        # The Bar ignored the computed bucket width and auto-sized,
         # overlapping at sub-second cadence.  width is set in ms (60s bucket).
         ts = pd.date_range("2015-01-01", periods=5, freq="min")
         vpin_df = pd.DataFrame({"timestamp_end": ts, "vpin": [0.3, 0.5, 0.7, 0.4, 0.6]})
@@ -622,11 +617,6 @@ class TestPlotlyKyleLambda:
         fig = plotly_kyle_lambda(data)
         assert isinstance(fig, go.Figure)
         assert len(fig.data) >= 2  # scatter + regression line
-
-
-# ---------------------------------------------------------------------------
-# Backend dispatch via public API
-# ---------------------------------------------------------------------------
 
 
 class TestBackendDispatch:

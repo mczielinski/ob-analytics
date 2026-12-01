@@ -58,8 +58,6 @@ class TestPipelineConfig:
 
     @pytest.mark.parametrize("name", ["price_divisor", "timestamp_unit"])
     def test_a_feed_encoding_field_is_refused(self, name):
-        # Each loader reads its own format now; a setting the config no longer
-        # has is refused rather than dropped.
         with pytest.raises(ValidationError, match=name):
             PipelineConfig(**{name: 1})
 

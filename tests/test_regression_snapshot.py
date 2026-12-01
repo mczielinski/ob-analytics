@@ -229,32 +229,12 @@ def test_demo_fingerprints(demo_result):
 
 def test_kyle_lambda_baseline(demo_result):
     res = kyle_lambda(demo_result.trades)
-    # Record the baseline scalar; C4 (lstsq rewrite) must stay within rtol.
     print(f"KYLE_LAMBDA_BASELINE = {res.lambda_!r}")
     print(f"KYLE_RSQ_BASELINE = {res.r_squared!r}")
-    # 2026-08-26 (#155, integer-tick prices): lambda is ΔPrice per unit signed
-    # volume, and ΔPrice is now in ticks (int64) rather than dollars, so lambda
-    # is exactly 100× the old 8.651849748125398 (tick_size 0.01). The regression
-    # r_squared is scale-free and unchanged. Multiply by tick_size for the
-    # quote-currency value.
-    # 2026-09-05 (#226, integer-lot sizes): the denominator followed the
-    # numerator. Signed volume is now in lots (int64) rather than the base
-    # asset, so lambda is exactly 1e-8× the previous 865.184974812539
-    # (lot_size 1e-08) and reads as ticks per lot. r_squared is scale-free and
-    # is unchanged again, at the same 0.2960289115722834, which is what says
-    # the regression itself did not move — only its units. Multiply by
-    # tick_size and divide by lot_size for the quote-currency-per-base-asset
-    # value.
-    # 2026-11-07 (#400, measures in instrument units): kyle_lambda reads
-    # tick_size and lot_size off the trades and reports dollars per BTC, so
-    # lambda is back at the original 8.651849748125398 (the 1e-6 above times
-    # tick_size / lot_size = 1e6), with r_squared unchanged once more.
     BASELINE_LAMBDA = 8.651849748125398
     assert np.isclose(res.lambda_, BASELINE_LAMBDA, rtol=1e-10)
 
 
-# ── Totals counted from the raw files ─────────────────────────────────
-#
 # The fingerprints only say the numbers have not moved.  These count the
 # sample's own CSV rows with the standard library, not with the package, so a
 # loader that drops, doubles or rescales rows fails here even when a

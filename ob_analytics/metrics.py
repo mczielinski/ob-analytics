@@ -97,7 +97,6 @@ ENTRY_POINT_GROUP = "ob_analytics.metrics"
 #: in the error for a metric that lacks one.
 _METRIC_MEMBERS = ("name", "title", "levels", "needs", "compute", "prepare")
 
-#: Registry of metric name → :class:`~ob_analytics.protocols.Metric` instance.
 METRICS: Registry[str, Metric] = Registry("metric")
 
 
@@ -195,10 +194,6 @@ def load_metric_plugins(*, force: bool = False) -> list[str]:
     return load_plugins(ENTRY_POINT_GROUP, _register_entry_point, force=force)
 
 
-# ---------------------------------------------------------------------------
-# Built-in metrics
-# ---------------------------------------------------------------------------
-#
 # Each one wraps a function a user can also call directly.  compute() takes
 # that function's settings as keyword arguments, and prepare() takes the
 # display settings, so plot_result can send each override to the right one.

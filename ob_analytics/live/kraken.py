@@ -116,7 +116,6 @@ _INSTALL_HINT = (
     'The kraken source needs the live extra: pip install "ob-analytics[live]"'
 )
 
-# How long to wait for the opening book after subscribing.
 SNAPSHOT_TIMEOUT_SECONDS = 30.0
 
 # How long to wait for the pair's price and size steps from the instrument
@@ -138,7 +137,6 @@ _ACTIONS = {"add": "created", "modify": "changed", "delete": "deleted"}
 _SIDES = {"bids": "bid", "asks": "ask"}
 _TAKER_SIDES = {"buy", "sell"}
 
-# What Kraken's REST errors mean for a user, by the error's prefix.
 _TOKEN_ERRORS = {
     "EAPI:Invalid key": (
         "Kraken refused the API key. Check that KRAKEN_API_KEY is the key and "
@@ -193,9 +191,6 @@ class KrakenSettings(SourceSettings):
             )
         ),
     ] = "restart"
-
-
-# -- signing ------------------------------------------------------------------
 
 
 def _decoded_secret(secret: str) -> bytes:
@@ -283,9 +278,6 @@ def _token_from(body: Any) -> str:
     return token
 
 
-# -- the book and its checksum ------------------------------------------------
-
-
 def _number(value: Any) -> Decimal:
     """A price or size from a frame, exact as Kraken sent it.
 
@@ -335,7 +327,6 @@ class _Book:
             "bid": {},
             "ask": {},
         }
-        # order id -> (side, price), for the orders held.
         self.where: dict[str, tuple[str, Decimal]] = {}
 
     def __contains__(self, order_id: str) -> bool:
@@ -422,10 +413,8 @@ class _Parked:
     """
 
     def __init__(self) -> None:
-        # order id -> (side, price).
         self.where: dict[str, tuple[str, Decimal]] = {}
         self.ids: dict[str, dict[Decimal, set[str]]] = {"bid": {}, "ask": {}}
-        # The parked prices of each side, ascending.
         self.prices: dict[str, list[Decimal]] = {"bid": [], "ask": []}
 
     def __contains__(self, order_id: str) -> bool:
@@ -495,9 +484,6 @@ class _BookMismatch(UnmappedMessageError):
         self.rows = rows
 
 
-# -- the source ---------------------------------------------------------------
-
-
 class KrakenSource:
     """Live-capture one Kraken pair, order by order, from the ``level3`` channel.
 
@@ -519,12 +505,9 @@ class KrakenSource:
     # Kraken quotes BTC/USD in tenths of a dollar and sizes in 1e-8 BTC; the
     # capture records the grid it wrote on in meta.json.
     grid = InstrumentGrid()
-    # The capture's orders.csv and trades.csv are in the Bitstamp format.
     replay_source = "bitstamp"
 
     def __init__(self, settings: KrakenSettings | None = None) -> None:
-        # Typed as the protocol's SourceSettings so the source satisfies it;
-        # _key() requires KrakenSettings by the time a capture connects.
         self.settings: SourceSettings = settings or KrakenSettings()
         self._symbol = ""
         self._depth = getattr(self.settings, "depth", 1000)
@@ -540,13 +523,11 @@ class KrakenSource:
         # The last orders Kraken deleted, oldest first, so one added again
         # more than a message later gets a new recorded id too.
         self._ended_deleted: OrderedDict[str, None] = OrderedDict()
-        # Kraken id -> how many new recorded ids it has had.
         self._reuses: dict[str, int] = {}
         # ``deleted`` rows held for one message: Kraken amends an order's
         # price as a ``delete`` and, in the next message, an ``add`` with the
         # same id, which the capture writes as one ``changed``.
         self._held_deletes: dict[str, EventDict] = {}
-        # Kraken id -> the id written to orders.csv, where they differ.
         self._recorded_id: dict[str, str] = {}
         self._snapshot_ts: pd.Timestamp | None = None
         self._stack: AsyncExitStack | None = None
@@ -567,7 +548,6 @@ class KrakenSource:
         # a value is off them.
         self.recorded_grid = RecordedGrid()
 
-        # Diagnostics, written to meta.json.
         self.snapshot_orders = 0
         self.adds = 0
         self.modifies = 0
@@ -585,10 +565,7 @@ class KrakenSource:
         self.trade_events = 0
         self.pre_snapshot_trades_skipped = 0
         self.synthetic_deleted = 0
-        # Trades received that could not be parsed, and were left out.
         self.dropped = 0
-
-    # -- capability checks ---------------------------------------------------
 
     def preflight(self) -> None:
         """Raise now if the capture cannot run (SupportsPreflight).
@@ -605,8 +582,6 @@ class KrakenSource:
         secret = getattr(self.settings, "api_secret", None)
         if secret is not None:
             _decoded_secret(secret.get_secret_value())
-
-    # -- snapshot -------------------------------------------------------------
 
     async def snapshot(self, config: CaptureConfig) -> AsyncIterator[EventDict]:
         """Get a token, subscribe, and yield the opening book as ``created`` rows."""
@@ -798,8 +773,6 @@ class KrakenSource:
         self._check_checksum(entry, rows)
         return rows
 
-    # -- stream ---------------------------------------------------------------
-
     async def stream(
         self, config: CaptureConfig
     ) -> AsyncIterator[tuple[str, EventDict, Any]]:
@@ -819,8 +792,6 @@ class KrakenSource:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     return
-                # asyncio.timeout, not wait_for: on Python 3.11 wait_for can drop the
-                # cancel that stops this segment (see _runner._cancel_until_done).
                 try:
                     async with asyncio.timeout(min(remaining, 5.0)):
                         frame, received = await self._next_frame()
@@ -974,7 +945,6 @@ class KrakenSource:
                 self._record(order_id, "changed", side, price, qty, received, venue_ts)
             ]
 
-        # An ``add``.
         self.adds += 1
         deleted = held.pop(order_id, None) or self._held_deletes.pop(order_id, None)
         if deleted is not None:
@@ -1170,8 +1140,6 @@ class KrakenSource:
             events.append(event)
         return events
 
-    # -- shutdown -------------------------------------------------------------
-
     async def shutdown_synthetic_events(self) -> AsyncIterator[EventDict]:
         """Yield a ``deleted`` event for every order still open, parked ones too.
 
@@ -1186,8 +1154,6 @@ class KrakenSource:
         for event in events:
             self.synthetic_deleted += 1
             yield event
-
-    # -- internals ------------------------------------------------------------
 
     def _order_fields(self, order: Any, where: str) -> tuple[str, Decimal, Decimal]:
         """``(order_id, price, qty)`` of one order; raise if it cannot be read."""
@@ -1378,8 +1344,6 @@ class KrakenSource:
                 logger.debug("[kraken] ws close raised: {!r}", exc)
             self._stack = None
 
-    # -- diagnostics ----------------------------------------------------------
-
     def diagnostics(self) -> dict[str, Any]:
         """Per-run counters for meta.json (SupportsDiagnostics)."""
         return {
@@ -1407,10 +1371,6 @@ class KrakenSource:
         }
 
 
-# ── Register this source ──────────────────────────────────────────────
-# Registered unconditionally (importing this module never imports
-# websockets); a capture without the ``[live]`` extra stops at preflight with
-# the install hint.
 from ob_analytics.sources import register_source
 
 register_source("kraken", KrakenSource)

@@ -62,7 +62,6 @@ __all__ = [
 WS_URL = "wss://ws.bitstamp.net"
 REST_BOOK_URL = "https://www.bitstamp.net/api/v2/order_book/{pair}/?group=2"
 
-# Bitstamp ``live_orders_<pair>`` event names -> ob-analytics action label.
 _ACTION_MAP = {
     "order_created": "created",
     "order_changed": "changed",
@@ -125,7 +124,6 @@ class BitstampCapturer:
         # another (``stream``'s ``finally``).
         self._ws: Any = None
         self._ws_stack: AsyncExitStack | None = None
-        # Buffered WS frames received during the REST snapshot fetch.
         self._buffered: list[tuple[dict[str, Any], int]] = []
 
         # Diagnostic counters, written to meta.json.  ``dropped`` counts the
@@ -143,10 +141,6 @@ class BitstampCapturer:
         # The tick and lot size every written price and size sits on, for
         # meta.json: the feed gives neither.
         self.recorded_grid = RecordedGrid()
-
-    # ---------------------------------------------------------------
-    # snapshot
-    # ---------------------------------------------------------------
 
     async def snapshot(self, config: CaptureConfig) -> AsyncIterator[EventDict]:
         """Open the WS, subscribe, fetch REST snapshot, yield created events.
@@ -254,10 +248,6 @@ class BitstampCapturer:
             self._snapshot_us,
         )
 
-    # ---------------------------------------------------------------
-    # stream
-    # ---------------------------------------------------------------
-
     async def stream(
         self, config: CaptureConfig
     ) -> AsyncIterator[tuple[str, EventDict, Any]]:
@@ -272,7 +262,6 @@ class BitstampCapturer:
         trades_channel = f"live_trades_{config.pair}"
         deadline = time.monotonic() + config.minutes * 60.0
 
-        # 1. Replay buffered frames captured during the REST snapshot fetch.
         try:
             for msg, recv_ms in self._buffered:
                 parsed = self._parse_buffered(
@@ -290,15 +279,12 @@ class BitstampCapturer:
         if self._ws is None:
             return
 
-        # 2. Main recv loop; a closed connection ends the stream.
         last_progress = time.monotonic()
         try:
             while True:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     return
-                # asyncio.timeout, not wait_for: on Python 3.11 wait_for can drop the
-                # cancel that stops this segment (see _runner._cancel_until_done).
                 try:
                     async with asyncio.timeout(min(remaining, 5.0)):
                         raw = await self._ws.recv()
@@ -337,20 +323,12 @@ class BitstampCapturer:
             # the websocket -- the synthetic deletes come from local state.
             await self._close_ws()
 
-    # ---------------------------------------------------------------
-    # shutdown
-    # ---------------------------------------------------------------
-
     async def shutdown_synthetic_events(self) -> AsyncIterator[EventDict]:
         """Yield synthetic ``deleted`` events for every still-resting order."""
         at = epoch_ms_to_ts(int(time.time() * 1000))
         for event in self._open_orders.close(at, **self._identity):
             self.synthetic_deleted += 1
             yield event
-
-    # ---------------------------------------------------------------
-    # internals
-    # ---------------------------------------------------------------
 
     async def _buffer_one(self, timeout: float) -> None:
         """Receive one WS frame into the snapshot buffer, if one arrives."""
@@ -502,7 +480,6 @@ class BitstampCapturer:
         if action == "deleted":
             self._open_orders.pop(order_id, None)
         else:
-            # ``created`` and ``changed`` both refresh our book state.
             self._open_orders[order_id] = (price, direction, volume)
         return ev
 
@@ -544,10 +521,6 @@ class BitstampCapturer:
         }
         self.recorded_grid.fit(trade)
         return trade
-
-    # ---------------------------------------------------------------
-    # diagnostics
-    # ---------------------------------------------------------------
 
     def diagnostics(self) -> dict[str, Any]:
         """Return per-capturer counters for inclusion in meta.json.

@@ -90,7 +90,6 @@ class Palette:
     buy: str = "#009E73"
     sell: str = "#D55E00"
 
-    # Fate: order_outcome L3 competing-risks scatter
     filled: str = "#009E73"
     partial: str = "#CC79A7"
     cancelled: str = "#E69F00"
@@ -99,7 +98,6 @@ class Palette:
     # take their side colour from bid/ask.
     hidden_trade: str = "#F0E442"  # Okabe–Ito yellow
 
-    # Neutral marks
     price_line: str = "#222222"
     reference_line: str = "#888888"
     rule: str = "#444444"
@@ -107,7 +105,6 @@ class Palette:
     spread_fill: str = "#9aa0a6"
     neutral: str = "#7f8c8d"
 
-    # Accents of the analytics faces
     series: str = "#5dade2"
     emphasis: str = "#e74c3c"
     threshold: str = "#f39c12"
@@ -117,7 +114,6 @@ class Palette:
     realized_spread: str = "#CC79A7"
 
 
-#: The palette :data:`~ob_analytics.visualization.DEFAULT_THEME` uses.
 DEFAULT_PALETTE: Palette = Palette()
 
 
@@ -125,7 +121,6 @@ DEFAULT_PALETTE: Palette = Palette()
 #: confidence in it: the surer the detection, the more solid the line.
 ICEBERG_CONFIDENCE_OPACITY: dict[str, float] = {"low": 0.35, "medium": 0.6, "high": 0.9}
 
-#: The opacity of a chain whose confidence is not one of the names above.
 _UNKNOWN_CONFIDENCE_OPACITY = 0.5
 
 

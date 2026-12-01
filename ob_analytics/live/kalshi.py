@@ -71,7 +71,6 @@ __all__ = [
 ]
 
 WS_URL = "wss://api.elections.kalshi.com/trade-api/ws/v2"
-# The path Kalshi's signature covers for the WebSocket handshake.
 WS_SIGN_PATH = "/trade-api/ws/v2"
 REST_MARKET_URL = "https://api.elections.kalshi.com/trade-api/v2/markets/{ticker}"
 KEYS_URL = "https://kalshi.com/account/profile"
@@ -84,7 +83,6 @@ _INSTALL_HINT = (
 # so a contract splits into hundredths.
 SIZE_STEP = 0.01
 
-# How long to wait for the opening book after subscribing.
 SNAPSHOT_TIMEOUT_SECONDS = 30.0
 
 _ONE = Decimal(1)
@@ -232,12 +230,9 @@ class KalshiSource:
     # Each change carries Kalshi's time, and the opening book the time Kalshi
     # sent it; the capture adds the receive time.
     clocks = Clocks.BOTH
-    # The capture writes depth.csv and trades.csv in the price-level format.
     replay_source = "depth_csv"
 
     def __init__(self, settings: KalshiSettings | None = None) -> None:
-        # Typed as the protocol's SourceSettings so the source satisfies it;
-        # _key() requires KalshiSettings by the time a capture connects.
         self.settings: SourceSettings = settings or KalshiSettings()
         self._ticker = ""
         self._ws: Any = None
@@ -256,17 +251,12 @@ class KalshiSource:
         # fixed-point sizes state the lot; a value off either makes it finer.
         self.recorded_grid = RecordedGrid()
 
-        # Diagnostics, written to meta.json.
         self.snapshot_levels = 0
         self.book_updates = 0
         self.trade_events = 0
-        # Trades Kalshi numbered but the capture never received.
         self.trades_missed = 0
         self.pre_snapshot_trades_skipped = 0
-        # Trades received that could not be parsed, and were left out.
         self.dropped = 0
-
-    # -- capability checks ---------------------------------------------------
 
     def preflight(self) -> None:
         """Raise now if the capture cannot run (SupportsPreflight).
@@ -285,8 +275,6 @@ class KalshiSource:
         private_key = getattr(self.settings, "private_key", None)
         if private_key is not None:
             _load_private_key(private_key.get_secret_value())
-
-    # -- snapshot -------------------------------------------------------------
 
     async def snapshot(self, config: CaptureConfig) -> AsyncIterator[EventDict]:
         """Subscribe and yield the opening book as absolute-size depth rows.
@@ -366,8 +354,6 @@ class KalshiSource:
         self.snapshot_levels = len(rows)
         return rows
 
-    # -- stream ---------------------------------------------------------------
-
     async def stream(
         self, config: CaptureConfig
     ) -> AsyncIterator[tuple[str, EventDict, Any]]:
@@ -389,8 +375,6 @@ class KalshiSource:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     return
-                # asyncio.timeout, not wait_for: on Python 3.11 wait_for can drop the
-                # cancel that stops this segment (see _runner._cancel_until_done).
                 try:
                     async with asyncio.timeout(min(remaining, 5.0)):
                         raw = await self._ws.recv()
@@ -535,14 +519,10 @@ class KalshiSource:
             self.trades_missed += seq - self._trade_seq - 1
         self._trade_seq = seq if self._trade_seq is None else max(seq, self._trade_seq)
 
-    # -- shutdown -------------------------------------------------------------
-
     async def shutdown_synthetic_events(self) -> AsyncIterator[EventDict]:
         """L2 price levels have no lifecycle to close: emit nothing."""
         for _ in ():
             yield {}
-
-    # -- internals ------------------------------------------------------------
 
     def _row(
         self,
@@ -655,8 +635,6 @@ class KalshiSource:
             self._ws_stack = None
             self._ws = None
 
-    # -- diagnostics ----------------------------------------------------------
-
     def diagnostics(self) -> dict[str, Any]:
         """Per-run counters for meta.json (SupportsDiagnostics)."""
         return {
@@ -701,10 +679,6 @@ def _int_or_none(value: Any) -> int | None:
         return None
 
 
-# ── Register this source ──────────────────────────────────────────────
-# Registered unconditionally (importing this module never imports websockets
-# or cryptography); a capture without the ``[kalshi]`` extra stops at
-# preflight with the install hint.
 from ob_analytics.sources import register_source
 
 register_source("kalshi", KalshiSource)

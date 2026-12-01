@@ -79,7 +79,6 @@ class CliOption:
 #: my_pkg.coinbase:CoinbaseSource``.
 ENTRY_POINT_GROUP = "ob_analytics.sources"
 
-#: Registry of source name → :class:`~ob_analytics.protocols.Source` class.
 SOURCES: Registry[str, type[Source]] = Registry("source")
 
 

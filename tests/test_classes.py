@@ -21,8 +21,8 @@ class TestBitstampLoader:
         """Write a minimal Bitstamp-format CSV and return its path."""
         csv = tmp_path / "orders.csv"
         ts1 = 1430441820000  # 2015-05-01 01:37:00 UTC in milliseconds
-        ts2 = ts1 + 10  # +10ms
-        ts3 = ts1 + 100  # +100ms
+        ts2 = ts1 + 10
+        ts3 = ts1 + 100
         rows = [
             f"100,{ts1},{ts1 - 1000},236.50,50000000,created,bid",
             f"200,{ts1},{ts1 - 1000},237.00,30000000,created,ask",
@@ -138,9 +138,7 @@ class TestDepthSummaryEngine:
             }
         )
         result = DepthSummaryEngine().compute(depth)
-        # best bid should be max(100, 102) = 102
         assert result["best_bid_price"].iloc[-1] == 102.00
-        # best ask should be min(200, 198) = 198
         assert result["best_ask_price"].iloc[-1] == 198.00
 
     def test_rejects_empty_dataframe(self):

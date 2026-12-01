@@ -62,9 +62,6 @@ def _bucketed(frame: pd.DataFrame, every: str, how, columns=None) -> pd.DataFram
     return out.reset_index()
 
 
-# ── Reading ───────────────────────────────────────────────────────────
-
-
 @pytest.mark.parametrize("table", TABLES)
 def test_batches_together_are_the_whole_table(saved, table):
     folder, whole = saved
@@ -120,9 +117,6 @@ def test_files_are_written_in_row_groups(saved, monkeypatch, tmp_path):
     save_data({"depth": whole["depth"]}, tmp_path)
     groups = pq.ParquetFile(tmp_path / "depth.parquet").metadata.num_row_groups
     assert groups == -(-len(whole["depth"]) // 1000)
-
-
-# ── Aggregating ───────────────────────────────────────────────────────
 
 
 @pytest.mark.parametrize("how", AGGREGATIONS)
@@ -188,9 +182,6 @@ def test_aggregate_rejects_bad_arguments(saved, kwargs, message):
         aggregate_by_time(folder, "trades", **arguments)
 
 
-# ── Errors at the call ────────────────────────────────────────────────
-
-
 @pytest.mark.parametrize(
     ("table", "kwargs", "message"),
     [
@@ -221,9 +212,6 @@ def test_a_file_with_no_version_warns_at_the_users_call(saved, tmp_path):
     legacy = [w for w in caught if "schema version" in str(w.message).lower()]
     assert legacy, [str(w.message) for w in caught]
     assert legacy[0].filename == __file__
-
-
-# ── Rebuilding the depth summary ──────────────────────────────────────
 
 
 def test_summarize_depth_file_matches_the_run(saved, tmp_path):

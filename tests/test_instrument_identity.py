@@ -43,11 +43,6 @@ from ob_analytics.lobster import LobsterLoader, LobsterSource
 _BASE_MS = 1_700_000_000_000  # arbitrary epoch-ms anchor
 
 
-# ---------------------------------------------------------------------------
-# Fixtures / helpers
-# ---------------------------------------------------------------------------
-
-
 def _write_lobster_message(directory: Path) -> Path:
     """Write a tiny headerless LOBSTER message file and return its path.
 
@@ -105,11 +100,6 @@ def _assert_identity(df: pd.DataFrame, *, venue, symbol) -> None:
             assert (df[col] == value).all()
 
 
-# ---------------------------------------------------------------------------
-# RunContext carries the identity
-# ---------------------------------------------------------------------------
-
-
 class TestRunContextIdentity:
     def test_defaults_are_none(self):
         ctx = RunContext()
@@ -120,11 +110,6 @@ class TestRunContextIdentity:
         ctx = RunContext(symbol="BTC/USD", venue="bitstamp")
         assert ctx.symbol == "BTC/USD"
         assert ctx.venue == "bitstamp"
-
-
-# ---------------------------------------------------------------------------
-# Bitstamp (L3 events)
-# ---------------------------------------------------------------------------
 
 
 class TestBitstampIdentity:
@@ -163,11 +148,6 @@ class TestBitstampIdentity:
         assert SYMBOL_COLUMN not in result.events.columns
 
 
-# ---------------------------------------------------------------------------
-# LOBSTER (L3 events)
-# ---------------------------------------------------------------------------
-
-
 class TestLobsterIdentity:
     def test_loader_tags_venue_and_symbol(self, lobster_message_file: Path):
         events = LobsterLoader(
@@ -197,11 +177,6 @@ class TestLobsterIdentity:
         _assert_identity(events, venue="nasdaq", symbol="AMZN")
 
 
-# ---------------------------------------------------------------------------
-# L2 depth CSV
-# ---------------------------------------------------------------------------
-
-
 class TestL2DepthIdentity:
     def test_loader_tags_venue_and_symbol(self, l2_depth_dir: Path):
         depth = DepthCsvLoader(venue="binance", symbol="BTC/USDT").load(l2_depth_dir)
@@ -222,11 +197,6 @@ class TestL2DepthIdentity:
             "depth_csv", ctx=RunContext(venue="binance", symbol="BTC/USDT")
         ).run(l2_depth_dir)
         _assert_identity(result.depth, venue="binance", symbol="BTC/USDT")
-
-
-# ---------------------------------------------------------------------------
-# CCXT capturer stamps identity on every emitted event
-# ---------------------------------------------------------------------------
 
 
 class _FakeExchange:
@@ -279,11 +249,6 @@ class TestCcxtIdentity:
         rows = asyncio.run(_collect())
         assert rows
         assert all(r["venue"] == "binance" and r["symbol"] == "BTC/USDT" for r in rows)
-
-
-# ---------------------------------------------------------------------------
-# Splitting a combined, multi-venue frame back apart
-# ---------------------------------------------------------------------------
 
 
 class TestGroupByInstrument:

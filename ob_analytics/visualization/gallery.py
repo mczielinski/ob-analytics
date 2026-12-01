@@ -70,7 +70,6 @@ __all__ = [
     "trading_halts_card",
 ]
 
-#: Views recognised by :func:`generate_gallery` / :func:`_project`.
 VIEWS = ("l2", "l3", "both", "comparison")
 
 
@@ -702,11 +701,6 @@ def trading_halts_card(trades: pd.DataFrame, halts: pd.DataFrame) -> PlotSpec:
     )
 
 
-# ---------------------------------------------------------------------------
-# View projection: GalleryModel -> gallery cards
-# ---------------------------------------------------------------------------
-
-
 @dataclass
 class _Panel:
     """One column within a gallery card: what to render and how to display it.
@@ -972,7 +966,6 @@ def generate_gallery(
             )
     loaded = frozenset(drawn) - unloaded.keys()
 
-    # Render each panel once and persist it under <backend>/<stem>.{png,html}.
     rendered_dirs: set[str] = set()
     logged: set[str] = set()
     for card in cards:
@@ -1165,8 +1158,8 @@ def _render_and_save(
 class _BackendStyle:
     """Per-backend display metadata for the gallery HTML."""
 
-    label: str  # human-readable name, e.g. "Plotly"
-    panel_cls: str  # CSS class for the panel div, e.g. "plotly-panel"
+    label: str
+    panel_cls: str
 
 
 _BACKEND_STYLES: dict[str, _BackendStyle] = {

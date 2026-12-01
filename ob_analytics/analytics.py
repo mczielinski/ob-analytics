@@ -350,11 +350,6 @@ def cancelled_orders(
     ).reset_index(drop=True)
 
 
-# ---------------------------------------------------------------------------
-# Order type classification
-# ---------------------------------------------------------------------------
-
-
 def set_order_types(events: pd.DataFrame, trades: pd.DataFrame) -> pd.DataFrame:
     """Determine limit order types.
 
@@ -503,7 +498,6 @@ def _order_types(
         default="unknown",
     )
     if warn:
-        # The caller of set_order_types.
         _warn_on_unknown_orders(int((kind == "unknown").sum()), stacklevel=4)
     return pd.Series(kind, index=ids, name="type")
 

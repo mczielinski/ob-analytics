@@ -81,8 +81,6 @@ ENTRY_POINT_GROUP = "ob_analytics.bar_rules"
 #: called — the same arrangement as :data:`~ob_analytics.metrics.METRICS`.
 BAR_RULES: Registry[str, BarRule] = Registry("bar rule")
 
-#: The columns :func:`bars` returns, in order (the contract
-#: :data:`ob_analytics.schemas.TABLES` holds under ``"bars"``).
 BAR_COLUMNS: tuple[str, ...] = BARS.names
 
 
@@ -139,9 +137,6 @@ def load_bar_rule_plugins(*, force: bool = False) -> list[str]:
     return load_plugins(ENTRY_POINT_GROUP, _register_entry_point, force=force)
 
 
-# ── The time rule ───────────────────────────────────────────────────
-
-
 class TimeRule:
     """A new bar every fixed span of the clock — classic OHLCV.
 
@@ -172,9 +167,6 @@ class TimeRule:
         # `frame` is in trade order, so factorising the floored timestamps
         # numbers the occupied spans 0, 1, 2, ... and drops the empty ones.
         return pd.factorize(floored)[0].astype(np.int64)
-
-
-# ── The counting rule ────────────────────────────────────────────────
 
 
 class TickRule:
@@ -208,9 +200,6 @@ class TickRule:
     def assign(self, frame: pd.DataFrame, threshold: int) -> np.ndarray:
         """Return the bar index of each trade: its position divided by *threshold*."""
         return np.arange(len(frame), dtype=np.int64) // threshold
-
-
-# ── The accumulation rules ───────────────────────────────────────────
 
 
 @dataclass
@@ -363,9 +352,6 @@ for _rule in (
     register_bar_rule(_rule)
 
 
-# ── The entry point ──────────────────────────────────────────────────
-
-
 def bars(
     trades: pd.DataFrame,
     *,
@@ -501,7 +487,6 @@ def bars(
     # type, so a caller can report exactly what cut the bars.
     out.attrs["bar_rule"] = bar_rule.name
     out.attrs["bar_threshold"] = threshold
-    # The bars keep the units of the trades, so they keep the steps too.
     for step in ("tick_size", "lot_size"):
         if step in trades.attrs:
             out.attrs[step] = trades.attrs[step]

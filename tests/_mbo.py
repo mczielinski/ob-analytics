@@ -11,7 +11,6 @@ import pandas as pd
 
 from ob_analytics.databento import DBN_PRICE_DIVISOR
 
-#: The stream's first instant, in nanoseconds since the epoch.
 T0 = 1_700_000_000_000_000_000
 
 

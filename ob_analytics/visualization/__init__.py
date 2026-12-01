@@ -61,11 +61,6 @@ from ob_analytics.visualization._theme import DEFAULT_THEME, PlotTheme
 # (lazily exposed via __getattr__ below) names them after their concepts.
 
 
-# ---------------------------------------------------------------------------
-# Unified dispatcher
-# ---------------------------------------------------------------------------
-
-
 def _accepts_theme(renderer: RendererFn) -> bool:
     """Whether *renderer* takes a ``theme`` keyword (by name or ``**kwargs``).
 
@@ -224,7 +219,6 @@ __all__ = [
     "RENDERERS",
     "FocusWindow",
     "Level",
-    # Themes / persistence
     "Palette",
     "PlotTheme",
     "RendererRegistry",
@@ -232,11 +226,8 @@ __all__ = [
     "busiest_window",
     "focus_window",
     "format_time_axis",
-    # Helpers users actually call
     "load_plot_backend_plugins",
-    # Dispatcher + registry
     "plot",
-    # One-line plotting from a PipelineResult
     "plot_result",
     "prepare",
     "register_plot_backend",

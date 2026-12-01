@@ -57,11 +57,6 @@ def toy() -> pd.DataFrame:
     return trades
 
 
-# ---------------------------------------------------------------------------
-# Shape: the same columns and the same conservation laws, whichever rule cut
-# ---------------------------------------------------------------------------
-
-
 class TestShape:
     @pytest.mark.parametrize("rule", RULES)
     def test_columns_and_order(self, toy: pd.DataFrame, rule: str) -> None:
@@ -129,11 +124,6 @@ class TestShape:
             bars(shuffled, rule="tick", threshold=4),
             bars(toy, rule="tick", threshold=4),
         )
-
-
-# ---------------------------------------------------------------------------
-# What each rule promises
-# ---------------------------------------------------------------------------
 
 
 class TestTimeRule:
@@ -259,11 +249,6 @@ class TestAccumulationRules:
             bars(toy, rule=rule, threshold=0)
 
 
-# ---------------------------------------------------------------------------
-# Defaults
-# ---------------------------------------------------------------------------
-
-
 class TestDefaultThreshold:
     @pytest.mark.parametrize("rule", RULES)
     def test_lands_near_the_target(self, rule: str) -> None:
@@ -294,11 +279,6 @@ class TestDefaultThreshold:
 
         assert out.attrs["bar_rule"] == rule
         assert out.attrs["bar_threshold"] is not None
-
-
-# ---------------------------------------------------------------------------
-# Trade signs
-# ---------------------------------------------------------------------------
 
 
 class TestTradeSigns:
@@ -340,11 +320,6 @@ class TestTradeSigns:
             bars(toy, rule="tick", threshold=4, sign_method="bvc")
 
 
-# ---------------------------------------------------------------------------
-# Input validation
-# ---------------------------------------------------------------------------
-
-
 class TestValidation:
     def test_unknown_rule_lists_the_registered_ones(self, toy: pd.DataFrame) -> None:
         with pytest.raises(KeyError, match="volume"):
@@ -366,11 +341,6 @@ class TestValidation:
         assert len(out) == 1
         assert out["n_trades"].iloc[0] == 1
         assert out["open"].iloc[0] == out["close"].iloc[0] == 100
-
-
-# ---------------------------------------------------------------------------
-# The registry
-# ---------------------------------------------------------------------------
 
 
 class TestRegistry:
@@ -423,11 +393,6 @@ class TestRegistry:
 
         with pytest.raises(ConfigError, match="bar indices"):
             bars(toy, rule="truncating")
-
-
-# ---------------------------------------------------------------------------
-# The gallery face
-# ---------------------------------------------------------------------------
 
 
 class TestFace:

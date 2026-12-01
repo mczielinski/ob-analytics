@@ -51,7 +51,6 @@ class TestPlotResult:
             plot_result(result, "roll_spread", "L2")
 
     def test_override_flows_to_prepare(self, result: PipelineResult) -> None:
-        # A prepare kwarg passes through (col_bias is real since §3.5).
         assert drawn(plot_result(result, "depth_heatmap", col_bias=0.1))
 
     def test_plotly_backend(self, result: PipelineResult) -> None:
@@ -117,7 +116,7 @@ class TestQueuePositionFace:
         # rank 1 (front of queue) must sit at the TOP -> inverted y-axis.
         ax = plot_result(result, "queue_position").axes[0]
         lo, hi = ax.get_ylim()
-        assert lo > hi  # inverted
+        assert lo > hi
         assert "rank" in ax.get_ylabel().lower()
 
     def test_matplotlib_draws_each_order_as_its_own_step_path(

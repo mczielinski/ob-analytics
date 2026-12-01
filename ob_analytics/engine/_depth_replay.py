@@ -50,11 +50,6 @@ META_SIZE = 5
 """Length of ``meta``."""
 
 
-# The crossed-touch rule lives in this file, beside the loops that call it.
-# numba caches each compiled function on disk and checks only its own file
-# for changes, so a rule kept in another file could go stale in the cache.
-
-
 @compiled
 def crossed_prefix_counts(
     bid_prices: np.ndarray,

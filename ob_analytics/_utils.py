@@ -34,11 +34,6 @@ from ob_analytics.schemas import (
 _UNSET: Any = object()
 
 
-# ---------------------------------------------------------------------------
-# DataFrame validation
-# ---------------------------------------------------------------------------
-
-
 def validate_non_empty(df: pd.DataFrame, context: str) -> None:
     """Raise :class:`ConfigError` if *df* is empty."""
     if df.empty:
@@ -63,19 +58,6 @@ def require_per_order_events(events: pd.DataFrame, context: str) -> None:
             "the data with an L3 source, such as Bitstamp, LOBSTER or "
             "Databento MBO."
         )
-
-
-# ---------------------------------------------------------------------------
-# Price / tick conversions (issue #155)
-# ---------------------------------------------------------------------------
-#
-# Canonical prices are stored as a whole number of ticks (``int64``) plus a
-# per-instrument ``tick_size`` (see ``ob_analytics.config.PipelineConfig`` and
-# ``docs/schema.md``).  Loaders convert a raw quote-currency price to ticks on
-# the way in; writers and the display layer convert back.  Keeping the exact
-# integer here — rather than a float in the quote currency — is what removes the
-# float rounding that made small-tick and 0-1 instruments show crossed levels
-# that were not real (issue #155).
 
 
 # A price on a tick grid and a size on a lot grid are the same arithmetic: a
@@ -166,10 +148,6 @@ def finite_floats(values: object, what: str, where: str | None = None) -> np.nda
     return arr
 
 
-# ---------------------------------------------------------------------------
-# Reading files
-# ---------------------------------------------------------------------------
-#
 # A reader handed a bad file raises ConfigError and never returns a frame
 # built from it.  These helpers hold the checks every CSV reader shares, so a
 # reader names its columns and leaves the refusing to them.
@@ -506,26 +484,6 @@ def ticks_to_price_if_integer(
     return ticks_to_price(prices.to_numpy(), tick_size, decimals=decimals)
 
 
-# ---------------------------------------------------------------------------
-# Size / lot conversions (issue #226)
-# ---------------------------------------------------------------------------
-#
-# Sizes follow prices: a canonical ``volume`` or ``fill`` is a whole number of
-# lots (``int64``) plus a per-instrument ``lot_size``, the same shape #155 gave
-# prices.  The reason is the same one, and it was found the same way.  A float
-# size is not closed under the arithmetic the depth engine does to it: the
-# per-level volume is a running sum of adds, cancels and fills, and when the
-# last order leaves a level the float sum does not return to exactly zero.  It
-# lands on dust such as ``5.55e-17``, the level stays "live", and the level is
-# reported as the best bid or ask ahead of the real one.  On the bundled
-# Bitstamp sample that corrupted the best bid on 8.2% of rows and the best ask
-# on 9.6%.  Integer lots cancel exactly, so the level empties or it does not.
-#
-# This is also what the conventions the schema already follows do: Databento
-# carries ``size`` as an integer and rejects a fractional one outright, and a
-# Nautilus ``Quantity`` is fixed-point with an integer ``raw``.
-
-
 def lot_multiplier(lot_size: float) -> int | None:
     """Return ``round(1 / lot_size)`` when the lot is a reciprocal integer.
 
@@ -598,10 +556,6 @@ def lots_to_size(
     return _from_steps(lots, lot_size, decimals)
 
 
-# ---------------------------------------------------------------------------
-# Settings in the instrument's own units
-# ---------------------------------------------------------------------------
-#
 # A user states a size in the instrument's units (BTC, shares, contracts) and
 # a price in the quote currency, whichever frame the setting is applied to.
 # A pipeline result stores whole lots and ticks; a display frame stores floats
@@ -702,11 +656,6 @@ def decimal_places(values: object) -> int | None:
     return None
 
 
-# ---------------------------------------------------------------------------
-# Empty frames
-# ---------------------------------------------------------------------------
-
-
 def empty_trades() -> pd.DataFrame:
     """Return a zero-row trades DataFrame typed as :data:`~ob_analytics.schemas.TRADE_DTYPES`.
 
@@ -746,18 +695,6 @@ def attach_ingest_seq(frame: pd.DataFrame, *, start: int = 0) -> pd.DataFrame:
     frame[INGEST_SEQ_COLUMN] = np.arange(start, start + len(frame), dtype="int64")
     return frame
 
-
-# ---------------------------------------------------------------------------
-# Timestamp conversions
-# ---------------------------------------------------------------------------
-#
-# The canonical time model (issue #154) is tz-aware UTC nanoseconds:
-# ``datetime64[ns, UTC]`` (Arrow ``timestamp[ns, tz=UTC]``).  Every loader
-# builds its clocks through these helpers, so frames from different venues sit
-# on one clock.  The conversion functions below take a source's native
-# representation (integer epoch, or session-relative seconds after midnight)
-# and land it on that shared clock; the inverses reverse the process for the
-# round-trip writers.
 
 # Nanoseconds per unit: ``datetime_to_epoch`` takes the int64 ns count from
 # :func:`epoch_ns` and divides by this to land in the requested unit.
@@ -1005,11 +942,6 @@ def taker_codes(takers: pd.Series) -> np.ndarray:
     return codes
 
 
-# ---------------------------------------------------------------------------
-# Reading an input one window at a time
-# ---------------------------------------------------------------------------
-
-
 def window_labels(
     timestamps: pd.Series,
     windows: list[tuple[pd.Timestamp | None, pd.Timestamp | None]],
@@ -1041,7 +973,6 @@ class FrameFiles:
     def __init__(self, folder: Path) -> None:
         folder.mkdir(parents=True, exist_ok=True)
         self._folder = folder
-        #: Rows saved under each number and not yet taken.
         self.rows: dict[int, int] = {}
 
     def _file(self, number: int) -> Path:

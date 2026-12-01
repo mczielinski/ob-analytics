@@ -91,9 +91,6 @@ def test_validate_trades_df_rejects_missing():
         schemas.validate_trades_df(pd.DataFrame({"price": [1.0]}))
 
 
-# ── On-disk schema version ────────────────────────────────────────────
-
-
 def _canonical_events() -> pd.DataFrame:
     """A tiny events frame in the canonical Arrow-native dtypes.
 

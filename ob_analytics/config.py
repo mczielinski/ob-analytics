@@ -251,7 +251,6 @@ class PipelineConfig(_Settings):
 
     model_config = {"frozen": True, "extra": "forbid"}
 
-    # ── Price / volume precision ──────────────────────────────────────────
     tick_size: float = Field(
         default=0.01,
         gt=0,
@@ -302,7 +301,6 @@ class PipelineConfig(_Settings):
             "size grid is ``lot_size``, not this."
         ),
     )
-    # ── Sequence / ordering keys ──────────────────────────────────────────
     track_sequence: bool = Field(
         default=False,
         description=(
@@ -315,7 +313,6 @@ class PipelineConfig(_Settings):
         ),
     )
 
-    # ── Depth metrics ─────────────────────────────────────────────────────
     depth_bps: int = Field(
         default=25,
         gt=0,

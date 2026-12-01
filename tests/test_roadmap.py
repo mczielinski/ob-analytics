@@ -61,11 +61,6 @@ def test_epic_counts_the_work(graph, config):
     assert "5 are waiting on something" in body
 
 
-# ---------------------------------------------------------------------------
-# Helpers: build a config from TOML text, and read a rendered diagram back.
-# ---------------------------------------------------------------------------
-
-
 def write_config(tmp_path: Path, toml_text: str):
     """Load a config from TOML written for one test."""
     path = tmp_path / "roadmap-groups.toml"
@@ -767,11 +762,6 @@ def test_a_write_carries_the_prose_as_it_is_at_the_write(config):
     assert "## Where the work stands" in flaky.bodies[124]
 
 
-# ---------------------------------------------------------------------------
-# What to pick up next: derived, so that no one has to write it down
-# ---------------------------------------------------------------------------
-
-
 def next_up(body: str) -> str:
     """The "what to pick up next" section of a rendered epic body."""
     return (
@@ -907,11 +897,6 @@ def test_a_hold_on_an_issue_no_diagram_draws_is_reported(tmp_path):
     )
 
     assert unknown_holds(config) == ["a hold names #999, which no diagram draws"]
-
-
-# ---------------------------------------------------------------------------
-# Guards: prose that says where the work stands goes stale, so it is refused
-# ---------------------------------------------------------------------------
 
 
 def test_an_issue_number_in_hand_written_prose_is_found(graph):

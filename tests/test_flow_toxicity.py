@@ -23,8 +23,6 @@ from ob_analytics.flow_toxicity import (
 )
 from ob_analytics.visualization import prepare
 
-# ── Helpers ──────────────────────────────────────────────────────────
-
 
 def _trades(directions, volumes=None, prices=None, base_sec_offsets=None):
     """Build a minimal trades DataFrame."""
@@ -44,9 +42,6 @@ def _trades(directions, volumes=None, prices=None, base_sec_offsets=None):
             "direction": directions,
         }
     )
-
-
-# ── VPIN ─────────────────────────────────────────────────────────────
 
 
 @pytest.mark.filterwarnings("ignore::UserWarning")
@@ -79,7 +74,7 @@ class TestComputeVpin:
         # second gets 1.0 (incomplete, not in output)
         trades = _trades(["buy"], volumes=[3.0])
         result = vpin(trades, bucket_volume=2.0).table
-        assert len(result) == 1  # only one complete bucket
+        assert len(result) == 1
         assert abs(result.iloc[0]["vpin"] - 1.0) < 1e-10
 
     def test_output_columns(self):
@@ -168,9 +163,6 @@ class TestComputeVpin:
         trades = _trades(["buy", "sell"], base_sec_offsets=[0, 100 * 365 * 86_400])
         with pytest.raises(ValueError, match="MAX_VOLUME_BUCKETS.*time span"):
             vpin(trades)
-
-
-# ── Kyle's Lambda ────────────────────────────────────────────────────
 
 
 class TestComputeKyleLambda:
@@ -321,9 +313,6 @@ class TestKyleLambdaSigning:
         )
 
         assert (result.table["signed_volume"] > 0).all()
-
-
-# ── Robustness diagnostics (#119) ────────────────────────────────────
 
 
 def _busy_tape(n_windows: int = 200, seed: int = 1) -> pd.DataFrame:
@@ -617,9 +606,6 @@ class TestBundledSampleDiagnostics:
         assert fit.diagnostics == ()
 
 
-# ── Trade Imbalance ──────────────────────────────────────────────────
-
-
 class TestTradeImbalance:
     def test_output_columns(self):
         """Returns expected columns."""
@@ -777,8 +763,6 @@ class TestOneWindowAnchor:
         assert imbalance["trade_imbalance"].iloc[1] == -1.0
 
 
-# ── Visualization ────────────────────────────────────────────────────
-
 import matplotlib
 
 matplotlib.use("Agg")
@@ -801,7 +785,7 @@ class TestFlowToxicityPlots:
         fit = vpin(trades, bucket_volume=2.0)
         # Two trades a bucket: below the card's floor, so lower it to draw.
         fig = plot("vpin", **prepare.vpin(fit, min_trades=1))
-        assert drawn(fig)["rectangle"] == len(fit.table)  # a bar for each bucket
+        assert drawn(fig)["rectangle"] == len(fit.table)
 
     @pytest.mark.parametrize(
         "fit",
@@ -834,7 +818,7 @@ class TestFlowToxicityPlots:
         )
         imbalance_df = trade_imbalance(trades, window="1min")
         fig = plot("trade_imbalance", **prepare.trade_imbalance(imbalance_df))
-        assert drawn(fig)["rectangle"] == len(imbalance_df)  # a bar for each window
+        assert drawn(fig)["rectangle"] == len(imbalance_df)
 
     def test_plot_trade_imbalance_with_price_overlay(self):
         """plot_trade_imbalance with trades overlay returns a Figure."""
@@ -861,5 +845,4 @@ class TestFlowToxicityPlots:
         )
         result = kyle_lambda(trades, window="5min")
         fig = plot("kyle_lambda", **prepare.kyle_lambda(result))
-        # A point for each window in the regression.
         assert drawn(fig)["pathcollection"] == len(result.table)

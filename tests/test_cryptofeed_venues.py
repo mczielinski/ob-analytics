@@ -24,7 +24,6 @@ pytestmark = pytest.mark.skipif(
     reason="cryptofeed extra not installed",
 )
 
-#: Venue time of the first stream message, in epoch seconds.
 T0 = 1_791_000_000.0
 
 #: SHA-256 of cryptofeed's ``IndependentReserve._snapshot`` source, the same in

@@ -37,7 +37,7 @@ class TestSetOrderTypes:
         events = _events(
             (1, 10, "created", "bid", 100, 5),
         )
-        trades = _trades()  # no trades at all
+        trades = _trades()
         result = set_order_types(events, trades)
         assert (result[result["id"] == 10]["type"] == "resting-limit").all()
 
@@ -57,7 +57,7 @@ class TestSetOrderTypes:
             (1, 10, "created", "bid", 100, 5),
             (2, 10, "deleted", "bid", 100, 5),  # same volume
         )
-        trades = _trades()  # no trades
+        trades = _trades()
         result = set_order_types(events, trades)
         assert (result[result["id"] == 10]["type"] == "cancelled-limit").all()
 

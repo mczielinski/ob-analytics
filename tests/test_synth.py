@@ -50,9 +50,6 @@ def _run_pipeline(session: SynthSession):
     ).run(path=None)
 
 
-# ── (a) Determinism ───────────────────────────────────────────────────
-
-
 def test_same_seed_is_byte_identical():
     a = _session()
     b = _session()
@@ -86,9 +83,6 @@ def test_kwargs_override_config():
     session = generate_session(seed=5, duration=30.0)
     assert session.config.seed == 5
     assert session.config.duration == 30.0
-
-
-# ── (b) Schema conformance + pipeline flow ────────────────────────────
 
 
 def test_events_conform_to_schema():
@@ -127,7 +121,6 @@ def test_runs_through_full_pipeline():
     assert len(result.depth) > 0
     assert len(result.depth_summary) > 0
     assert "aggressiveness_bps" in result.events.columns
-    # Depth (price-level resting volume) is never negative.
     assert (result.depth["volume"] >= 0).all()
     # The reconstructed touch is never crossed for this matched book.
     ds = result.depth_summary
@@ -150,9 +143,6 @@ def test_price_level_volume_non_negative():
     events = _session().events
     depth = price_level_volume(events)
     assert (depth["volume"] >= 0).all()
-
-
-# ── (c) Structural invariants ─────────────────────────────────────────
 
 
 def test_no_negative_volume_or_fill():
@@ -215,7 +205,6 @@ def test_changed_deleted_reference_a_prior_created():
 
 def test_lifecycle_integrity():
     events = _session().events
-    # Exactly one created per order.
     created_counts = events[events["action"] == "created"].groupby("id").size()
     assert (created_counts == 1).all()
     # At most one deleted, and it is the order's final event.
@@ -269,9 +258,6 @@ def test_lifecycle_outcomes_are_varied():
     assert {"filled", "cancelled"} <= outcomes
 
 
-# ── Arrival processes ─────────────────────────────────────────────────
-
-
 def test_hawkes_arrivals_valid_and_flow():
     session = _session(
         seed=3, arrival_process="hawkes", hawkes_excitation=0.6, hawkes_decay=1.5
@@ -289,9 +275,6 @@ def test_hawkes_clusters_more_than_poisson():
         seed=8, arrival_process="hawkes", hawkes_excitation=0.7, hawkes_decay=2.0
     )
     assert len(hawkes.events) > len(poisson.events)
-
-
-# ── Optional injections (off by default) ──────────────────────────────
 
 
 def test_injections_off_by_default():
@@ -318,9 +301,6 @@ def test_toxic_flow_injection_valid_and_flows():
     _run_pipeline(toxic)
     # Toxic sweeps consume more, so total traded volume rises.
     assert toxic.trades["volume"].sum() > baseline.trades["volume"].sum()
-
-
-# ── Config validation and edge cases ──────────────────────────────────
 
 
 def test_config_is_frozen():

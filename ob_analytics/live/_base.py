@@ -28,10 +28,6 @@ from ob_analytics.config import InstrumentGrid
 from ob_analytics.exceptions import ObAnalyticsError
 from ob_analytics.protocols import Clocks, Source
 
-# ---------------------------------------------------------------------------
-# Data shapes
-# ---------------------------------------------------------------------------
-
 
 class UnmappedMessageError(ObAnalyticsError, ValueError):
     """A book message a live source could not apply to its book.
@@ -61,10 +57,10 @@ class CaptureConfig:
     what replaced the former untyped ``extras`` dict.
     """
 
-    pair: str  # venue-specific symbol, e.g. "btcusd"
+    pair: str
     out_dir: Path
     minutes: float = 10.0
-    keep_raw: bool = True  # write raw.jsonl alongside parsed CSVs
+    keep_raw: bool = True
     #: Start a new segment after the current one has been current for this
     #: many minutes (``None``: never on time).
     #: Used by :func:`~ob_analytics.live.run_capture` only.
@@ -162,11 +158,6 @@ class VenueClockCount:
         if self.without_venue_time and not self.with_venue_time:
             return Clocks.RECEIVE_ONLY
         return Clocks.BOTH
-
-
-# ---------------------------------------------------------------------------
-# Book state shared by the live sources
-# ---------------------------------------------------------------------------
 
 
 class OpenOrders(dict[Any, tuple[float, str, float]]):
@@ -372,11 +363,6 @@ class RecordedGrid:
         }
 
 
-# ---------------------------------------------------------------------------
-# Sink: how the runner persists what a capturer yields
-# ---------------------------------------------------------------------------
-
-
 @runtime_checkable
 class CaptureSink(Protocol):
     """Write target for a capture run.
@@ -394,11 +380,6 @@ class CaptureSink(Protocol):
     def write_trade(self, event: EventDict) -> None: ...
     def write_raw(self, frame: Any) -> None: ...
     def finalize(self, result: CaptureResult) -> None: ...
-
-
-# ---------------------------------------------------------------------------
-# The capturer protocol
-# ---------------------------------------------------------------------------
 
 
 @runtime_checkable

@@ -17,9 +17,6 @@ from ob_analytics.exceptions import ConfigError, ObAnalyticsError
 BASE = pd.Timestamp("2015-05-01 00:00:00", tz="UTC")
 
 
-# ── Helpers ──────────────────────────────────────────────────────────
-
-
 def _trades(prices, directions, volumes=None, offsets=None):
     """Build a minimal trades frame; *offsets* are seconds from BASE."""
     n = len(prices)
@@ -62,9 +59,6 @@ def _whole_units(frame):
     """
     frame.attrs.update(tick_size=1.0, lot_size=1.0)
     return frame
-
-
-# ── Effective / realized spread and price impact ─────────────────────
 
 
 class TestTransactionCosts:
@@ -364,9 +358,6 @@ class TestTransactionCosts:
             transaction_costs(trades, quotes, sign_method="bvc")
 
 
-# ── Session summary ──────────────────────────────────────────────────
-
-
 class TestCostSummary:
     def test_weighted_by_trade_size(self):
         """A 9-unit trade counts nine times as much as a 1-unit trade.
@@ -409,9 +400,6 @@ class TestCostSummary:
     def test_missing_column_raises(self):
         with pytest.raises(ConfigError, match="effective_spread"):
             cost_summary(pd.DataFrame({"timestamp": [BASE]}))
-
-
-# ── Amihud ───────────────────────────────────────────────────────────
 
 
 class TestAmihud:
@@ -464,9 +452,6 @@ class TestAmihud:
     def test_empty_trades_raise(self):
         with pytest.raises(ObAnalyticsError):
             amihud(_trades([], []))
-
-
-# ── Roll ─────────────────────────────────────────────────────────────
 
 
 class TestRollSpread:
@@ -643,9 +628,6 @@ class TestRollSpread:
             roll_spread(_trades([], []))
 
 
-# ── On the bundled sample ────────────────────────────────────────────
-
-
 class TestBundledSample:
     """Every measure runs on the bundled Bitstamp capture (issue #110)."""
 
@@ -692,9 +674,6 @@ class TestBundledSample:
         assert roll.iloc[0]["autocovariance"] > 0
         assert roll.iloc[0]["autocorrelation"] > 0
         assert np.isnan(roll.iloc[0]["roll_spread"])
-
-
-# ── Units: integer ticks and lots report the same as display floats ──
 
 
 TICK, LOT = 0.01, 1e-8

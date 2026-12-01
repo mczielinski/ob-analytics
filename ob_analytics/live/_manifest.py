@@ -35,7 +35,6 @@ from ob_analytics.capture_record import read_fields
 from ob_analytics.exceptions import ConfigError
 
 MANIFEST_NAME = "manifest.json"
-#: What the manifest's ``format`` field says, so a reader knows the file.
 CAPTURE_FORMAT = "ob-analytics-capture"
 #: Version of the directory layout and manifest fields.  A reader refuses a
 #: version it does not know.
@@ -293,8 +292,6 @@ class CaptureManifest:
     segments: list[Segment] = field(default_factory=list)
     gaps: list[Gap] = field(default_factory=list)
 
-    # -- totals -------------------------------------------------------------
-
     @property
     def dropped(self) -> int:
         """Messages the sources could not use, across every segment."""
@@ -318,8 +315,6 @@ class CaptureManifest:
     def unfinished(self) -> list[Segment]:
         """Segments a dead capture process left open (closed by the restart)."""
         return [s for s in self.segments if s.end_reason is EndReason.UNFINISHED]
-
-    # -- serialisation ------------------------------------------------------
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -394,8 +389,6 @@ class CaptureManifest:
         tmp.write_text(redact(json.dumps(self.to_dict(), indent=2)))
         os.replace(tmp, root / MANIFEST_NAME)
 
-    # -- building -----------------------------------------------------------
-
     def next_segment_name(self) -> str:
         return f"seg-{len(self.segments) + 1:04d}"
 
@@ -461,8 +454,6 @@ class CaptureManifest:
             if s.stream_started is not None:
                 found = s
         return found
-
-    # -- reading ------------------------------------------------------------
 
     @property
     def open_segments(self) -> list[Segment]:

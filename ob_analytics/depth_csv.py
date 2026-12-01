@@ -112,7 +112,6 @@ __all__ = [
     "DepthCsvWriter",
 ]
 
-# ── Column-spelling tolerance ─────────────────────────────────────────
 
 _TIMESTAMP_COLUMNS: tuple[str, ...] = ("timestamp", "time", "ts")
 # The venue's own time, when the capture recorded one (every live capture
@@ -232,9 +231,6 @@ def _to_lots(raw_size: pd.Series, cfg: PipelineConfig, where: str) -> np.ndarray
     )
 
 
-# ── DepthCsvLoader ─────────────────────────────────────────────────────
-
-
 class DepthCsvLoader:
     """Load a price-level depth stream into the canonical depth frame.
 
@@ -256,7 +252,6 @@ class DepthCsvLoader:
         instrument.  With neither, the frame is left untagged.
     """
 
-    #: Depth-file basenames tried when *path* is a directory (in order).
     _DEPTH_NAMES: tuple[str, ...] = (DEPTH_NAME, "depth_updates.csv", "l2.csv")
 
     def __init__(
@@ -272,7 +267,6 @@ class DepthCsvLoader:
         self._venue = venue
         self._symbol = symbol
 
-    #: How many rows :meth:`load_windows` reads from the file at a time.
     read_size: int = 250_000
 
     def load(self, path: str | Path) -> pd.DataFrame:
@@ -412,11 +406,7 @@ class DepthCsvLoader:
         cfg, fmt = self._config, self._settings
         unit = _time_unit(fmt, file)
         timestamp = checked_times(raw[ts_col], unit, "timestamp", where)
-        # Canonical price is integer ticks (issue #155): scale the raw feed
-        # price to the quote currency, then convert to ticks.
         price = _to_ticks_on_grid(raw[price_col], cfg, fmt.price_divisor, where)
-        # Canonical size is integer lots (issue #226); the raw feed carries a
-        # base-asset float, so convert on the way in.
         volume = pd.Series(_to_lots(raw[vol_col], cfg, where), index=raw.index)
         direction = (
             raw[side_col].astype(str).str.strip().str.lower().map(_SIDE_TO_DIRECTION)
@@ -441,8 +431,6 @@ class DepthCsvLoader:
         origin_col = _first_present(raw.columns, (ORIGIN_COLUMN,))
         if origin_col is not None:
             depth[ORIGIN_COLUMN] = raw[origin_col].astype("string").array
-        # Carry the venue sequence (nullable Int64) when the capture recorded
-        # one and tracking is on.
         if cfg.track_sequence:
             seq_col = _first_present(raw.columns, _SEQUENCE_COLUMNS)
             if seq_col is not None:
@@ -500,9 +488,6 @@ class DepthCsvLoader:
                 f"found in {p}."
             )
         raise FileNotFoundError(f"DepthCsvLoader: path does not exist: {path}")
-
-
-# ── DepthCsvTradeReader ─────────────────────────────────────────────────────
 
 
 class DepthCsvTradeReader:
@@ -567,10 +552,7 @@ class DepthCsvTradeReader:
         timestamp = checked_times(
             raw[ts_col], _time_unit(fmt, file), "timestamp", where
         )
-        # Trade prints share the depth grid: integer ticks (issue #155).
         price = _to_ticks_on_grid(raw[price_col], cfg, fmt.price_divisor, where)
-        # Canonical size is integer lots (issue #226); the raw feed carries a
-        # base-asset float, so convert on the way in.
         volume = pd.Series(_to_lots(raw[vol_col], cfg, where), index=raw.index)
         direction = self._read_direction(raw, where)
 
@@ -582,7 +564,6 @@ class DepthCsvTradeReader:
                 "price": price,
                 "volume": volume.to_numpy(),
                 "direction": direction,
-                # No order identity on a price-level feed.
                 "maker_event_id": na,
                 "taker_event_id": na.copy(),
                 "maker": na.copy(),
@@ -628,9 +609,6 @@ class DepthCsvTradeReader:
         base = p.parent if p.is_file() else p
         candidate = base / TRADES_NAME
         return candidate if candidate.exists() else None
-
-
-# ── DepthCsvWriter ────────────────────────────────────────────────────
 
 
 class DepthCsvWriter:
@@ -704,8 +682,6 @@ class DepthCsvWriter:
             clocks["exchange_timestamp"] = datetime_to_epoch(
                 depth["exchange_timestamp"], unit
             )
-        # The capture's own columns, when the frame carries them: the venue
-        # sequence, and which part of the capture wrote each row.
         kept = {
             column: depth[column].array
             for column in (SEQUENCE_COLUMN, ORIGIN_COLUMN)
@@ -715,11 +691,9 @@ class DepthCsvWriter:
             {
                 **clocks,
                 "direction": depth["direction"].astype(str),
-                # Restore the raw feed price from integer ticks (issue #155).
                 "price": (
                     ticks_to_price(depth["price"], cfg.tick_size) * fmt.price_divisor
                 ).round(cfg.price_decimals),
-                # Restore the base-asset float from integer lots (#226).
                 "volume": lots_to_size(
                     depth["volume"],
                     self._config.lot_size,
@@ -744,7 +718,6 @@ class DepthCsvWriter:
         out = pd.DataFrame(
             {
                 "timestamp": datetime_to_epoch(trades["timestamp"], unit),
-                # Restore the raw feed price from integer ticks (issue #155).
                 "price": (
                     ticks_to_price(trades["price"], cfg.tick_size) * fmt.price_divisor
                 ).round(cfg.price_decimals),
@@ -759,9 +732,6 @@ class DepthCsvWriter:
             }
         )
         out.to_csv(dest, index=False)
-
-
-# ── DepthCsvSource descriptor ─────────────────────────────────────────
 
 
 @dataclass
@@ -781,12 +751,9 @@ class DepthCsvSource:
 
     name: str = "depth_csv"
     level: Level = Level.L2
-    # A price-level feed: the venue's total size at each price.
     feed_type: FeedType = FeedType.PRICE_LEVELS
     # Price levels carry no order identity, so no order of a trade is named.
     trade_attribution: TradeAttribution = TradeAttribution.NONE
-    # How the files encode timestamps and prices (DepthCsvSettings).  Declared
-    # as the base type the ``Source`` protocol states, as every source does.
     settings: SourceSettings = field(default_factory=DepthCsvSettings)
     # A cent tick and satoshi lots; a capture's record gives its own.
     grid: InstrumentGrid = field(default_factory=InstrumentGrid)
@@ -814,8 +781,6 @@ class DepthCsvSource:
         )
 
 
-# ── Register this source ──────────────────────────────────────────────
-# Registration runs at the bottom, after ``DepthCsvSource`` is defined.
 from ob_analytics.sources import register_source
 
 register_source("depth_csv", DepthCsvSource)

@@ -83,9 +83,6 @@ def _refuses(read: Callable[[Path], Any], folder: Path) -> None:
             read(folder)
 
 
-# ── CSV readers ───────────────────────────────────────────────────────
-
-
 @dataclass(frozen=True)
 class CsvReader:
     """A reader of one CSV file, and a valid file for it.
@@ -272,10 +269,6 @@ def test_a_file_cut_inside_a_row_is_refused(csv_reader, data) -> None:
         _refuses(reader.read, folder)
 
 
-# ── DBN ───────────────────────────────────────────────────────────────
-
-
-#: The size of one DBN MBO record, in bytes.
 _MBO_RECORD = 56
 
 
@@ -326,9 +319,6 @@ def test_a_dbn_file_that_is_not_dbn_is_refused(dbn_file, noise: bytes) -> None:
         _refuses(_dbn_read, folder)
 
 
-# ── Parquet ───────────────────────────────────────────────────────────
-
-
 @pytest.fixture(scope="module")
 def parquet_folder(tmp_path_factory) -> Path:
     """A folder ``save_data`` wrote, which ``load_data`` reads."""
@@ -345,9 +335,6 @@ def test_a_cut_parquet_file_is_refused(parquet_folder, data) -> None:
     cut = data.draw(st.integers(0, len(raw) - 1), label="bytes kept")
     with _broken(parquet_folder, "depth.parquet", raw[:cut]) as folder:
         _refuses(load_data, folder)
-
-
-# ── manifest.json ─────────────────────────────────────────────────────
 
 
 def _manifest() -> dict[str, Any]:

@@ -74,11 +74,6 @@ def test_plugin_metric_is_discovered_through_entry_points(
     assert isinstance(metrics.get_metric("spread_width"), SpreadWidthMetric)
 
 
-# ---------------------------------------------------------------------------
-# Running a registered metric over a run
-# ---------------------------------------------------------------------------
-
-
 def test_result_computes_one_registered_metric(result, restore_registries):
     metrics.register_metric(SpreadWidthMetric())
 
@@ -129,11 +124,6 @@ def test_result_metrics_skips_a_metric_that_does_not_apply_to_the_level(
     computed = l2_result.metrics()
 
     assert sorted(computed) == ["spread_width"]
-
-
-# ---------------------------------------------------------------------------
-# The metric as a plot: gallery panel + concept listing
-# ---------------------------------------------------------------------------
 
 
 class BrokenMetric:
@@ -249,11 +239,6 @@ def test_result_plots_a_registered_metric(result, restore_registries):
     fig = result.plot("spread_width")
 
     assert drawn(fig) == {"line": len(result.depth_summary)}
-
-
-# ---------------------------------------------------------------------------
-# The headline acceptance: a plug-in metric runs and plots, no core edit
-# ---------------------------------------------------------------------------
 
 
 def test_plugin_metric_runs_and_plots_from_the_public_api(
