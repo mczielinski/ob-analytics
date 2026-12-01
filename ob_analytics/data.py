@@ -24,6 +24,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from ob_analytics._registry import Registry, load_plugins
+from ob_analytics._warnings import warn_at_caller
 from ob_analytics.config import PipelineConfig, instrument_fields
 from ob_analytics.exceptions import ConfigError, UnknownNameError
 from ob_analytics.protocols import DataWriter, FeedDeclarations, Level, WriteTarget
@@ -509,21 +510,15 @@ def _read_versioned_parquet(path: Path) -> pd.DataFrame:
             f"{path} is not a Parquet file this build can read: {exc}"
         ) from exc
     metadata = table.schema.metadata or {}
-    version = checked_version(metadata, path, stacklevel=5)
+    version = checked_version(metadata, path)
     return canonical_frame(table, path.stem, metadata, version)
 
 
-def checked_version(
-    metadata: dict[bytes, bytes], path: Path, *, stacklevel: int
-) -> str | None:
-    """Return the schema version in *metadata*, once this build can read it.
-
-    *stacklevel* goes to
-    :func:`~ob_analytics.schemas.check_schema_version` as it is.
-    """
+def checked_version(metadata: dict[bytes, bytes], path: Path) -> str | None:
+    """Return the schema version in *metadata*, once this build can read it."""
     raw = metadata.get(SCHEMA_VERSION_KEY)
     version = raw.decode() if raw is not None else None
-    check_schema_version(version, path=path.name, stacklevel=stacklevel)
+    check_schema_version(version, path=path.name)
     return version
 
 
@@ -566,7 +561,7 @@ def canonical_frame(
     df.attrs.update(decode_loader_counts(metadata.get(LOADER_COUNTS_KEY)))
     if name == "events":
         for message in _current_order_types(df):
-            warnings.warn(message, UserWarning, stacklevel=4)
+            warn_at_caller(message)
     return df
 
 
@@ -938,12 +933,11 @@ def _recorded(
     return None
 
 
-def recorded_level(path: Path, *, stacklevel: int = 1) -> Level | None:
+def recorded_level(path: Path) -> Level | None:
     """The level the saved run in *path* recorded, or ``None``.
 
     ``None`` when no table file records a level, or the one recorded cannot be
-    read; the second case warns.  *stacklevel* counts from the caller of this
-    function, as :func:`warnings.warn` counts from its own caller.
+    read; the second case warns.
     """
     found = _recorded(path, LEVEL_KEY)
     if found is None:
@@ -952,23 +946,19 @@ def recorded_level(path: Path, *, stacklevel: int = 1) -> Level | None:
     try:
         return Level(raw.decode())
     except (ValueError, UnicodeDecodeError) as exc:
-        warnings.warn(
+        warn_at_caller(
             f"{file}: the saved level cannot be read by this version ({exc}); "
             "ignoring the saved value.",
             UserWarning,
-            stacklevel=stacklevel + 1,
         )
         return None
 
 
-def recorded_declarations(
-    path: Path, *, stacklevel: int = 1
-) -> FeedDeclarations | None:
+def recorded_declarations(path: Path) -> FeedDeclarations | None:
     """The declarations the saved run in *path* recorded, or ``None``.
 
     ``None`` when no table file records them, or the ones recorded cannot be
-    read; the second case warns.  *stacklevel* is as for
-    :func:`recorded_level`.
+    read; the second case warns.
     """
     found = _recorded(path, DECLARATIONS_KEY)
     if found is None:
@@ -977,18 +967,17 @@ def recorded_declarations(
     try:
         return FeedDeclarations.from_dict(json.loads(raw.decode()))
     except (ValueError, TypeError, AttributeError) as exc:
-        warnings.warn(
+        warn_at_caller(
             f"{file}: the saved declarations cannot be read by this version "
             f"({exc}); ignoring the saved value.",
             UserWarning,
-            stacklevel=stacklevel + 1,
         )
         return None
 
 
 def _saved_level(path: Path, data: dict[str, pd.DataFrame]) -> Level:
     """The level a saved run recorded, or the one its ``events`` table gives."""
-    level = recorded_level(path, stacklevel=3)
+    level = recorded_level(path)
     if level is not None:
         return level
     # A folder written before the level was recorded.
@@ -999,7 +988,7 @@ def _saved_declarations(path: Path, source: Any) -> FeedDeclarations:
     """The declarations a saved run recorded, or its capture's and *source*'s."""
     from ob_analytics.capture_record import run_declarations
 
-    declarations = recorded_declarations(path, stacklevel=3)
+    declarations = recorded_declarations(path)
     if declarations is not None:
         return declarations
     return run_declarations(path, source)
@@ -1022,11 +1011,10 @@ def saved_config(path: Path, data: dict[str, pd.DataFrame]) -> PipelineConfig:
             }
             return PipelineConfig(**known)
         except (ValueError, TypeError, AttributeError) as exc:
-            warnings.warn(
+            warn_at_caller(
                 f"{file}: the saved config cannot be read by this version "
                 f"({exc}); using the file's tick size and lot size instead.",
                 UserWarning,
-                stacklevel=3,
             )
     tick_size, lot_size = (
         next((df.attrs[key] for df in data.values() if key in df.attrs), None)
@@ -1067,13 +1055,12 @@ def _warn_missing_units(
         )
     ]
     if missing:
-        warnings.warn(
+        warn_at_caller(
             f"{path} holds whole-number prices or sizes but records no "
             f"{' or '.join(missing)}, so they cannot be shown in the "
             "instrument's own units. Save the run with save_data(result, path) "
             "so each file records its config.",
             UserWarning,
-            stacklevel=4,
         )
 
 

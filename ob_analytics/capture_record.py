@@ -44,6 +44,7 @@ from typing import Any, TypeVar
 from loguru import logger
 
 from ob_analytics._secrets import redact
+from ob_analytics._warnings import warn_at_caller
 from ob_analytics.config import instrument_fields
 from ob_analytics.exceptions import ConfigError
 from ob_analytics.protocols import (
@@ -461,11 +462,10 @@ def _enum(fields: dict[str, Any], key: str, kind: type[_E], where: Path) -> _E |
     try:
         return kind(value)
     except ValueError:
-        warnings.warn(
+        warn_at_caller(
             f"{where}: {key} {value!r} is not a value this version knows "
             f"({', '.join(str(m.value) for m in kind)}); it is ignored.",
             UserWarning,
-            stacklevel=3,
         )
         return None
 
@@ -475,10 +475,9 @@ def _readable_fields(path: Any) -> dict[str, Any]:
     try:
         return read_fields(path) or {}
     except OSError as exc:
-        warnings.warn(
+        warn_at_caller(
             f"{record_path(path)} cannot be read ({exc}); it is ignored.",
             UserWarning,
-            stacklevel=4,
         )
         return {}
 

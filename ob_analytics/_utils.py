@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import math
 import pickle
-import warnings
 from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -17,6 +16,7 @@ from typing import Any, Literal
 import numpy as np
 import pandas as pd
 
+from ob_analytics._warnings import warn_at_caller
 from ob_analytics.exceptions import ConfigError
 from ob_analytics.schemas import (
     EVENT_DTYPES,
@@ -443,13 +443,12 @@ def to_grid(
                 "there, unless its config sets a tick size or it was given its "
                 "own loader."
             )
-        warnings.warn(
+        warn_at_caller(
             f"{where}: {count} value(s) in the {column!r} column are not whole "
             f"multiples of lot_size={step!r} (for example {example!r}) and "
             "were rounded to the nearest lot. Set the instrument's real size "
             "step, e.g. PipelineConfig(lot_size=0.001, volume_decimals=3).",
             UserWarning,
-            stacklevel=3,
         )
     if kind == "price":
         return price_to_ticks(numbers, step)

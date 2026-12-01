@@ -423,6 +423,7 @@ ob_analytics/
 ├── cost.py               # transaction_costs, cost_summary, amihud, roll_spread, CostSummary
 ├── features.py           # features, FEATURES registry, register_feature
 ├── _utils.py             # Validation, numerics, timestamp conversion helpers
+├── _warnings.py          # warn_at_caller: a warning that names the first frame outside the package
 │
 ├── live/                 # Optional live-capture machinery ([live] / [kalshi] / [ccxt] / [cryptofeed] extras)
 │   ├── __init__.py       # live-source registration (ccxt, cryptofeed, kalshi, kraken) + re-exports

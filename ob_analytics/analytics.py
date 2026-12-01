@@ -9,7 +9,6 @@ in :mod:`ob_analytics.quality`.
 
 from __future__ import annotations
 
-import warnings
 from dataclasses import dataclass
 from typing import Any
 
@@ -23,6 +22,7 @@ from ob_analytics._utils import (
     size_scale,
     validate_non_empty,
 )
+from ob_analytics._warnings import warn_at_caller
 from ob_analytics.book import order_lifecycles
 from ob_analytics.schemas import (
     ORDER_TYPE_DTYPE,
@@ -498,19 +498,15 @@ def _order_types(
         default="unknown",
     )
     if warn:
-        _warn_on_unknown_orders(int((kind == "unknown").sum()), stacklevel=4)
+        _warn_on_unknown_orders(int((kind == "unknown").sum()))
     return pd.Series(kind, index=ids, name="type")
 
 
-def _warn_on_unknown_orders(count: int, *, stacklevel: int) -> None:
-    """Warn that *count* orders have the type ``"unknown"``, when there are any.
-
-    *stacklevel* is as for :func:`warnings.warn`: 1 is this function.
-    """
+def _warn_on_unknown_orders(count: int) -> None:
+    """Warn that *count* orders have the type ``"unknown"``, when there are any."""
     if count:
-        warnings.warn(
+        warn_at_caller(
             f"Could not classify {count} orders; their type is 'unknown'",
-            stacklevel=stacklevel,
         )
 
 

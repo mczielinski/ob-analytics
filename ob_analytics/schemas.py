@@ -132,13 +132,13 @@ from __future__ import annotations
 
 import json
 import re
-import warnings
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 import pandas as pd
 
+from ob_analytics._warnings import warn_at_caller
 from ob_analytics.exceptions import ConfigError
 
 if TYPE_CHECKING:
@@ -265,9 +265,7 @@ dtype the file stored — the caller sees float prices or float sizes, not ticks
 and lots, and must scale them itself."""
 
 
-def check_schema_version(
-    version: str | None, *, path: str = "<parquet>", stacklevel: int = 2
-) -> None:
+def check_schema_version(version: str | None, *, path: str = "<parquet>") -> None:
     """Validate an on-disk schema *version* against what this build reads.
 
     Parameters
@@ -277,9 +275,6 @@ def check_schema_version(
         metadata, or ``None`` when the file carries no such key.
     path : str
         The file's path or name, used only in messages.
-    stacklevel : int
-        Passed to :func:`warnings.warn`, so a caller several frames down can
-        point the warning at the user's own call.
 
     Raises
     ------
@@ -299,11 +294,10 @@ def check_schema_version(
     working.
     """
     if version is None:
-        warnings.warn(
+        warn_at_caller(
             f"{path}: no schema version in Parquet metadata; treating as "
             f"legacy (pre-{SCHEMA_VERSION}) data. Re-save with save_data() to "
             "tag it.",
-            stacklevel=stacklevel,
         )
         return
     if version not in _SUPPORTED_SCHEMA_VERSIONS:

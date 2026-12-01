@@ -23,7 +23,6 @@ Timestamps are seconds after midnight.
 
 from __future__ import annotations
 
-import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -44,6 +43,7 @@ from ob_analytics._utils import (
     seconds_after_midnight_to_datetime,
     to_grid,
 )
+from ob_analytics._warnings import warn_at_caller
 from ob_analytics.config import InstrumentGrid, PipelineConfig, SourceSettings
 from ob_analytics.depth import (
     BookLevels,
@@ -1213,7 +1213,7 @@ def _warn_if_book_crosses(events: pd.DataFrame, *, from_orderbook: bool) -> None
         else "There is no orderbook file, so the depth table is rebuilt from "
         "the same messages and keeps the same stale orders."
     )
-    warnings.warn(
+    warn_at_caller(
         f"LOBSTER: the book rebuilt from the message file is crossed for "
         f"{crossed_pct:.1f}% of the session time.  A message file holds only "
         "the events inside the price levels requested from LOBSTER, so an "
@@ -1223,7 +1223,6 @@ def _warn_if_book_crosses(events: pd.DataFrame, *, from_orderbook: bool) -> None
         "lifecycles and order outcomes) are complete only when the requested "
         "levels cover every price an order reaches: request more levels.",
         UserWarning,
-        stacklevel=4,
     )
 
 
@@ -1317,13 +1316,12 @@ class LobsterSource:
             ob_path = LobsterLoader._resolve_orderbook_file(Path(path))
         _warn_if_book_crosses(events, from_orderbook=ob_path is not None)
         if ob_path is None:
-            warnings.warn(
+            warn_at_caller(
                 "LobsterSource: no orderbook file found next to the messages, "
                 "so the depth is rebuilt from the events instead of read from "
                 "LOBSTER's own book. The message file holds only the events "
                 "inside the requested price levels, so that depth can differ "
                 "from LOBSTER's.",
-                stacklevel=3,
             )
             return None
         message_rows = read.message_rows if read is not None else None
