@@ -291,6 +291,20 @@ class TestNeeds:
         with pytest.raises(ConfigError, match=r"\('trades',\)"):
             Needs("trades")  # ty: ignore[invalid-argument-type]
 
+    def test_a_list_in_place_of_a_tuple_is_refused_with_its_own_names(self):
+        with pytest.raises(ConfigError, match=r"such as \('depth',\)"):
+            Needs(["depth"])  # ty: ignore[invalid-argument-type]
+        with pytest.raises(ConfigError, match=r"such as \('raw_event_type',\)"):
+            Needs(("events",), columns=["raw_event_type"])  # ty: ignore[invalid-argument-type]
+
+    def test_a_refused_value_with_no_names_gets_no_example(self):
+        with pytest.raises(ConfigError, match=r"pass a tuple of names\.$"):
+            Needs(None)  # ty: ignore[invalid-argument-type]
+
+    def test_an_unknown_table_that_is_not_a_string_is_refused(self):
+        with pytest.raises(ConfigError, match="Unknown tables"):
+            Needs((3, "foo"))  # ty: ignore[invalid-argument-type]
+
     def test_event_columns_need_the_events(self):
         with pytest.raises(ConfigError, match="events table"):
             Needs(("depth",), classified=True)

@@ -759,8 +759,8 @@ available_concepts(result)                # lists "price_range" with an empty le
 
 Metrics run when asked for, not during `Pipeline.run`, so a run pays only for
 the metrics it uses and a metric that raises cannot break the pipeline.
-`result.metrics()` runs every registered metric whose `needs` tables all
-have rows.
+`result.metrics()` runs every registered metric whose `needs` the run meets
+(see `Needs.unmet`).
 
 **In the gallery.** A registered metric becomes a gallery card on its own —
 `generate_gallery(result, ...)` draws it beside the built-in faces with no

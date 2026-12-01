@@ -121,7 +121,15 @@ def register_metric(metric: Metric) -> None:
             f"{', '.join(missing)}. A metric has {', '.join(_METRIC_MEMBERS)}."
         )
     if not isinstance(metric.needs, Needs):
-        tables = metric.needs if isinstance(metric.needs, tuple) else ("trades",)
+        needs = metric.needs
+        if isinstance(needs, str):
+            tables: tuple[Any, ...] = (needs,)
+        elif isinstance(needs, (tuple, list)):
+            tables = tuple(needs)
+        elif isinstance(needs, (set, frozenset)):
+            tables = tuple(sorted(needs, key=str))
+        else:
+            tables = ("trades",)
         levels = (
             " A metric has no levels: one that reads per-order events declares "
             'Needs(("events",)) and is skipped on an L2 run.'

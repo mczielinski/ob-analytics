@@ -14,6 +14,7 @@ import pytest
 from ob_analytics import _registry, metrics
 from ob_analytics.datasets import toy_l2_depth, toy_l2_trades
 from ob_analytics.depth_csv import DepthCsvWriter
+from ob_analytics.exceptions import UnknownNameError
 from ob_analytics.pipeline import Pipeline
 from ob_analytics.protocols import Level, Needs
 from tests._drawn import drawn
@@ -137,8 +138,6 @@ def test_result_metrics_skips_a_per_order_metric_on_an_l2_run(
 def test_an_l2_run_says_a_per_order_metric_needs_order_events(
     l2_result, restore_registries
 ):
-    from ob_analytics.exceptions import UnknownNameError
-
     metrics.register_metric(HiddenRefillMetric())
 
     assert HiddenRefillMetric.needs.unmet(l2_result) == (
@@ -323,6 +322,27 @@ def test_a_metric_with_tuple_needs_is_refused_with_the_new_form(restore_registri
         metrics.register_metric(TupleNeedsMetric())  # ty: ignore[invalid-argument-type]
 
 
+@pytest.mark.parametrize(
+    ("needs", "suggested"),
+    [
+        (["depth"], "('depth',)"),
+        ({"depth"}, "('depth',)"),
+        ("depth", "('depth',)"),
+        (None, "('trades',)"),
+    ],
+)
+def test_the_refusal_suggests_the_metric_s_own_tables(
+    restore_registries, needs, suggested
+):
+    metric = TupleNeedsMetric()
+    metric.needs = needs
+
+    with pytest.raises(TypeError) as refused:
+        metrics.register_metric(metric)  # ty: ignore[invalid-argument-type]
+
+    assert f"needs = Needs({suggested})" in str(refused.value)
+
+
 class _TupleNeedsEntryPoint:
     name = "tuple_needs"
     value = "tests.test_metrics_registry:TupleNeedsMetric"
@@ -352,7 +372,7 @@ def test_a_refused_plugin_is_skipped_and_the_others_still_load(
 
 
 def test_the_guide_metric_registers_and_plots(result, restore_registries):
-    """The metric section of extending.md, as a third-party package writes it."""
+    """The metric example of extending.md, as a third-party package writes it."""
     import re
     from pathlib import Path
 
@@ -362,11 +382,11 @@ def test_the_guide_metric_registers_and_plots(result, restore_registries):
     from matplotlib.figure import Figure
 
     text = (Path(__file__).parents[1] / "docs" / "extending.md").read_text()
-    section = text[text.index("## 4. A new metric") :]
-    block = re.findall(r"```python\n(.*?)```", section, flags=re.DOTALL)[0]
+    blocks = re.findall(r"```python\n(.*?)```", text, flags=re.DOTALL)
+    (block,) = [b for b in blocks if "class PriceRangeMetric" in b]
     namespace: dict = {}
     exec(compile(block, "extending.md", "exec"), namespace)  # noqa: S102
 
     assert isinstance(namespace["PriceRangeMetric"].needs, Needs)
-    assert "price_range" in result.metrics()
+    assert "price_range" in [m.name for m in metrics.applicable_metrics(result)]
     assert isinstance(result.plot("price_range", freq="5min"), Figure)

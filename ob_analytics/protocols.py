@@ -672,6 +672,15 @@ _TABLE_TEXT: dict[str, str] = {
 }
 
 
+def _as_tuple_hint(value: Any) -> str:
+    """``", such as (...)"`` with *value*'s names as a tuple, or ``""``."""
+    if isinstance(value, str):
+        return f", such as {(value,)!r}"
+    if isinstance(value, (list, set, frozenset)):
+        return f", such as {tuple(sorted(value, key=str))!r}"
+    return ""
+
+
 @dataclass(frozen=True)
 class Needs:
     """The data a plot face or a metric reads from a run.
@@ -706,9 +715,9 @@ class Needs:
     Raises
     ------
     ConfigError
-        If a table is not one of the four, a field is a string rather than
-        a tuple, or *classified* or *columns* is set without ``"events"`` in
-        *tables*.
+        If a table is not one of the four, *tables*, *uses* or *columns* is
+        not a tuple, or *classified* or *columns* is set without
+        ``"events"`` in *tables*.
     """
 
     tables: tuple[str, ...]
@@ -719,18 +728,18 @@ class Needs:
     def __post_init__(self) -> None:
         for field_name in ("tables", "uses", "columns"):
             value = getattr(self, field_name)
-            if isinstance(value, str):
+            if not isinstance(value, tuple):
                 raise ConfigError(
-                    f"Needs {field_name} is the string {value!r}; pass a tuple "
-                    f"of names, such as ({value!r},)."
+                    f"Needs {field_name} is {value!r}; pass a tuple of names"
+                    f"{_as_tuple_hint(value)}."
                 )
         unknown = (set(self.tables) | set(self.uses)) - _TABLE_TEXT.keys()
         if unknown:
             raise ConfigError(
-                f"Unknown tables {sorted(unknown)}; use {list(_TABLE_TEXT)}"
+                f"Unknown tables {sorted(unknown, key=str)}; use {list(_TABLE_TEXT)}"
             )
         if (self.classified or self.columns) and "events" not in self.tables:
-            raise ConfigError("Reading event columns needs the events table.")
+            raise ConfigError("Event columns and order types need the events table.")
 
     @property
     def per_order(self) -> bool:
