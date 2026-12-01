@@ -138,6 +138,11 @@ the arguments after it move up one place. The payloads no longer hold a
 
 ### Added
 
+- **`cost.transaction_costs_by_window`** (#581) averages a transaction-cost
+  table over fixed time windows, weighted by trade size, in basis points. One
+  window over the whole session gives the `cost_summary` figures.
+- **`depth.price_level_changes`** (#581) gives the size added to and removed
+  from each price level. It was part of the plot code before.
 - **Plots of the spread, the volume profile and the cumulative signed
   volume** (#583). The new concepts `spread`, `volume_profile` and
   `cumulative_signed_volume` are L2 faces, drawn on Matplotlib, Plotly and
@@ -952,6 +957,17 @@ the arguments after it move up one place. The payloads no longer hold a
 
 ### Changed
 
+- **The depth heatmap's faint levels follow the data** (#581). A level is
+  faint when its size is under the 0.1 quantile of the level sizes, on every
+  backend. Before, the limit was a size of 1, so on a BTC book nearly every
+  level was faint and on a share book none was.
+- **The three heatmap backends draw from one payload** (#581). The payload
+  of `prepare.depth_heatmap` gains `image` and `faint_below`. All three
+  backends draw this binned image and use the same colour scale: Bokeh drew
+  one dot per depth row before, and Matplotlib one line per level. The
+  payload of `prepare.book_signals` gains `obi_strip`, and Plotly draws the
+  touch OBI from it as two stepped fills, as Matplotlib does, not one bar per
+  row.
 - **`order_outcome` draws the fill rate per placement-distance bin** (#583),
   not one point per order. `prepare.order_outcome` takes `distance_bins` and
   `min_bin_orders`; `bps_quantiles`, `min_positive_bps` and `bins` are

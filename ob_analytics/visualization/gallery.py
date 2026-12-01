@@ -55,6 +55,7 @@ from ob_analytics.visualization._renderers import (
     _load_backend,
     _same_kind,
 )
+from ob_analytics.visualization._thinning import Thinned
 
 __all__ = [
     "GalleryModel",
@@ -1075,13 +1076,11 @@ def _thinned_note(prepared: dict[tuple[int, int], dict | Exception]) -> str:
     """Say that a card's lines show thinned data, or return ``""``.
 
     A prepare step that thinned its series puts a
-    :class:`~ob_analytics.visualization._data.Thinned` in its payload's
+    :class:`~ob_analytics.visualization._thinning.Thinned` in its payload's
     ``thinned``; the card says how many rows the lines show.
     """
     for payload in prepared.values():
-        if isinstance(payload, dict) and isinstance(
-            payload.get("thinned"), _viz_data.Thinned
-        ):
+        if isinstance(payload, dict) and isinstance(payload.get("thinned"), Thinned):
             return payload["thinned"].note
     return ""
 

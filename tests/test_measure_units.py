@@ -110,6 +110,10 @@ def _assert_same_payload(got: dict[str, Any], expected: dict[str, Any]) -> None:
             pd.testing.assert_frame_equal(got[key], value)
         elif isinstance(value, pd.Series):
             pd.testing.assert_series_equal(got[key], value)
+        elif isinstance(value, pd.Index):
+            pd.testing.assert_index_equal(got[key], value)
+        elif isinstance(value, dict):
+            _assert_same_payload(got[key], value)
         elif isinstance(value, np.ndarray):
             np.testing.assert_array_equal(got[key], value)
         elif isinstance(value, float) and np.isnan(value):

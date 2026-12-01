@@ -135,7 +135,7 @@ class TestPriceLevelChanges:
         )
 
     def test_each_change_is_the_size_added_or_removed(self) -> None:
-        from ob_analytics.visualization._data import price_level_changes
+        from ob_analytics.depth import price_level_changes
 
         depth = self._depth(
             [
@@ -157,7 +157,7 @@ class TestPriceLevelChanges:
         ]
 
     def test_the_same_price_on_both_sides_is_two_levels(self) -> None:
-        from ob_analytics.visualization._data import price_level_changes
+        from ob_analytics.depth import price_level_changes
 
         depth = self._depth(
             [(0, 10.0, 5.0, "bid"), (1, 10.0, 2.0, "ask"), (2, 10.0, 1.0, "bid")]
@@ -169,7 +169,7 @@ class TestPriceLevelChanges:
         ]
 
     def test_an_empty_depth_table_has_no_changes(self) -> None:
-        from ob_analytics.visualization._data import price_level_changes
+        from ob_analytics.depth import price_level_changes
 
         changes = price_level_changes(self._depth([]))
         assert changes.empty

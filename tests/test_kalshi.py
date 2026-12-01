@@ -201,7 +201,7 @@ class TestQuietMarketHeatmap:
         from ob_analytics.visualization.gallery import plot_result
 
         ax = plot_result(result, "depth_heatmap").axes[0]
-        assert ax.collections
+        assert ax.images
         assert [t.get_text() for t in ax.texts] == [_QUIET_NOTICE]
 
     def test_gallery_card_says_no_level_changed(self, result, tmp_path):

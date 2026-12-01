@@ -77,6 +77,7 @@ __all__ = [
     "cost_summary",
     "roll_spread",
     "transaction_costs",
+    "transaction_costs_by_window",
 ]
 
 _BPS = 10_000.0
@@ -395,6 +396,73 @@ def cost_summary(costs: pd.DataFrame) -> CostSummary:
         n_realized=int(realized_measured.sum()),
         volume=float(weight[measured].sum()),
     )
+
+
+_BPS_COLUMNS = ("effective_spread_bps", "realized_spread_bps", "price_impact_bps")
+
+
+def transaction_costs_by_window(
+    costs: pd.DataFrame, *, window: str = "1min"
+) -> pd.DataFrame:
+    """Average a :func:`transaction_costs` frame over fixed time windows.
+
+    Each window's figure weights a trade by its size, as :func:`cost_summary`
+    weights the session figure, so one window that covers the whole session
+    gives the same basis-point figures as :func:`cost_summary`.  A measure is
+    averaged over the trades in the window that carry it: a trade with no
+    realized spread (no mid a horizon later) adds nothing to that window's
+    realized spread or impact, and does not count in their weights.
+
+    It takes one *window*, unlike
+    :func:`~ob_analytics.flow_toxicity.trade_imbalance_by_window`, which
+    takes several.  There is no whole-session form: use
+    :func:`cost_summary` for that.
+
+    Parameters
+    ----------
+    costs : pandas.DataFrame
+        The frame :func:`transaction_costs` returned.  Only ``timestamp``,
+        ``volume`` and the three ``*_bps`` columns are read.
+    window : str, optional
+        Length of a window, a fixed duration such as ``"1min"``.  Windows
+        count from the Unix epoch.  Default ``"1min"``.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per window that holds a trade, in time order: ``timestamp``
+        (the window's start), ``effective_spread_bps``,
+        ``realized_spread_bps`` and ``price_impact_bps``, each in basis
+        points of the mid-price.  A measure no trade in the window carries is
+        ``NaN``.
+
+    Raises
+    ------
+    ConfigError
+        If *costs* is missing one of the columns it reads, or *window* is not
+        a fixed duration.
+    """
+    validate_columns(
+        costs, {"timestamp", "volume", *_BPS_COLUMNS}, "transaction_costs_by_window"
+    )
+    weight = costs["volume"].to_numpy(dtype=np.float64)
+    parts: dict[str, np.ndarray] = {}
+    for column in _BPS_COLUMNS:
+        values = costs[column].to_numpy(dtype=np.float64)
+        carried = ~np.isnan(values)
+        parts["w_" + column] = np.where(carried, values * weight, 0.0)
+        parts["d_" + column] = np.where(carried, weight, 0.0)
+    starts = window_start(
+        costs["timestamp"], window, "transaction_costs_by_window: window"
+    )
+    sums = pd.DataFrame(parts, index=costs.index).groupby(starts).sum()
+    out = pd.DataFrame({"timestamp": sums.index})
+    for column in _BPS_COLUMNS:
+        num = sums["w_" + column].to_numpy()
+        den = sums["d_" + column].to_numpy()
+        with np.errstate(invalid="ignore", divide="ignore"):
+            out[column] = np.where(den > 0, num / den, np.nan)
+    return out
 
 
 def amihud(trades: pd.DataFrame, *, window: str | None = None) -> pd.DataFrame:

@@ -13,11 +13,13 @@ import pandas as pd
 import pytest
 
 from ob_analytics.visualization._data import (
-    Thinned,
     depth_raster,
     prepare_order_activity_l2_data,
     prepare_order_outcome_data,
     prepare_queue_position_data,
+)
+from ob_analytics.visualization._thinning import (
+    Thinned,
     thin_order_lines,
     thin_payload,
     thin_points,

@@ -207,20 +207,15 @@ def test_heatmap_legend_is_clear_of_the_colour_bar(specs: dict) -> None:
 
 def test_bokeh_heatmap_legend_is_outside_the_data(specs: dict) -> None:
     pytest.importorskip("bokeh")
-    from bokeh.models import ColumnDataSource, Legend
+    from bokeh.models import Legend
 
     fig = _draw(specs, "depth_heatmap", L2, "bokeh")
-    # Levels under one unit are faint, as on the other backends.
-    (levels,) = [
-        r.data_source
-        for r in fig.renderers
-        if isinstance(r.data_source, ColumnDataSource)
-        and {"alpha", "volume", "t"} <= set(r.data_source.data)
-    ]
-    alpha = np.asarray(levels.data["alpha"])
-    volume = np.asarray(levels.data["volume"])
-    assert (alpha[volume < 1] <= 0.1).all()
-    assert (alpha[volume >= 1] == 0.8).all()
+    (image,) = [r for r in fig.renderers if type(r.glyph).__name__ == "ImageRGBA"]
+    rgba = np.asarray(image.data_source.data["image"][0], dtype=np.uint32)
+    alpha = rgba.view(np.uint8).reshape(*rgba.shape, 4)[..., 3]
+    volume = np.asarray(image.data_source.data["volume"][0])
+    assert set(np.unique(alpha)) == {0, 26, 255}
+    assert volume[alpha == 26].max() < volume[alpha == 255].min()
     assert not [r for r in fig.center if isinstance(r, Legend)]
     (legend,) = [r for r in fig.below if isinstance(r, Legend)]
     assert legend.orientation == "horizontal"

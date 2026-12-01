@@ -54,12 +54,12 @@
   "ob_analytics/synth.py": 27,
   "ob_analytics/trade_sign.py": 33,
   "ob_analytics/visualization/__init__.py": 7,
-  "ob_analytics/visualization/_bokeh.py": 19,
+  "ob_analytics/visualization/_bokeh.py": 17,
   "ob_analytics/visualization/_concepts.py": 25,
-  "ob_analytics/visualization/_data.py": 104,
-  "ob_analytics/visualization/_matplotlib.py": 87,
+  "ob_analytics/visualization/_data.py": 93,
+  "ob_analytics/visualization/_matplotlib.py": 78,
   "ob_analytics/visualization/_palette.py": 7,
-  "ob_analytics/visualization/_plotly.py": 115,
+  "ob_analytics/visualization/_plotly.py": 111,
   "ob_analytics/visualization/_renderers.py": 12,
   "ob_analytics/visualization/_theme.py": 11,
   "ob_analytics/visualization/gallery.py": 48,
@@ -151,7 +151,7 @@
   "tests/test_plot_result.py": 15,
   "tests/test_plot_thinning.py": 26,
   "tests/test_plotly_backend.py": 46,
-  "tests/test_plotly_bokeh_pictures.py": 7,
+  "tests/test_plotly_bokeh_pictures.py": 6,
   "tests/test_plugins.py": 4,
   "tests/test_polymarket.py": 3,
   "tests/test_price_level_stranding.py": 9,
@@ -187,5 +187,5 @@
   "tests/test_trade_reader.py": 1,
   "tests/test_trade_sign.py": 34,
   "tests/test_utils.py": 9,
-  "tests/test_visualization.py": 110
+  "tests/test_visualization.py": 107
 }

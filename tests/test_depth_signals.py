@@ -181,7 +181,9 @@ class TestBookSignalsFace:
         fig = plot("book_signals", backend="plotly", **payload)
         marks = drawn(fig)
         assert marks["scatter lines"] > 0
-        assert marks["bar"] == len(_summary())
+        assert "bar" not in marks
+        strip = [trace for trace in fig.data if trace.fill == "tozeroy"]
+        assert len(strip) == 2
 
 
 def _unreadable_summary() -> pd.DataFrame:
