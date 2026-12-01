@@ -67,7 +67,7 @@ from ob_analytics.flow_toxicity import (
     trade_imbalance_by_window,
     vpin,
 )
-from ob_analytics.protocols import Level, Metric
+from ob_analytics.protocols import Metric, Needs
 from ob_analytics.schemas import DEPTH_SUMMARY, SIZE
 
 __all__ = [
@@ -85,7 +85,6 @@ __all__ = [
     "list_metrics",
     "load_metric_plugins",
     "register_metric",
-    "skip_reason",
 ]
 
 #: The entry-point group a third-party package advertises a metric under, e.g.
@@ -95,7 +94,7 @@ ENTRY_POINT_GROUP = "ob_analytics.metrics"
 
 #: The members of the :class:`~ob_analytics.protocols.Metric` protocol, named
 #: in the error for a metric that lacks one.
-_METRIC_MEMBERS = ("name", "title", "levels", "needs", "compute", "prepare")
+_METRIC_MEMBERS = ("name", "title", "needs", "compute", "prepare")
 
 METRICS: Registry[str, Metric] = Registry("metric")
 
@@ -110,7 +109,8 @@ def register_metric(metric: Metric) -> None:
     ------
     TypeError
         If *metric* lacks a member of the
-        :class:`~ob_analytics.protocols.Metric` protocol, such as ``needs``.
+        :class:`~ob_analytics.protocols.Metric` protocol, such as ``needs``,
+        or its ``needs`` is not a :class:`~ob_analytics.protocols.Needs`.
         Checked here, so one incomplete plug-in fails when it loads instead
         of breaking every metric a run computes.
     """
@@ -119,6 +119,26 @@ def register_metric(metric: Metric) -> None:
         raise TypeError(
             f"{type(metric).__name__} is not a Metric: it lacks "
             f"{', '.join(missing)}. A metric has {', '.join(_METRIC_MEMBERS)}."
+        )
+    if not isinstance(metric.needs, Needs):
+        needs = metric.needs
+        if isinstance(needs, str):
+            tables: tuple[Any, ...] = (needs,)
+        elif isinstance(needs, (tuple, list)):
+            tables = tuple(needs)
+        elif isinstance(needs, (set, frozenset)):
+            tables = tuple(sorted(needs, key=str))
+        else:
+            tables = ("trades",)
+        levels = (
+            " A metric has no levels: one that reads per-order events declares "
+            'Needs(("events",)) and is skipped on an L2 run.'
+            if hasattr(metric, "levels")
+            else ""
+        )
+        raise TypeError(
+            f"{type(metric).__name__}.needs is {metric.needs!r}, not a Needs. "
+            f"Declare the tables as needs = Needs({tables!r}).{levels}"
         )
     METRICS.register(metric.name, metric)
 
@@ -140,31 +160,15 @@ def get_metric(name: str) -> Metric:
     return METRICS.get(name)
 
 
-def skip_reason(metric: Metric, result: Any) -> str | None:
-    """Return why *metric* does not apply to *result*, or ``None`` when it does.
-
-    A metric applies when *result* is at one of its
-    :attr:`~ob_analytics.protocols.Metric.levels` and every table it
-    :attr:`~ob_analytics.protocols.Metric.needs` has rows.  This is the one
-    test :meth:`~ob_analytics.pipeline.PipelineResult.metrics`, the gallery
-    and :func:`~ob_analytics.visualization.plot_result` use.
-    """
-    if result.level not in metric.levels:
-        drawn = " and ".join(str(level) for level in metric.levels)
-        return f"it applies at {drawn}, and this run is {result.level}"
-    empty = [name for name in metric.needs if getattr(result, name).empty]
-    if empty:
-        return f"it needs {' and '.join(empty)}, and this run has none"
-    return None
-
-
 def applicable_metrics(result: Any) -> list[Metric]:
     """Return the registered metrics that apply to *result*, by name.
 
-    See :func:`skip_reason` for what applies.
+    A metric applies when *result* has what its
+    :attr:`~ob_analytics.protocols.Metric.needs` declares (see
+    :meth:`~ob_analytics.protocols.Needs.unmet`).
     """
     found = (METRICS.get(name) for name in METRICS.list())
-    return [metric for metric in found if skip_reason(metric, result) is None]
+    return [metric for metric in found if metric.needs.unmet(result) is None]
 
 
 def _register_entry_point(ep: EntryPoint) -> str:
@@ -200,8 +204,6 @@ def load_metric_plugins(*, force: bool = False) -> list[str]:
 # The payload builders are imported inside prepare(): importing the
 # visualization package loads matplotlib, which a run that only computes
 # metrics does not need.
-
-_EVERY_LEVEL: tuple[Level, ...] = (Level.L2, Level.L3)
 
 
 def _in_units(
@@ -239,8 +241,7 @@ class L1TickerMetric:
 
     name = "l1_ticker"
     title = "Level 1 Quote (best bid, best ask, last trade)"
-    levels: tuple[Level, ...] = _EVERY_LEVEL
-    needs: tuple[str, ...] = ("depth_summary",)
+    needs = Needs(("depth_summary",))
 
     def compute(self, result: Any) -> pd.DataFrame:
         """Return ``timestamp``, the touch prices and sizes, and the last trade.
@@ -299,8 +300,7 @@ class VpinMetric:
 
     name = "vpin"
     title = "VPIN"
-    levels: tuple[Level, ...] = _EVERY_LEVEL
-    needs: tuple[str, ...] = ("trades",)
+    needs = Needs(("trades",))
 
     def compute(
         self,
@@ -354,8 +354,7 @@ class KyleLambdaMetric:
 
     name = "kyle_lambda"
     title = "Kyle's Lambda"
-    levels: tuple[Level, ...] = _EVERY_LEVEL
-    needs: tuple[str, ...] = ("trades",)
+    needs = Needs(("trades",))
 
     def compute(
         self,
@@ -394,8 +393,7 @@ class TradeImbalanceMetric:
 
     name = "trade_imbalance"
     title = "Trade Imbalance"
-    levels: tuple[Level, ...] = _EVERY_LEVEL
-    needs: tuple[str, ...] = ("trades",)
+    needs = Needs(("trades",))
 
     def compute(
         self,
@@ -438,8 +436,7 @@ class TradeImbalanceByWindowMetric:
 
     name = "trade_imbalance_by_window"
     title = "Trade Imbalance by Window"
-    levels: tuple[Level, ...] = _EVERY_LEVEL
-    needs: tuple[str, ...] = ("trades",)
+    needs = Needs(("trades",))
 
     def compute(
         self,
@@ -485,8 +482,7 @@ class BookSignalsMetric:
 
     name = "book_signals"
     title = "Book Signals (micro-price & OBI)"
-    levels: tuple[Level, ...] = _EVERY_LEVEL
-    needs: tuple[str, ...] = ("depth_summary",)
+    needs = Needs(("depth_summary",))
 
     def compute(self, result: Any, *, levels: int = 5) -> pd.DataFrame:
         """Return the summary with ``mid_price``, ``micro_price``, ``obi`` and ``obi_depth``.
@@ -534,8 +530,7 @@ class TransactionCostsMetric:
 
     name = "transaction_costs"
     title = "Transaction Costs (effective, realized, impact)"
-    levels: tuple[Level, ...] = _EVERY_LEVEL
-    needs: tuple[str, ...] = ("trades",)
+    needs = Needs(("trades",))
 
     def compute(
         self,
@@ -564,8 +559,7 @@ class AmihudMetric:
 
     name = "amihud"
     title = "Amihud Illiquidity"
-    levels: tuple[Level, ...] = _EVERY_LEVEL
-    needs: tuple[str, ...] = ("trades",)
+    needs = Needs(("trades",))
 
     def compute(self, result: Any, *, window: str | None = None) -> pd.DataFrame:
         """Return the per-window table; the setting is ``amihud``'s."""
@@ -583,8 +577,7 @@ class RollSpreadMetric:
 
     name = "roll_spread"
     title = "Roll Spread"
-    levels: tuple[Level, ...] = _EVERY_LEVEL
-    needs: tuple[str, ...] = ("trades",)
+    needs = Needs(("trades",))
 
     def compute(self, result: Any, *, window: str | None = None) -> pd.DataFrame:
         """Return the per-window table; the setting is ``roll_spread``'s."""

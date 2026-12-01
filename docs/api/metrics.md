@@ -17,11 +17,12 @@ shows up in `available_concepts()`, renders through
 `result.plot(name)`, and gets its own gallery card — with no edit to
 ob-analytics.
 
-Metrics run on demand, not during `Pipeline.run`: use
-[`PipelineResult.metric`](pipeline.md) for one, `PipelineResult.metrics()` for
-every metric that applies to the run: its resolution is one of the metric's
-`levels`, and each table in the metric's `needs` has rows, so a run with no
-trades skips the trade metrics. Settings are keyword
+Metrics run on demand, not during `Pipeline.run`. Use
+[`PipelineResult.metric`](pipeline.md) for one metric, and
+`PipelineResult.metrics()` for every metric that applies to the run. A metric
+applies when the run has what its [`Needs`](protocols.md) declares. So a run
+with no trades skips the trade metrics. An L2 run has no per-order events, so
+it skips a metric that needs `events`. Settings are keyword
 arguments: `result.metric("vpin", n_buckets=20)`, or
 `result.plot("vpin", n_buckets=20, threshold=0.8)`, where each keyword
 goes to `compute` or `prepare`, whichever names it.
@@ -85,7 +86,5 @@ units and a price in the quote currency, so
 ::: ob_analytics.metrics.get_metric
 
 ::: ob_analytics.metrics.load_metric_plugins
-
-::: ob_analytics.metrics.skip_reason
 
 ::: ob_analytics.metrics.applicable_metrics

@@ -393,18 +393,17 @@ class PipelineResult:
     def metrics(self) -> dict[str, Any]:
         """Compute every registered metric that applies to this run.
 
-        A metric declares the resolutions it applies to (
-        :attr:`~ob_analytics.protocols.Metric.levels`) and the tables it needs
-        (:attr:`~ob_analytics.protocols.Metric.needs`), so an L3-only metric
-        is skipped on an L2 run, and a trade metric on a run with no trades,
-        rather than failing on an empty table.
+        A metric declares the tables it needs
+        (:attr:`~ob_analytics.protocols.Metric.needs`), so a metric that reads
+        per-order events is skipped on an L2 run, and a trade metric on a run
+        with no trades, rather than failing on an empty table.
 
         Returns
         -------
         dict of str to pandas.DataFrame or result object
             Metric name → what :meth:`metric` returns for it, for the metrics
             that apply to this run (see
-            :func:`~ob_analytics.metrics.skip_reason`).
+            :meth:`~ob_analytics.protocols.Needs.unmet`).
         """
         from ob_analytics.metrics import applicable_metrics
 

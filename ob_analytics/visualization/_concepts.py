@@ -39,7 +39,7 @@ import pandas as pd
 from ob_analytics.book import order_book
 from ob_analytics.depth import price_level_snapshots
 from ob_analytics.exceptions import ConfigError
-from ob_analytics.protocols import Level
+from ob_analytics.protocols import Level, Needs
 from ob_analytics.visualization import _data
 from ob_analytics.visualization._renderers import (
     RENDERERS,
@@ -198,91 +198,6 @@ class Binding:
 
 #: Binds a face's data from a scene that has what the face needs.
 Binder = Callable[[Scene], Binding]
-
-
-#: What a table is called in a sentence that says a run lacks it.
-_TABLE_TEXT: dict[str, str] = {
-    "events": "per-order events",
-    "trades": "trades",
-    "depth": "a depth table",
-    "depth_summary": "a depth summary",
-}
-
-
-@dataclass(frozen=True)
-class Needs:
-    """The data a face reads from a run.
-
-    The counterpart of a metric's ``levels`` and ``needs`` and a feature's
-    ``requires``: what the face needs is declared here, not found in its
-    binder's code.  The gallery, :func:`~ob_analytics.visualization.available_concepts`
-    and :func:`~ob_analytics.visualization.plot_result` read it to know
-    whether a run can draw the face, and the gallery card says what is
-    missing when it cannot.
-
-    Attributes
-    ----------
-    tables : tuple of str
-        The tables that must have rows: ``"events"``, ``"trades"``,
-        ``"depth"`` or ``"depth_summary"``.  ``"events"`` means per-order
-        events, which only an L3 run has.
-    uses : tuple of str
-        Tables the face also reads when they have rows, and draws without
-        when they do not (an event strip, a trade overlay).
-    classified : bool
-        Whether the events must carry the order ``type`` that
-        :func:`~ob_analytics.analytics.set_order_types` adds.
-    columns : tuple of str
-        Event columns the face reads, e.g. ``"raw_event_type"``, which only
-        LOBSTER data fills.  A column that holds no value counts as missing.
-    """
-
-    tables: tuple[str, ...]
-    uses: tuple[str, ...] = ()
-    classified: bool = False
-    columns: tuple[str, ...] = ()
-
-    def __post_init__(self) -> None:
-        unknown = (set(self.tables) | set(self.uses)) - _TABLE_TEXT.keys()
-        if unknown:
-            raise ConfigError(
-                f"Unknown tables {sorted(unknown)}; use {list(_TABLE_TEXT)}"
-            )
-        if (self.classified or self.columns) and "events" not in self.tables:
-            raise ConfigError("A face that reads event columns needs the events table.")
-
-    @property
-    def per_order(self) -> bool:
-        """Whether the face needs per-order events (an L3 run)."""
-        return "events" in self.tables
-
-    def unmet(self, run: Any) -> str | None:
-        """Say what *run* lacks for this face, or return ``None`` when it has it all.
-
-        The text is a clause, e.g. ``"it needs per-order events, and this
-        run has none"``, like :func:`~ob_analytics.metrics.skip_reason`.
-
-        *run* is anything with the four tables as attributes: a
-        :class:`~ob_analytics.pipeline.PipelineResult` or a :class:`Scene`.
-        """
-        empty = [_TABLE_TEXT[t] for t in self.tables if getattr(run, t).empty]
-        if empty:
-            return f"it needs {' and '.join(empty)}, and this run has none"
-        events = run.events
-        if self.classified and "type" not in events.columns:
-            return (
-                "it needs events with order types (set_order_types adds them), "
-                "and this run's events have none"
-            )
-        missing = [
-            c
-            for c in self.columns
-            if c not in events.columns or not events[c].notna().any()
-        ]
-        if missing:
-            names = " and ".join(missing)
-            return f"it needs the events' {names}, and this run's events lack it"
-        return None
 
 
 @dataclass(frozen=True)
@@ -444,16 +359,15 @@ REPLAY_FRAMES = 300
 def _book_replay(level: Level) -> Binder:
     def bind(s: Scene) -> Binding:
         interval = max(pd.Timedelta("1s"), (s.zoom_end - s.zoom_start) / REPLAY_FRAMES)
-        events = {"events": s.events} if s.classified else {}
+        book = {"depth": s.depth} if level is L2 else {"events": s.events}
         return _bound(
             _data.prepare_book_replay_data,
-            depth=s.depth,
             trades=s.trades,
             level=level,
             start_time=s.zoom_start,
             end_time=s.zoom_end,
             interval=interval,
-            **events,
+            **book,
         )
 
     return bind
@@ -692,12 +606,12 @@ CONCEPTS: tuple[Concept, ...] = (
         {
             L2: Face(
                 _PLOTLY,
-                Needs(("depth",), uses=("trades", "events")),
+                Needs(("depth",), uses=("trades",)),
                 _book_replay(L2),
             ),
             L3: Face(
                 _PLOTLY,
-                Needs(("depth", "events"), uses=("trades",), classified=True),
+                Needs(("events",), uses=("trades",), classified=True),
                 _book_replay(L3),
             ),
         },

@@ -30,6 +30,7 @@ import numpy.typing as npt
 import pandas as pd
 
 from ob_analytics.config import InstrumentGrid, SourceSettings
+from ob_analytics.exceptions import ConfigError
 
 __all__ = [
     "BarRule",
@@ -42,6 +43,7 @@ __all__ = [
     "FeedType",
     "Level",
     "Metric",
+    "Needs",
     "OfflineSource",
     "RunContext",
     "SequenceKind",
@@ -662,6 +664,118 @@ class DataWriter(Protocol):
         ...
 
 
+_TABLE_TEXT: dict[str, str] = {
+    "events": "per-order events",
+    "trades": "trades",
+    "depth": "a depth table",
+    "depth_summary": "a depth summary",
+}
+
+
+def _as_tuple_hint(value: Any) -> str:
+    """``", such as (...)"`` with *value*'s names as a tuple, or ``""``."""
+    if isinstance(value, str):
+        return f", such as {(value,)!r}"
+    if isinstance(value, (list, set, frozenset)):
+        return f", such as {tuple(sorted(value, key=str))!r}"
+    return ""
+
+
+@dataclass(frozen=True)
+class Needs:
+    """The data a plot face or a metric reads from a run.
+
+    What a face or a metric needs is declared here, not found in its code.
+    The gallery, :func:`~ob_analytics.visualization.available_concepts`,
+    :func:`~ob_analytics.visualization.plot_result` and
+    :meth:`~ob_analytics.pipeline.PipelineResult.metrics` read it to know
+    whether a run can draw the face or compute the metric, and the gallery
+    card says what is missing when it cannot.
+
+    The level follows from the tables.  Only an L3 run has per-order events,
+    so a declaration whose *tables* hold ``"events"`` applies at L3 only, and
+    one without applies at both levels.
+
+    Attributes
+    ----------
+    tables : tuple of str
+        The tables that must have rows: ``"events"``, ``"trades"``,
+        ``"depth"`` or ``"depth_summary"``.  ``"events"`` means per-order
+        events, which only an L3 run has.
+    uses : tuple of str
+        Tables also read when they have rows, and done without when they do
+        not (an event strip, a trade overlay).
+    classified : bool
+        Whether the events must carry the order ``type`` that
+        :func:`~ob_analytics.analytics.set_order_types` adds.
+    columns : tuple of str
+        Event columns read, e.g. ``"raw_event_type"``, which only LOBSTER
+        data fills.  A column that holds no value counts as missing.
+
+    Raises
+    ------
+    ConfigError
+        If a table is not one of the four, *tables*, *uses* or *columns* is
+        not a tuple, or *classified* or *columns* is set without
+        ``"events"`` in *tables*.
+    """
+
+    tables: tuple[str, ...]
+    uses: tuple[str, ...] = ()
+    classified: bool = False
+    columns: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        for field_name in ("tables", "uses", "columns"):
+            value = getattr(self, field_name)
+            if not isinstance(value, tuple):
+                raise ConfigError(
+                    f"Needs {field_name} is {value!r}; pass a tuple of names"
+                    f"{_as_tuple_hint(value)}."
+                )
+        unknown = (set(self.tables) | set(self.uses)) - _TABLE_TEXT.keys()
+        if unknown:
+            raise ConfigError(
+                f"Unknown tables {sorted(unknown, key=str)}; use {list(_TABLE_TEXT)}"
+            )
+        if (self.classified or self.columns) and "events" not in self.tables:
+            raise ConfigError("Event columns and order types need the events table.")
+
+    @property
+    def per_order(self) -> bool:
+        """Whether per-order events are needed, so only an L3 run applies."""
+        return "events" in self.tables
+
+    def unmet(self, run: Any) -> str | None:
+        """Say what *run* lacks, or return ``None`` when it has it all.
+
+        The text is a clause, e.g. ``"it needs per-order events, and this
+        run has none"``, so a caller can put it after the name of what it
+        skips.
+
+        *run* is anything with the four tables as attributes, such as a
+        :class:`~ob_analytics.pipeline.PipelineResult`.
+        """
+        empty = [_TABLE_TEXT[t] for t in self.tables if getattr(run, t).empty]
+        if empty:
+            return f"it needs {' and '.join(empty)}, and this run has none"
+        events = run.events
+        if self.classified and "type" not in events.columns:
+            return (
+                "it needs events with order types (set_order_types adds them), "
+                "and this run's events have none"
+            )
+        missing = [
+            c
+            for c in self.columns
+            if c not in events.columns or not events[c].notna().any()
+        ]
+        if missing:
+            names = " and ".join(missing)
+            return f"it needs the events' {names}, and this run's events lack it"
+        return None
+
+
 @runtime_checkable
 class Metric(Protocol):
     """Structural contract for a measurement taken from a finished run.
@@ -711,21 +825,17 @@ class Metric(Protocol):
         :data:`~ob_analytics.metrics.METRICS`, e.g. ``"amihud"``.
     title : str
         Human-readable title for the metric's gallery card.
-    levels : tuple of Level
-        The resolutions the metric applies to.  A metric that reads per-order
-        events declares ``(Level.L3,)`` only, so it is skipped on an L2 run
-        rather than failing on an empty ``events`` table.
-    needs : tuple of str
-        The run's tables the metric cannot be computed without, by their
-        :class:`~ob_analytics.pipeline.PipelineResult` attribute names, e.g.
-        ``("trades",)``.  The metric is skipped on a run where one of them
-        has no rows, such as a run with no trades.
+    needs : Needs
+        The run's tables the metric cannot be computed without, e.g.
+        ``Needs(("trades",))``.  The metric is skipped on a run where one of
+        them has no rows, such as a run with no trades.  The level follows
+        from the tables: a metric that reads per-order events declares
+        ``Needs(("events",))`` and is skipped on an L2 run, which has none.
     """
 
     name: str
     title: str
-    levels: tuple[Level, ...]
-    needs: tuple[str, ...]
+    needs: Needs
 
     def compute(self, result: Any) -> Any:
         """Return this metric's result for *result* (a ``PipelineResult``).

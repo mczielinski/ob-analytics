@@ -55,7 +55,7 @@
   "ob_analytics/trade_sign.py": 33,
   "ob_analytics/visualization/__init__.py": 7,
   "ob_analytics/visualization/_bokeh.py": 19,
-  "ob_analytics/visualization/_concepts.py": 26,
+  "ob_analytics/visualization/_concepts.py": 25,
   "ob_analytics/visualization/_data.py": 104,
   "ob_analytics/visualization/_matplotlib.py": 87,
   "ob_analytics/visualization/_palette.py": 7,
