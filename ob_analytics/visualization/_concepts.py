@@ -37,7 +37,7 @@ from typing import Any
 import pandas as pd
 
 from ob_analytics.book import order_book
-from ob_analytics.depth import price_level_snapshots
+from ob_analytics.depth import price_level_changes, price_level_snapshots
 from ob_analytics.exceptions import ConfigError
 from ob_analytics.protocols import Level, Needs
 from ob_analytics.visualization import _data
@@ -451,7 +451,7 @@ def _prepare_level_change_histogram(
     The changes are found here, when the card is drawn, not when the gallery
     model is built, so a model that never draws this card costs nothing.
     """
-    changes = _data.price_level_changes(depth)
+    changes = price_level_changes(depth)
     changes = changes[["timestamp", "direction", "price", "volume"]]
     if bw is None:
         # The bin width is a hundredth of the focus band, so the near-touch

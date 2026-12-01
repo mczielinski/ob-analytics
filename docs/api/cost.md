@@ -26,6 +26,8 @@ what each measure means.
 
 ::: ob_analytics.cost.cost_summary
 
+::: ob_analytics.cost.transaction_costs_by_window
+
 ## Price-only liquidity
 
 ::: ob_analytics.cost.amihud

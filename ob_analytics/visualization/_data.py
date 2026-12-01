@@ -22,9 +22,9 @@ from ob_analytics._utils import (
     _UNSET,
     require_per_order_events,
     size_scale,
-    window_start,
 )
 from ob_analytics.book import BookSnapshot
+from ob_analytics.cost import transaction_costs_by_window
 from ob_analytics.depth import (
     _mid_price,
     _readable_mid,
@@ -33,6 +33,7 @@ from ob_analytics.depth import (
     filter_depth,
     imbalance_levels,
     micro_price,
+    price_level_changes,
     price_level_snapshots,
     readable_quotes,
 )
@@ -47,6 +48,15 @@ from ob_analytics.protocols import Level
 from ob_analytics.schemas import depth_bin_name, depth_bins, validate_columns
 from ob_analytics.trade_sign import resolve_direction
 from ob_analytics.visualization._palette import iceberg_opacity
+from ob_analytics.visualization._thinning import (
+    SERIES_BINS,
+    Thinned,
+    step_envelope,
+    thin_frame,
+    thin_order_lines,
+    thin_payload,
+    thin_points,
+)
 
 
 @dataclass(frozen=True)
@@ -245,6 +255,39 @@ def color_limits(
     if vmax <= vmin:
         vmax = vmin + 1.0
     return vmin, vmax
+
+
+FAINT_QUANTILE = 0.1
+FAINT_ALPHA = 0.1
+
+
+def faint_limit(volume: np.ndarray | pd.Series) -> float | None:
+    """The size under which the depth heatmap draws a level faint.
+
+    The :data:`FAINT_QUANTILE` quantile of the positive, finite volumes, so
+    about one level row in ten is faint whatever the instrument's unit: a
+    BTC book and a share book look alike.  Returns ``None`` when no volume
+    is positive; then no level is faint.
+    """
+    v = np.asarray(volume, dtype=float)
+    positive = v[np.isfinite(v) & (v > 0)]
+    if positive.size == 0:
+        return None
+    return float(np.quantile(positive, FAINT_QUANTILE))
+
+
+def level_alpha(
+    volume: np.ndarray, faint_below: float | None, *, solid: float = 1.0
+) -> np.ndarray:
+    """The opacity of each depth heatmap level or cell of *volume*.
+
+    A missing volume is clear (``0``), one under *faint_below* is faint
+    (:data:`FAINT_ALPHA`), and every other one is *solid*.  Every backend draws the
+    heatmap with these values, from the payload's ``faint_below``.
+    """
+    v = np.asarray(volume, dtype=float)
+    faint = v < faint_below if faint_below is not None else np.zeros(v.shape, bool)
+    return np.where(np.isnan(v), 0.0, np.where(faint, FAINT_ALPHA, solid))
 
 
 def biased_color_norm(
@@ -462,255 +505,6 @@ def resolve_level(concept: str, level: Level | str | None) -> Level | None:
             f"Plot concept {concept!r} has no plot at level={level!r}; {hint}."
         )
     return resolved
-
-
-#: The number of time bins a long series is thinned to: about one bin per
-#: pixel column of a wide plot.
-SERIES_BINS = 1000
-
-
-@dataclass(frozen=True)
-class Thinned:
-    """A payload whose series were thinned: *shown* of *total* rows kept.
-
-    The rows were kept by :func:`thin_positions` over *bins* time bins, by
-    :func:`thin_points` when *points* is true, or by :func:`thin_order_lines`
-    when *orders* is true.
-    """
-
-    shown: int
-    total: int
-    bins: int
-    points: bool = False
-    orders: bool = False
-
-    @property
-    def note(self) -> str:
-        """One sentence for the card under the plot."""
-        if self.points:
-            return (
-                f"The plot shows {self.shown:,} of {self.total:,} events. "
-                "Where several events fall on the same spot of the screen, "
-                "it shows the largest one."
-            )
-        if self.orders:
-            return (
-                f"The lines show {self.shown:,} of {self.total:,} rows. "
-                f"In each of {self.bins:,} time steps, each order keeps its "
-                "lowest, highest and last rank."
-            )
-        return (
-            f"The lines show {self.shown:,} of {self.total:,} rows. "
-            f"Each of {self.bins:,} time steps keeps its first, last, lowest "
-            "and highest value, so every spike is still drawn."
-        )
-
-
-def thin_positions(
-    timestamp: pd.Series | pd.DatetimeIndex | np.ndarray,
-    *series: pd.Series | np.ndarray,
-    bins: int | None = SERIES_BINS,
-) -> np.ndarray | None:
-    """The row positions a plot *bins* columns wide needs to draw *series*.
-
-    Splits the time span of *timestamp* into *bins* equal bins.  In each bin
-    it keeps the first and the last row, and the rows that hold the lowest
-    and the highest value of each of *series*.  A line through the kept rows
-    has the same lowest and highest value in every bin as a line through all
-    the rows, so every spike is still drawn.  It also keeps the rows where a
-    series starts or stops having values, so the gaps in a line stay where
-    they are.
-
-    Returns the positions in increasing order, or ``None`` when there is
-    nothing to thin: *bins* is ``None``, there are no more than four rows
-    per bin, the times are not in order, or they span no time.
-    """
-    n = len(timestamp)
-    if bins is None or n <= 4 * bins:
-        return None
-    t = pd.DatetimeIndex(timestamp).asi8
-    span = t[-1] - t[0]
-    if span <= 0 or (np.diff(t) < 0).any():
-        return None
-    b = np.minimum(((t - t[0]) / span * bins).astype(np.int64), bins - 1)
-    starts = np.flatnonzero(np.r_[True, b[1:] != b[:-1]])
-    keep = np.zeros(n, dtype=bool)
-    keep[starts] = True
-    keep[np.r_[starts[1:] - 1, n - 1]] = True
-    for values in series:
-        v = np.asarray(values, dtype=float)
-        if len(v) != n:
-            raise ConfigError("Each series must have one value per timestamp.")
-        missing = np.isnan(v)
-        if missing.all():
-            continue
-        # The bins are in order, so after a sort by (bin, value) the first
-        # row of each bin is that bin's lowest value.
-        for key in (np.where(missing, np.inf, v), np.where(missing, np.inf, -v)):
-            keep[np.lexsort((key, b))[starts]] = True
-        edges = np.flatnonzero(missing[1:] != missing[:-1])
-        keep[edges] = True
-        keep[edges + 1] = True
-    return np.flatnonzero(keep)
-
-
-def thin_payload(payload: dict[str, Any], bins: int | None) -> dict[str, Any]:
-    """Thin every series of *payload* that runs along ``payload["timestamp"]``.
-
-    A series is a NumPy array or a pandas Series with one value per
-    timestamp.  The lowest and highest values are kept by
-    :func:`thin_positions` over all the numeric series at once, so the
-    series stay aligned.  The payload gains ``"thinned"``: a
-    :class:`Thinned`, or ``None`` when nothing was thinned.
-    """
-    timestamp = payload["timestamp"]
-    n = len(timestamp)
-    keys = [
-        key
-        for key, value in payload.items()
-        if key != "timestamp"
-        and isinstance(value, pd.Series | np.ndarray)
-        and value.ndim == 1
-        and len(value) == n
-    ]
-    numeric = [
-        pd.Series(payload[k]).to_numpy(dtype=float, na_value=np.nan)
-        for k in keys
-        if pd.api.types.is_numeric_dtype(payload[k])
-    ]
-    keep = thin_positions(timestamp, *numeric, bins=bins)
-    if keep is None or bins is None:
-        return {**payload, "thinned": None}
-    out = dict(payload)
-    for key in ("timestamp", *keys):
-        value = payload[key]
-        out[key] = (
-            value.iloc[keep].reset_index(drop=True)
-            if isinstance(value, pd.Series)
-            else value[keep]
-        )
-    out["thinned"] = Thinned(len(keep), n, bins)
-    return out
-
-
-def thin_frame(
-    df: pd.DataFrame, time_col: str, columns: list[str], bins: int | None
-) -> tuple[pd.DataFrame, Thinned | None]:
-    """Thin the rows of *df* by :func:`thin_positions` over *columns*.
-
-    Columns of *columns* that *df* does not have are skipped.
-    """
-    present = [c for c in columns if c in df.columns]
-    keep = thin_positions(df[time_col], *(df[c] for c in present), bins=bins)
-    if keep is None or bins is None:
-        return df, None
-    return df.iloc[keep], Thinned(len(keep), len(df), bins)
-
-
-def thin_points(
-    df: pd.DataFrame,
-    *,
-    y: str,
-    by: list[str],
-    size: str,
-    bins: int | None = SERIES_BINS,
-    rows: int = 300,
-    x: str = "timestamp",
-    log_y: bool = False,
-) -> tuple[pd.DataFrame, Thinned | None]:
-    """Keep one point of *df* per spot of the screen: the one with the largest *size*.
-
-    The plot's *x* axis (by default ``timestamp``) is split into *bins*
-    columns and the *y* axis into *rows* rows.  With *log_y*, the rows are
-    cut on the log of *y*, as a log axis draws them.  In each cell, for each
-    group of *by*, only the row with the largest *size* is kept, so the
-    largest marker still shows.  Returns *df* unchanged and ``None`` when
-    there are no more rows than *bins*, or *bins* is ``None``.
-    """
-    if bins is None or len(df) <= bins:
-        return df, None
-    if pd.api.types.is_datetime64_any_dtype(df[x]):
-        u = pd.DatetimeIndex(df[x]).asi8.astype(float)
-    else:
-        u = df[x].to_numpy(dtype=float)
-    v = df[y].to_numpy(dtype=float)
-    if log_y:
-        # A log axis does not draw values at or below zero.
-        with np.errstate(divide="ignore", invalid="ignore"):
-            v = np.where(v > 0, np.log10(v), np.nan)
-
-    # Positions, not index labels: an index may repeat a label.
-    cells = df.reset_index(drop=True).assign(
-        _col=_screen_cells(u, bins), _row=_screen_cells(v, rows)
-    )
-    keep = np.sort(
-        cells.sort_values(size, ascending=False, kind="stable")
-        .drop_duplicates([*by, "_col", "_row"])
-        .index.to_numpy()
-    )
-    if len(keep) == len(df):
-        return df, None
-    return df.iloc[keep], Thinned(len(keep), len(df), bins, points=True)
-
-
-def _screen_cells(values: np.ndarray, count: int) -> np.ndarray:
-    """The cell, from 0 to *count* - 1, of each of *values* on an axis that spans them.
-
-    A missing value gets cell -1.
-    """
-    cells = np.full(len(values), -1, dtype=np.int64)
-    present = ~np.isnan(values)
-    if not present.any():
-        return cells
-    lo, hi = values[present].min(), values[present].max()
-    if hi > lo:
-        cells[present] = np.minimum(
-            ((values[present] - lo) / (hi - lo) * count).astype(np.int64), count - 1
-        )
-    else:
-        cells[present] = 0
-    return cells
-
-
-def thin_order_lines(
-    df: pd.DataFrame,
-    *,
-    y: str,
-    order: str = "id",
-    bins: int | None = SERIES_BINS,
-) -> tuple[pd.DataFrame, Thinned | None]:
-    """Thin the rows of *df* that draw one line per *order* along ``timestamp``.
-
-    The time span of *df* is split into *bins* columns.  In each column,
-    each order keeps the row with its lowest and the row with its highest
-    *y*: a line through the kept rows covers the same span of *y* in every
-    column as a line through all the rows.  Of rows with the same *y*, the
-    latest is kept.  Each order also keeps its last row in each column, so
-    its line leaves the column at the right *y* and ends where it ends.
-    The rows stay in their order.
-
-    Returns *df* unchanged and ``None`` when there are no more rows than
-    *bins*, *bins* is ``None``, or no row can be dropped.
-    """
-    n = len(df)
-    if bins is None or n <= bins:
-        return df, None
-    col = _screen_cells(pd.DatetimeIndex(df["timestamp"]).asi8.astype(float), bins)
-    code = pd.factorize(df[order])[0]
-    v = df[y].to_numpy(dtype=float)
-    pos = np.arange(n)
-    keep = np.zeros(n, dtype=bool)
-    # After a sort by (order, column, value, latest first), the first row of
-    # each (order, column) is the latest row with its extreme value.  With
-    # no value, it is the latest row.
-    for key in (v, -v, np.zeros(n)):
-        o = np.lexsort((-pos, key, col, code))
-        c, k = code[o], col[o]
-        keep[o[np.r_[True, (c[1:] != c[:-1]) | (k[1:] != k[:-1])]]] = True
-    if keep.all():
-        return df, None
-    kept = np.flatnonzero(keep)
-    return df.iloc[kept], Thinned(len(kept), n, bins, orders=True)
 
 
 def depth_raster(
@@ -983,7 +777,11 @@ def prepare_depth_heatmap_data(
     (:func:`iceberg_chains`).
 
     ``color_limits`` is the volume range the colours span
-    (:func:`color_limits`).  With *price_by*, ``price_ticks`` are price axis
+    (:func:`color_limits`).  A level under ``faint_below`` is drawn faint;
+    the limit is the 0.1 quantile of the positive level sizes, so the same
+    share of levels is faint whatever the instrument's unit.  ``image`` is
+    the levels binned into a grid of price rows by time columns, or ``None``
+    when no level has two rows.  With *price_by*, ``price_ticks`` are price axis
     ticks *price_by* apart across ``y_range``; otherwise it is ``None``.
 
     A long quote line is thinned to *time_bins* time steps by
@@ -1110,6 +908,8 @@ def prepare_depth_heatmap_data(
         "show_mp": show_mp,
         "col_bias": col_bias,
         "color_limits": color_limits(depth_filtered["volume"], col_bias),
+        "faint_below": faint_limit(depth_filtered["volume"]),
+        "image": depth_raster(depth_filtered),
         "price_by": price_by,
         "price_ticks": price_ticks,
         "y_range": y_range,
@@ -1187,40 +987,6 @@ def prepare_hidden_liquidity_overlay(
         "iceberg_refills": iceberg_refills,
         "hidden_trades": _clip(hidden, "price"),
     }
-
-
-def price_level_changes(depth: pd.DataFrame) -> pd.DataFrame:
-    """The size added to and removed from each price level, one row per change.
-
-    *depth* holds one row per price-level update with the level's new
-    resting size.  Each row here is the change from the level's previous
-    size: ``action`` is ``"created"`` when size was added and ``"deleted"``
-    when it was removed, and ``volume`` is the size of the change.  The
-    opening book (the rows at the table's first timestamp) is the starting
-    point, not a change, and updates that do not change the size are left
-    out.
-
-    A price level has no order identity, so a removal can be a cancel or a
-    fill.
-
-    Returns
-    -------
-    pandas.DataFrame
-        ``timestamp``, ``price``, ``volume``, ``direction`` and ``action``,
-        in time order.
-    """
-    columns = ["timestamp", "price", "volume", "direction", "action"]
-    if depth.empty:
-        return depth[columns[:4]].assign(action=pd.Series(dtype=object))
-    ordered = depth.sort_values("timestamp", kind="stable")
-    keys = [ordered["direction"].astype(str), ordered["price"]]
-    previous = ordered.groupby(keys, sort=False)["volume"].shift(fill_value=0)
-    change = ordered["volume"] - previous
-    keep = (ordered["timestamp"] > ordered["timestamp"].iloc[0]) & (change != 0)
-    changes = ordered.loc[keep, columns[:4]].copy()
-    changes["volume"] = change[keep].abs()
-    changes["action"] = np.where(change[keep] > 0, "created", "deleted")
-    return changes.reset_index(drop=True)
 
 
 def prepare_order_activity_l2_data(
@@ -1964,6 +1730,23 @@ def _l1_y_range(l1: pd.DataFrame) -> tuple[float, float] | None:
     return price_y_range(quotes, l1["last_price"])
 
 
+def _obi_strip(timestamp: pd.Series, obi: np.ndarray) -> dict[str, Any]:
+    """The touch OBI as two stepped strips split at zero, at most one step per column.
+
+    ``above`` holds the OBI where it is positive and ``below`` where it is
+    negative, both reduced by
+    :func:`~ob_analytics.visualization._thinning.step_envelope` over
+    ``timestamp``.  A renderer that fills one bar per row runs out of memory
+    on a long depth summary; these strips have at most 4,000 steps.
+    """
+    times = pd.DatetimeIndex(timestamp).as_unit("ns")
+    x = times.asi8.astype(np.float64)
+    edges, above, below = step_envelope(x, np.fmax(obi, 0.0), np.fmin(obi, 0.0))
+    if edges is not x:
+        times = pd.DatetimeIndex(edges.astype(np.int64), tz="UTC").tz_convert(times.tz)
+    return {"timestamp": times, "above": above, "below": below}
+
+
 def prepare_book_signals_data(
     depth_summary: pd.DataFrame,
     *,
@@ -1987,7 +1770,9 @@ def prepare_book_signals_data(
 
     A long series is thinned to *time_bins* time steps by
     :func:`thin_positions`; ``None`` keeps every row.  The payload's
-    ``thinned`` says how many rows were kept.
+    ``thinned`` says how many rows were kept.  ``obi_strip`` is the touch
+    OBI as two stepped fills, one above zero and one below, with at most
+    4,000 steps.  It is made from every row, before the thinning.
     """
     resolve_level("book_signals", level)
     start_time, end_time = _default_start_end(depth_summary, start_time, end_time)
@@ -2012,6 +1797,7 @@ def prepare_book_signals_data(
 
     payload = {
         "timestamp": win["timestamp"].reset_index(drop=True),
+        "obi_strip": _obi_strip(win["timestamp"], obi),
         "best_bid_price": bid,
         "best_ask_price": ask,
         "mid": mid,
@@ -3299,7 +3085,8 @@ def prepare_transaction_costs_data(
     band between them, with no third line to follow.
 
     Per-trade costs are far too noisy to read directly, so they are averaged
-    onto *window*, weighted by trade size the same way
+    onto *window* by :func:`~ob_analytics.cost.transaction_costs_by_window`,
+    weighted by trade size the same way
     :func:`~ob_analytics.cost.cost_summary` weights the session figure.  The
     raw per-trade effective spread is passed through as well, for a faint
     scatter behind the lines that shows the spread of what was averaged.
@@ -3323,53 +3110,14 @@ def prepare_transaction_costs_data(
         it off the chart as the band between the other two lines.
     """
     resolve_level("transaction_costs", level)
-    validate_columns(
-        costs,
-        {
-            "timestamp",
-            "volume",
-            "effective_spread_bps",
-            "realized_spread_bps",
-            "price_impact_bps",
-        },
-        "prepare_transaction_costs_data",
-    )
-    weight = costs["volume"].to_numpy(dtype=np.float64)
-    frame = costs.assign(_weight=weight)
-    for column in ("effective_spread_bps", "realized_spread_bps", "price_impact_bps"):
-        values = frame[column].to_numpy(dtype=np.float64)
-        # NaN * weight stays NaN, which would poison the window's sum; a
-        # missing measure must drop out of both numerator and denominator.
-        frame["_w_" + column] = values * weight
-        frame["_d_" + column] = np.where(np.isnan(values), 0.0, weight)
-
-    starts = window_start(
-        frame["timestamp"], window, "prepare_transaction_costs_data: window"
-    )
-    grouped = frame.groupby(starts)
-    binned = grouped.agg(
-        w_effective=("_w_effective_spread_bps", "sum"),
-        d_effective=("_d_effective_spread_bps", "sum"),
-        w_realized=("_w_realized_spread_bps", "sum"),
-        d_realized=("_d_realized_spread_bps", "sum"),
-        w_impact=("_w_price_impact_bps", "sum"),
-        d_impact=("_d_price_impact_bps", "sum"),
-    )
-    binned = binned.reset_index()
-
-    def ratio(numerator: str, denominator: str) -> np.ndarray:
-        num = binned[numerator].to_numpy(dtype=np.float64)
-        den = binned[denominator].to_numpy(dtype=np.float64)
-        with np.errstate(invalid="ignore", divide="ignore"):
-            return np.where(den > 0, num / den, np.nan)
-
-    effective = ratio("w_effective", "d_effective")
-    realized = ratio("w_realized", "d_realized")
+    binned = transaction_costs_by_window(costs, window=window)
+    effective = binned["effective_spread_bps"].to_numpy()
+    realized = binned["realized_spread_bps"].to_numpy()
     return {
         "times": binned["timestamp"].to_numpy(),
         "effective": effective,
         "realized": realized,
-        "impact": ratio("w_impact", "d_impact"),
+        "impact": binned["price_impact_bps"].to_numpy(),
         "trade_times": costs["timestamp"].to_numpy(),
         "trade_effective": costs["effective_spread_bps"].to_numpy(dtype=np.float64),
         "horizon": str(costs.attrs.get("horizon", "")),

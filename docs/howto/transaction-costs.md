@@ -212,6 +212,17 @@ from ob_analytics.visualization import plot, prepare
 fig = plot("transaction_costs", **prepare.transaction_costs(costs, window="1min"))
 ```
 
+The plot's averaging is a function of its own, so you can get the same
+numbers as a table without the plotting package. Each window weights a trade
+by its size, as `cost_summary` does, and the three columns are in basis
+points:
+
+```python
+from ob_analytics.cost import transaction_costs_by_window
+
+per_minute = transaction_costs_by_window(costs, window="1min")
+```
+
 ## Feeds without a native aggressor side
 
 The effective spread needs to know which side crossed. L3 crypto labels it;

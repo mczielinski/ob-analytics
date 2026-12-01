@@ -29,7 +29,9 @@ from ob_analytics.visualization import (
     prepare,
     save_figure,
 )
-from ob_analytics.visualization._matplotlib import _create_axes, _step_envelope
+from ob_analytics.visualization._data import _obi_strip
+from ob_analytics.visualization._matplotlib import _create_axes
+from ob_analytics.visualization._thinning import step_envelope
 from tests._drawn import drawn
 
 
@@ -930,47 +932,59 @@ class TestPlotEventsHistogram:
         assert "no data" in title
 
 
-class TestVolumeNorm:
-    """col_bias selects the depth-heatmap color normalization."""
+class TestDepthHeatmapColours:
+    """Every backend colours the heatmap from the payload's limits."""
 
-    def test_unit_bias_is_linear(self):
-        import matplotlib.colors as mcolors
+    def _depth(self, plot_events):
+        depth = plot_events[["timestamp", "price", "volume"]].copy()
+        depth["direction"] = "bid"
+        return depth
 
-        from ob_analytics.visualization._matplotlib import _volume_norm
-
-        norm = _volume_norm((1.0, 100.0), col_bias=1.0)
-        # Exactly linear, not a PowerNorm/LogNorm subclass.
-        assert type(norm) is mcolors.Normalize
-
-    def test_fractional_bias_is_powernorm(self):
-        import matplotlib.colors as mcolors
-
-        from ob_analytics.visualization._matplotlib import _volume_norm
-
-        norm = _volume_norm((1.0, 100.0), col_bias=0.1)
-        assert isinstance(norm, mcolors.PowerNorm)
-        assert norm.gamma == 0.1
-
-    def test_fractional_bias_brightens_low_volume(self):
-        from ob_analytics.visualization._matplotlib import _volume_norm
-
-        linear = _volume_norm((1.0, 100.0), col_bias=1.0)
-        biased = _volume_norm((1.0, 100.0), col_bias=0.1)
-        # A low-volume level lands higher on the ramp under the bias.
-        assert biased(10.0) > linear(10.0)
-
-    def test_nonpositive_bias_is_log(self):
-        import matplotlib.colors as mcolors
-
-        from ob_analytics.visualization._data import color_limits
-        from ob_analytics.visualization._matplotlib import _volume_norm
-
-        # Zeros (which become NaN upstream) must not poison the log vmin.
-        norm = _volume_norm(
-            color_limits(np.array([0.0, 1.0, 100.0]), 0.0), col_bias=0.0
+    @pytest.mark.parametrize("col_bias", [1.0, 0.1, 0.0])
+    def test_matplotlib_colorbar_has_the_shared_ticks(self, plot_events, col_bias):
+        data = prepare.depth_heatmap(self._depth(plot_events), col_bias=col_bias)
+        fig = plot("depth_heatmap", **data)
+        _, ticks, labels = _data.biased_color_norm(
+            np.array([]), col_bias, limits=data["color_limits"]
         )
-        assert isinstance(norm, mcolors.LogNorm)
-        assert norm.vmin == 1.0
+        colorbar = fig.axes[1]
+        assert list(colorbar.get_yticks()) == ticks
+        assert [t.get_text() for t in colorbar.get_yticklabels()] == labels
+
+    def test_matplotlib_draws_levels_under_faint_below_faint(self, plot_events):
+        data = prepare.depth_heatmap(self._depth(plot_events))
+        fig = plot("depth_heatmap", **data)
+        (lines,) = fig.axes[0].collections
+        alpha = lines.get_colors()[:, -1]
+        assert set(np.round(alpha, 3)) <= {0.0, _data.FAINT_ALPHA, 1.0}
+        assert (alpha == _data.FAINT_ALPHA).any() and (alpha == 1.0).any()
+
+    def test_payload_image_is_the_depth_raster(self, plot_events):
+        data = prepare.depth_heatmap(self._depth(plot_events))
+        expected = _data.depth_raster(data["depth"])
+        assert expected is not None
+        np.testing.assert_array_equal(data["image"]["volume"], expected["volume"])
+
+
+class TestFaintLimit:
+    """A level is faint under a low quantile of the sizes, whatever the unit."""
+
+    def test_is_the_low_quantile_of_positive_sizes(self):
+        volume = np.array([np.nan, 0.0, *range(1, 101)], dtype=float)
+        expected = np.quantile(np.arange(1.0, 101.0), _data.FAINT_QUANTILE)
+        assert _data.faint_limit(volume) == pytest.approx(expected)
+
+    def test_no_positive_size_has_no_limit(self):
+        assert _data.faint_limit(np.array([np.nan, 0.0])) is None
+        assert (_data.level_alpha(np.array([1.0, np.nan]), None) == [1.0, 0.0]).all()
+
+    def test_the_same_share_is_faint_in_btc_and_in_shares(self):
+        rng = np.random.default_rng(0)
+        btc = rng.lognormal(-2.0, 1.5, 5_000)
+        shares = np.rint(rng.lognormal(5.0, 1.0, 5_000))
+        for volume in (btc, shares):
+            faint = _data.level_alpha(volume, _data.faint_limit(volume)) < 1
+            assert faint.mean() == pytest.approx(_data.FAINT_QUANTILE, abs=0.02)
 
 
 class TestPriceLevelsColBias:
@@ -1582,8 +1596,10 @@ def _book_signals_payload(n: int) -> dict[str, Any]:
     obi = np.where(np.arange(n) % 2 == 0, 0.5, -0.25)
     obi[1] = np.nan
     mid = np.full(n, 100.5)
+    timestamp = pd.Series(pd.date_range("2020-01-01", periods=n, freq="s"))
     return {
-        "timestamp": pd.Series(pd.date_range("2020-01-01", periods=n, freq="s")),
+        "timestamp": timestamp,
+        "obi_strip": _obi_strip(timestamp, obi),
         "best_bid_price": mid - 0.5,
         "best_ask_price": mid + 0.5,
         "mid": mid,
@@ -1631,7 +1647,7 @@ class TestStepEnvelope:
         x = np.arange(5.0)
         above = np.array([0.1, 0.0, 0.3, 0.0, 0.2])
         below = -above[::-1]
-        xs, a, b = _step_envelope(x, above, below, columns=10)
+        xs, a, b = step_envelope(x, above, below, columns=10)
         assert xs is x and a is above and b is below
 
     def test_columns_hold_the_extremes_of_their_steps(self):
@@ -1640,10 +1656,19 @@ class TestStepEnvelope:
         x = np.arange(10.0)
         above = np.array([0.1, 0.9, 0.0, 0.2, 0.4, 0.0, 0.3, 0.0, 0.0, 0.1])
         below = -above
-        xs, a, b = _step_envelope(x, above, below, columns=2)
+        xs, a, b = step_envelope(x, above, below, columns=2)
         np.testing.assert_allclose(xs, [0.0, 4.5, 9.0])
         np.testing.assert_allclose(a, [0.9, 0.4, 0.4])
         np.testing.assert_allclose(b, [-0.9, -0.4, -0.4])
+
+    def test_strip_keeps_the_times_of_a_microsecond_index(self):
+        timestamp = pd.Series(
+            pd.date_range("2020-01-01", periods=10_000, freq="s", unit="us", tz="UTC")
+        )
+        strip = _obi_strip(timestamp, np.sin(np.arange(10_000.0)))
+        assert len(strip["timestamp"]) < len(timestamp)
+        assert strip["timestamp"][0] == timestamp.iloc[0]
+        assert strip["timestamp"][-1] == timestamp.iloc[-1]
 
     def test_long_strip_reaches_the_same_extremes_with_few_vertices(self):
         fig = plot(

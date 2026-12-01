@@ -57,6 +57,7 @@ __all__ = [
     "filter_depth",
     "get_spread",
     "micro_price",
+    "price_level_changes",
     "price_level_snapshots",
     "price_level_volume",
     "quoted_spread",
@@ -751,6 +752,51 @@ def filter_depth(
     )
 
     return range_combined
+
+
+def price_level_changes(depth: pd.DataFrame) -> pd.DataFrame:
+    """The size added to and removed from each price level, one row per change.
+
+    *depth* holds one row per price-level update with the level's new
+    resting size.  Each row here is the change from the level's previous
+    size: ``action`` is ``"created"`` when size was added and ``"deleted"``
+    when it was removed, and ``volume`` is the size of the change.  The
+    opening book (the rows at the table's first timestamp) is the starting
+    point, not a change, and updates that do not change the size are left
+    out.
+
+    A price level has no order identity, so a removal can be a cancel or a
+    fill.
+
+    Parameters
+    ----------
+    depth : pandas.DataFrame
+        A depth table (``PipelineResult.depth``)
+        with ``timestamp``, ``price``, ``volume`` and ``direction``.
+
+    Returns
+    -------
+    pandas.DataFrame
+        ``timestamp``, ``price``, ``volume``, ``direction`` and ``action``,
+        in time order.  ``price`` and ``volume`` keep the units of *depth*:
+        integer ticks and lots for a raw result, the quote currency and the
+        instrument's units for a display result.
+    """
+    validate_columns(
+        depth, {"timestamp", "price", "volume", "direction"}, "price_level_changes"
+    )
+    columns = ["timestamp", "price", "volume", "direction", "action"]
+    if depth.empty:
+        return depth[columns[:4]].assign(action=pd.Series(dtype=object))
+    ordered = depth.sort_values("timestamp", kind="stable")
+    keys = [ordered["direction"].astype(str), ordered["price"]]
+    previous = ordered.groupby(keys, sort=False)["volume"].shift(fill_value=0)
+    change = ordered["volume"] - previous
+    keep = (ordered["timestamp"] > ordered["timestamp"].iloc[0]) & (change != 0)
+    changes = ordered.loc[keep, columns[:4]].copy()
+    changes["volume"] = change[keep].abs()
+    changes["action"] = np.where(change[keep] > 0, "created", "deleted")
+    return changes.reset_index(drop=True)
 
 
 def summarize_depth(

@@ -25,8 +25,8 @@ from ob_analytics.visualization._data import (
     NO_DEPTH_NOTICE,
     biased_color_norm,
     check_book_payload_level,
-    depth_raster,
     l1_card_texts,
+    level_alpha,
     mpl_marker_area_to_plotly_size,
 )
 from ob_analytics.visualization._palette import Palette
@@ -337,26 +337,26 @@ def _hide_axes(fig: Any) -> None:
     fig.update_yaxes(visible=False)
 
 
-def _add_depth_image(
-    fig: Any,
-    go: Any,
-    depth: pd.DataFrame,
-    col_bias: float,
-    limits: tuple[float, float] | None,
-) -> None:
-    """Draw the depth levels as one image behind the other traces.
+_IMAGE_MIN_HEIGHT = 600
 
-    One image of :func:`~ob_analytics.visualization._data.depth_raster`'s
-    grid, not one marker per row, keeps the page small however many rows
-    the book has.  Colors and transparency follow the matplotlib lines:
-    a cell with no volume is clear, and one under one unit is faint.  An
-    invisible trace carries the colorbar and spans the image, so the axes
-    take in the whole image.
+
+def _add_depth_image(fig: Any, go: Any, data: dict) -> None:
+    """Draw the payload's depth ``image`` behind the other traces.
+
+    One image, not one marker per row, keeps the page small however many
+    rows the book has.  The colours, the colorbar ticks and the faint cells
+    come from the payload's ``col_bias``, ``color_limits`` and
+    ``faint_below``, as on the other backends; a cell with no volume is
+    clear.  Each price row is repeated so the image is at least
+    ``_IMAGE_MIN_HEIGHT`` pixels tall: the browser smooths an image it
+    stretches, and would blur a few rows into each other.  An invisible
+    trace carries the colorbar and spans the image, so the axes take in
+    the whole image.
     """
     from matplotlib import colormaps
     from PIL import Image
 
-    raster = depth_raster(depth)
+    raster = data["image"]
     if raster is None:
         return
     grid = raster["volume"]
@@ -366,19 +366,19 @@ def _add_depth_image(
     top = bottom + rows * step
     t0, t1 = raster["t0"], raster["t1"]
 
-    # The payload's colour limits, as the other backends use: colors at the
-    # biased positions, colorbar ticks in real volume units.
-    color_t, colorbar = _biased_color_norm(grid.ravel(), col_bias, limits=limits)
+    color_t, colorbar = _biased_color_norm(
+        grid.ravel(), data["col_bias"], limits=data["color_limits"]
+    )
     rgba = colormaps["viridis"](color_t.reshape(grid.shape), bytes=True)
-    rgba[..., 3] = np.where(np.isnan(grid), 0, np.where(grid < 1, 26, 255))
-    # Image rows run top down; grid row 0 is the lowest price.
+    rgba[..., 3] = np.rint(255 * level_alpha(grid, data["faint_below"]))
+    rgba = np.repeat(rgba[::-1], -(-_IMAGE_MIN_HEIGHT // rows), axis=0)
     fig.add_layout_image(
-        source=Image.fromarray(np.ascontiguousarray(rgba[::-1]), "RGBA"),
+        source=Image.fromarray(np.ascontiguousarray(rgba), "RGBA"),
         xref="x",
         yref="y",
         x=t0,
         y=top,
-        sizex=(t1 - t0).total_seconds() * 1000,  # a date axis counts milliseconds
+        sizex=(t1 - t0).total_seconds() * 1000,
         sizey=top - bottom,
         xanchor="left",
         yanchor="top",
@@ -416,13 +416,12 @@ def plotly_depth_heatmap(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any
     spread = data["spread"]
     trades = data["trades"]
     show_mp = data["show_mp"]
-    col_bias = data["col_bias"]
 
     notice = data.get("notice") or (NO_DEPTH_NOTICE if depth.empty else None)
     fig = _base_figure(go, theme, title="Price Levels Over Time", notice=notice)
 
     if not depth.empty:
-        _add_depth_image(fig, go, depth, col_bias, data["color_limits"])
+        _add_depth_image(fig, go, data)
         fig.update_layout(margin={"l": 60, "r": 90, "t": 50, "b": 50})
 
     if spread is not None and show_mp:

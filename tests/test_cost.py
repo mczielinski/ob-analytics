@@ -11,6 +11,7 @@ from ob_analytics.cost import (
     cost_summary,
     roll_spread,
     transaction_costs,
+    transaction_costs_by_window,
 )
 from ob_analytics.exceptions import ConfigError, ObAnalyticsError
 
@@ -400,6 +401,62 @@ class TestCostSummary:
     def test_missing_column_raises(self):
         with pytest.raises(ConfigError, match="effective_spread"):
             cost_summary(pd.DataFrame({"timestamp": [BASE]}))
+
+
+class TestTransactionCostsByWindow:
+    """Size-weighted means of the per-trade costs, one row per window."""
+
+    def _costs(self) -> pd.DataFrame:
+        return pd.DataFrame(
+            {
+                "timestamp": [BASE + pd.Timedelta(seconds=s) for s in (0, 30, 70)],
+                "volume": [1.0, 3.0, 2.0],
+                "effective_spread_bps": [4.0, 8.0, 6.0],
+                "realized_spread_bps": [2.0, np.nan, 1.0],
+                "price_impact_bps": [2.0, np.nan, 5.0],
+            }
+        )
+
+    def test_each_window_weights_its_trades_by_size(self) -> None:
+        out = transaction_costs_by_window(self._costs(), window="1min")
+        assert list(out["timestamp"]) == [BASE, BASE + pd.Timedelta(minutes=1)]
+        np.testing.assert_allclose(out["effective_spread_bps"], [7.0, 6.0])
+
+    def test_a_trade_without_a_measure_drops_out_of_its_weights(self) -> None:
+        out = transaction_costs_by_window(self._costs(), window="1min")
+        np.testing.assert_allclose(out["realized_spread_bps"], [2.0, 1.0])
+        np.testing.assert_allclose(out["price_impact_bps"], [2.0, 5.0])
+
+    def test_a_window_with_no_measure_is_nan(self) -> None:
+        costs = self._costs().iloc[1:2]
+        out = transaction_costs_by_window(costs, window="1min")
+        assert np.isnan(out["realized_spread_bps"]).all()
+
+    def test_one_window_over_the_session_matches_cost_summary(self) -> None:
+        quotes = _quotes([99, 99, 100, 100], [101, 101, 102, 102], offsets=[0, 3, 6, 9])
+        trades = _trades(
+            [101, 99, 102, 100],
+            ["buy", "sell", "buy", "sell"],
+            volumes=[9.0, 1.0, 2.0, 4.0],
+            offsets=[1, 4, 7, 8],
+        )
+        costs = transaction_costs(trades, quotes, horizon="2s")
+        out = transaction_costs_by_window(costs, window="1D")
+        summary = cost_summary(costs)
+        assert len(out) == 1
+        assert out["effective_spread_bps"].iloc[0] == pytest.approx(
+            summary.effective_spread_bps
+        )
+        assert out["realized_spread_bps"].iloc[0] == pytest.approx(
+            summary.realized_spread_bps
+        )
+        assert out["price_impact_bps"].iloc[0] == pytest.approx(
+            summary.price_impact_bps
+        )
+
+    def test_missing_column_is_refused(self) -> None:
+        with pytest.raises(ConfigError, match="price_impact_bps"):
+            transaction_costs_by_window(self._costs().drop(columns="price_impact_bps"))
 
 
 class TestAmihud:

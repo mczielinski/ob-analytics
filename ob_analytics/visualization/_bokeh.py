@@ -30,6 +30,7 @@ from ob_analytics.visualization._data import (
     NO_DEPTH_NOTICE,
     biased_color_norm,
     check_book_payload_level,
+    level_alpha,
     mpl_marker_area_to_plotly_size,
 )
 from ob_analytics.visualization._palette import Palette
@@ -657,11 +658,6 @@ def bokeh_order_outcome_per_order(
     return fig
 
 
-# Re-exported under the backend's own name: shared with the plotly backend's
-# depth-heatmap color mapping (see _data.biased_color_norm's docstring).
-_bokeh_color_field = biased_color_norm
-
-
 @renders("depth_heatmap", L2)
 def bokeh_depth_heatmap(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     """Render the price-level depth heatmap."""
@@ -680,7 +676,6 @@ def bokeh_depth_heatmap(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     spread = data["spread"]
     trades = data["trades"]
     show_mp = data["show_mp"]
-    col_bias = data["col_bias"]
 
     fig = _base_figure(
         bpl,
@@ -691,31 +686,32 @@ def bokeh_depth_heatmap(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
         y_axis_label="Limit Price",
     )
 
-    if not depth.empty:
-        vol = depth["volume"].fillna(0)
-        color_t, tickvals, ticktext = _bokeh_color_field(
-            depth["volume"].to_numpy(), col_bias, limits=data["color_limits"]
+    raster = data["image"]
+    if raster is not None:
+        grid = raster["volume"]
+        color_t, tickvals, ticktext = biased_color_norm(
+            grid, data["col_bias"], limits=data["color_limits"]
         )
+        palette = np.array(
+            [[int(c[i : i + 2], 16) for i in (1, 3, 5)] for c in Viridis256],
+            dtype=np.uint8,
+        )
+        rgba = np.empty((*grid.shape, 4), dtype=np.uint8)
+        rgba[..., :3] = palette[np.rint(color_t * 255).astype(np.int64)]
+        rgba[..., 3] = np.rint(255 * level_alpha(grid, data["faint_below"]))
         mapper = LinearColorMapper(palette=Viridis256, low=0.0, high=1.0)
-        source = ColumnDataSource(
-            {
-                "x": depth["timestamp"],
-                "y": depth["price"],
-                "t": color_t,
-                "volume": vol,
-                "alpha": np.where(
-                    depth["volume"].isna(), 0.0, np.where(vol < 1, 0.1, 0.8)
-                ),
-            }
-        )
-        fig.scatter(
-            x="x",
-            y="y",
-            source=source,
-            size=4,
-            fill_color={"field": "t", "transform": mapper},
-            fill_alpha="alpha",
-            line_color=None,
+        step = raster["price_step"]
+        t0 = raster["t0"]
+        image = fig.image_rgba(
+            image="image",
+            source=ColumnDataSource(
+                {"image": [rgba.view(np.uint32)[..., 0]], "volume": [grid]}
+            ),
+            x=t0,
+            y=raster["price0"] - step / 2,
+            dw=(raster["t1"] - t0).total_seconds() * 1000,
+            dh=grid.shape[0] * step,
+            level="image",
         )
         if tickvals:
             fig.add_layout(
@@ -730,12 +726,13 @@ def bokeh_depth_heatmap(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
             )
         fig.add_tools(
             HoverTool(
+                renderers=[image],
                 tooltips=[
-                    ("Time", "@x{%F %T}"),
-                    ("Price", "@y{0.00}"),
+                    ("Time", "$x{%F %T}"),
+                    ("Price", "$y{0.00}"),
                     ("Volume", "@volume{0.0000}"),
                 ],
-                formatters={"@x": "datetime"},
+                formatters={"$x": "datetime"},
             )
         )
 

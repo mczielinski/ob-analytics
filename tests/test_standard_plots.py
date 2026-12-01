@@ -27,7 +27,7 @@ from ob_analytics.exceptions import ConfigError
 from ob_analytics.flow_toxicity import cumulative_signed_volume
 from ob_analytics.protocols import Level
 from ob_analytics.visualization import plot, prepare
-from ob_analytics.visualization._data import SERIES_BINS
+from ob_analytics.visualization._thinning import SERIES_BINS
 from tests._drawn import drawn
 
 T0 = pd.Timestamp("2026-01-01 00:00:00", tz="UTC")

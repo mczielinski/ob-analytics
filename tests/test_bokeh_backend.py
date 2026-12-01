@@ -18,7 +18,6 @@ from ob_analytics.book import BookSnapshot
 from ob_analytics.exceptions import ConfigError
 from ob_analytics.visualization import prepare
 from ob_analytics.visualization._bokeh import (
-    _bokeh_color_field,
     bokeh_book_snapshot_aggregate,
     bokeh_book_snapshot_per_order,
     bokeh_depth_chart_aggregate,
@@ -27,6 +26,7 @@ from ob_analytics.visualization._bokeh import (
     bokeh_trade_tape_aggregate,
     bokeh_trade_tape_per_order,
 )
+from ob_analytics.visualization._data import biased_color_norm
 from tests._drawn import drawn
 
 
@@ -55,7 +55,7 @@ class TestBiasedColorField:
     """col_bias maps volumes to [0, 1] color positions, mirroring matplotlib."""
 
     def test_linear_is_proportional(self) -> None:
-        t, tickvals, ticktext = _bokeh_color_field(
+        t, tickvals, ticktext = biased_color_norm(
             np.array([1.0, 50.5, 100.0]), col_bias=1.0
         )
         assert t[0] == pytest.approx(0.0)
@@ -65,22 +65,22 @@ class TestBiasedColorField:
 
     def test_fractional_bias_brightens_low_volume(self) -> None:
         vol = np.array([1.0, 10.0, 100.0])
-        linear, _, _ = _bokeh_color_field(vol, col_bias=1.0)
-        biased, _, _ = _bokeh_color_field(vol, col_bias=0.1)
+        linear, _, _ = biased_color_norm(vol, col_bias=1.0)
+        biased, _, _ = biased_color_norm(vol, col_bias=0.1)
         assert biased[1] > linear[1]
 
     def test_outputs_within_unit_range(self) -> None:
         vol = np.array([np.nan, 1.0, 10.0, 100.0])
         for bias in (1.0, 0.5, 0.1, 0.0, -1.0):
-            t, _, _ = _bokeh_color_field(vol, col_bias=bias)
+            t, _, _ = biased_color_norm(vol, col_bias=bias)
             assert np.all((t >= 0.0) & (t <= 1.0))
 
     def test_log_is_monotonic(self) -> None:
-        t, _, _ = _bokeh_color_field(np.array([1.0, 10.0, 100.0]), col_bias=0.0)
+        t, _, _ = biased_color_norm(np.array([1.0, 10.0, 100.0]), col_bias=0.0)
         assert t[0] < t[1] < t[2]
 
     def test_empty_finite_is_safe(self) -> None:
-        t, tickvals, ticktext = _bokeh_color_field(
+        t, tickvals, ticktext = biased_color_norm(
             np.array([np.nan, np.nan]), col_bias=0.1
         )
         assert np.all(t == 0.0)
@@ -92,7 +92,7 @@ class TestBokehPriceLevels:
     def test_returns_bokeh_figure(self, plot_depth: pd.DataFrame) -> None:
         data = prepare.depth_heatmap(plot_depth)
         fig = bokeh_depth_heatmap(data)
-        assert drawn(fig)["scatter"] > 0
+        assert drawn(fig)["imagergba"] > 0
 
     def test_spread_overlays_present(self, plot_depth: pd.DataFrame) -> None:
         spread = pd.DataFrame(
@@ -106,7 +106,7 @@ class TestBokehPriceLevels:
             prepare.depth_heatmap(plot_depth, spread=spread, show_mp=True)
         )
         marks = drawn(fig)
-        assert marks["scatter"] > 0
+        assert marks["imagergba"] > 0
         # With show_mp the spread is drawn as the midprice, one step.
         assert marks["step"] == len(spread)
 

@@ -36,8 +36,10 @@ from ob_analytics.protocols import Level
 from ob_analytics.visualization import _renderers
 from ob_analytics.visualization._data import (
     NO_DEPTH_NOTICE,
+    biased_color_norm,
     check_book_payload_level,
     l1_card_texts,
+    level_alpha,
 )
 from ob_analytics.visualization._palette import Palette
 from ob_analytics.visualization._theme import DEFAULT_THEME, PlotTheme
@@ -256,25 +258,6 @@ def mpl_trade_tape_aggregate(
     return fig
 
 
-def _volume_norm(
-    limits: tuple[float, float] | None, col_bias: float
-) -> mcolors.Normalize:
-    """The depth heatmap's colour scale between the payload's *limits*.
-
-    ``col_bias`` is the gamma of a power-law norm: ``1.0`` is linear so
-    high-volume walls stand out against a dark field, ``0 < col_bias < 1``
-    brightens low-volume levels to reveal near-touch structure (``0.1``
-    matches the R package's palette bias), and ``col_bias <= 0`` selects a
-    log10 scale.
-    """
-    vmin, vmax = limits if limits is not None else (None, None)
-    if col_bias <= 0:
-        return mcolors.LogNorm(vmin=vmin, vmax=vmax)
-    if col_bias != 1:
-        return mcolors.PowerNorm(gamma=col_bias, vmin=vmin, vmax=vmax)
-    return mcolors.Normalize(vmin=vmin, vmax=vmax)
-
-
 # Hidden-liquidity overlay (#272): iceberg refills + trades against hidden
 # orders, shared by the depth heatmap and the L3 order-activity map.
 
@@ -437,39 +420,29 @@ def _set_title(ax: Axes, title: str, notice: str | None, pal: Palette) -> None:
     )
 
 
-def _draw_depth_lines(
-    ax: Axes,
-    depth: pd.DataFrame,
-    col_bias: float,
-    limits: tuple[float, float] | None,
-) -> None:
-    """Draw one line per price level, colored by volume, with its colorbar."""
-    depth = depth.sort_values(by="timestamp", kind="stable")
-    depth["alpha"] = np.where(
-        depth["volume"].isna(), 0, np.where(depth["volume"] < 1, 0.1, 1)
-    )
+def _draw_depth_lines(ax: Axes, data: dict) -> None:
+    """Draw one line per price level, colored by volume, with its colorbar.
 
-    cmap = plt.get_cmap("viridis")
-    norm = _volume_norm(limits, col_bias)
-
-    depth["timestamp_numeric"] = mdates.date2num(depth["timestamp"])
-
-    # All within-price segments go into one LineCollection: sort globally by
-    # (price, timestamp) — identical ordering to the per-price groupby this
-    # replaces — and mask out the segments that would bridge two prices.
-    # One collection draws an order of magnitude faster than thousands.
-    dd = depth.sort_values(["price", "timestamp"], kind="stable")
-    tn = dd["timestamp_numeric"].to_numpy()
+    The colours, the colorbar ticks and the faint levels come from the
+    payload's ``col_bias``, ``color_limits`` and ``faint_below``, as on the
+    other backends.
+    """
+    dd = data["depth"].sort_values(["price", "timestamp"], kind="stable")
+    tn = mdates.date2num(dd["timestamp"])
     pr = dd["price"].to_numpy()
-    vv = dd["volume"].to_numpy()
-    aa = dd["alpha"].to_numpy()
+    vv = dd["volume"].to_numpy(dtype=float)
+    cmap = plt.get_cmap("viridis")
     same_price = pr[:-1] == pr[1:] if len(pr) > 1 else np.empty(0, dtype=bool)
     if same_price.any():
         starts = np.column_stack([tn[:-1], pr[:-1]])[same_price]
         ends = np.column_stack([tn[1:], pr[1:]])[same_price]
         segments = np.stack([starts, ends], axis=1)
-        seg_colors = cmap(norm(vv[:-1][same_price]))
-        seg_colors[:, -1] = aa[:-1][same_price]
+        volume = vv[:-1][same_price]
+        color_t, _, _ = biased_color_norm(
+            volume, data["col_bias"], limits=data["color_limits"]
+        )
+        seg_colors = cmap(color_t)
+        seg_colors[:, -1] = level_alpha(volume, data["faint_below"])
         ax.add_collection(
             collections.LineCollection(
                 segments,  # ty: ignore[invalid-argument-type] -- (N,2,2) ndarray is accepted at runtime
@@ -478,9 +451,13 @@ def _draw_depth_lines(
             )
         )
 
-    sm = plt.cm.ScalarMappable(cmap=cmap, norm=norm)
+    _, tickvals, ticktext = biased_color_norm(
+        vv, data["col_bias"], limits=data["color_limits"]
+    )
+    sm = plt.cm.ScalarMappable(cmap=cmap, norm=mcolors.Normalize(0.0, 1.0))
     sm.set_array([])
     cbar = plt.colorbar(sm, ax=ax)
+    cbar.set_ticks(tickvals, labels=ticktext)
     cbar.set_label("Volume")
 
 
@@ -495,7 +472,6 @@ def mpl_depth_heatmap(
     spread = data["spread"]
     trades = data["trades"]
     show_mp = data["show_mp"]
-    col_bias = data["col_bias"]
 
     own_figure = ax is None
     fig, ax = _create_axes(ax, figsize=(12, 7))
@@ -511,7 +487,7 @@ def mpl_depth_heatmap(
     # An empty book still draws the midprice and trades; the notice under the
     # title says why there are no levels.
     if not depth.empty:
-        _draw_depth_lines(ax, depth, col_bias, data["color_limits"])
+        _draw_depth_lines(ax, data)
 
     if spread is not None:
         spread_x = mdates.date2num(spread["timestamp"])
@@ -1446,38 +1422,6 @@ def _mpl_l1_card(data: dict, ax: Axes | None, theme: PlotTheme) -> Figure:
     return fig
 
 
-# Columns in a stepped strip: well above the pixel width of a saved figure.
-_STRIP_COLUMNS = 4000
-
-
-def _step_envelope(
-    x: np.ndarray,
-    above: np.ndarray,
-    below: np.ndarray,
-    columns: int = _STRIP_COLUMNS,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Reduce a stepped strip split at zero to its extremes per time column.
-
-    *above* (``>= 0``) and *below* (``<= 0``) are stepped series over sorted
-    *x* (``step="post"``).  The result has *columns* equal time columns; in
-    each, *above* holds the highest and *below* the lowest of the steps that
-    show in that column, which is what a full-resolution fill paints there.
-    Agg's memory grows with the vertices of a filled path, so a strip of
-    hundreds of thousands of steps is drawn this way.  A strip of up to
-    *columns* steps comes back unchanged.
-    """
-    if len(x) <= columns or not x[-1] > x[0]:
-        return x, above, below
-    edges = np.linspace(x[0], x[-1], columns + 1)
-    # The step showing at each column's left edge, then every step that starts
-    # inside the column; the next column's first step may also show here.
-    first = np.searchsorted(x, edges[:-1], side="right") - 1
-    nxt = np.append(first[1:], first[-1])
-    top = np.maximum(np.maximum.reduceat(above, first), above[nxt])
-    bottom = np.minimum(np.minimum.reduceat(below, first), below[nxt])
-    return edges, np.append(top, top[-1]), np.append(bottom, bottom[-1])
-
-
 @renders("book_signals", None)
 @_themed
 def mpl_book_signals(
@@ -1497,11 +1441,9 @@ def mpl_book_signals(
 
     # OBI strip on a twin axis, drawn first so the price lines sit above it.
     ax2 = ax.twinx()
-    obi = np.asarray(data["obi"], dtype=float)
-    # Two stepped fills split at zero. One bar per row makes one artist per
-    # row and runs out of memory on a long depth summary.
-    x_strip, above, below = _step_envelope(x, np.fmax(obi, 0.0), np.fmin(obi, 0.0))
-    for part, color in ((above, pal.buy), (below, pal.sell)):
+    strip = data["obi_strip"]
+    x_strip = mdates.date2num(strip["timestamp"])
+    for part, color in ((strip["above"], pal.buy), (strip["below"], pal.sell)):
         ax2.fill_between(x_strip, part, 0.0, step="post", color=color, alpha=0.3, lw=0)
     ax2.plot(
         x,
