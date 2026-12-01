@@ -26,9 +26,8 @@ Before this change the heatmap was three different pictures:
 
 1. **The payload holds the image.** `image` is `depth_raster` of the levels:
    price rows by time columns, each cell the largest volume that covers it.
-   Plotly and Bokeh draw this image. Matplotlib draws the levels as lines,
-   because a saved figure is drawn once at full size and a line per level is
-   sharper there; it uses the same colours and opacity.
+   All three backends draw this image, so they show the same picture.
+   Matplotlib used to draw one line per level.
 2. **One colour rule.** Every renderer maps volume to colour with
    `biased_color_norm` between the payload's `color_limits`, and labels the
    colour bar with the ticks that function returns.
@@ -42,13 +41,13 @@ of the level rows are faint on both, and 17% and 21% of the image cells.
 At 0.25 the BTC picture is cleaner, but most of the share book's deep levels
 fade out.
 
-The image is made for every backend, Matplotlib included, so the payload is
-the same whichever backend draws it. It costs 0.15 s on the bundled sample
-(310,000 depth rows) and about 3 s and 550 MiB more memory on 5 million rows.
-Drawing that many rows as lines costs more than that.
+Making the image costs 0.15 s on the bundled sample (310,000 depth rows) and
+about 3 s and 550 MiB more memory on 5 million rows. Matplotlib no longer
+draws one line segment per depth row, which cost more than that.
 
 ## What would reopen this
 
 A user who needs a different faint share would need a setting for the
-quantile; today it is a module constant. A Matplotlib figure of a book with
-very many levels might draw faster from the image than from the lines.
+quantile; today it is a module constant. The image has at most 1,000
+columns and 600 price rows, so a very wide figure, or a book of more than 600
+price steps, shows less detail than one line per level did.

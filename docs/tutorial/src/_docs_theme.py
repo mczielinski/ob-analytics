@@ -8,6 +8,8 @@ the installed package.
 
 from __future__ import annotations
 
+from itertools import pairwise
+
 import matplotlib.pyplot as plt
 import pandas as pd
 
@@ -302,19 +304,15 @@ def plot_toy_depth_heatmap(
     *,
     ax: plt.Axes | None = None,
     col_bias: float = 1.0,
-    band_pt: float = 22.0,
     **prepare_kwargs,
 ) -> plt.Figure:
-    """The depth_heatmap face with fat price bands for toy-scale reading.
+    """The depth_heatmap face, framed for a toy book of a few price levels.
 
-    The face draws each price level as a 2-pt line — right for thousands
-    of levels, hairline-thin for five. This boosts the LineCollection
-    width so every level reads as a solid band whose colour changes are
-    checkable against the keyframe strip, and pins the y-range to the
+    The face draws each price level as one band of its image, so every
+    level reads as a solid band whose colour changes can be checked against
+    the keyframe strip. This ticks each price and frames the y-range on the
     toy's full price grid.
     """
-    from matplotlib.collections import LineCollection
-
     from ob_analytics.visualization import plot, prepare
 
     lo, hi = depth["price"].min(), depth["price"].max()
@@ -338,13 +336,11 @@ def plot_toy_depth_heatmap(
             **prepare_kwargs,
         ),
     )
-    for coll in ax.collections:
-        if isinstance(coll, LineCollection):
-            coll.set_linewidth(band_pt)
-    ax.set_yticks(sorted(depth["price"].unique()))
-    # widen the frame so the fat edge bands render whole, not half-clipped
-    span = (hi - lo) or 1.0
-    ax.set_ylim(lo - 0.12 * span, hi + 0.12 * span)
+    prices = sorted(depth["price"].unique())
+    ax.set_yticks(prices)
+    # frame the edge bands whole: each band is one price step tall
+    half = min((b - a for a, b in pairwise(prices)), default=1.0) / 2
+    ax.set_ylim(lo - half, hi + half)
     return fig
 
 

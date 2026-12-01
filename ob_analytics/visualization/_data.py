@@ -517,7 +517,7 @@ def depth_raster(
 
     *depth* is the ``depth`` frame of :func:`prepare_depth_heatmap_data`.
     Each price level holds its volume from one of its rows until the next
-    one, as the heatmap's lines do.  A cell holds the largest volume of any
+    one.  A cell holds the largest volume of any
     level in its price row while that level overlaps its time column, so
     every spike is still drawn.  A cell no level covers, or covers with no
     volume, is ``NaN``.

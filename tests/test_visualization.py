@@ -951,11 +951,11 @@ class TestDepthHeatmapColours:
         assert list(colorbar.get_yticks()) == ticks
         assert [t.get_text() for t in colorbar.get_yticklabels()] == labels
 
-    def test_matplotlib_draws_levels_under_faint_below_faint(self, plot_events):
+    def test_matplotlib_draws_cells_under_faint_below_faint(self, plot_events):
         data = prepare.depth_heatmap(self._depth(plot_events))
         fig = plot("depth_heatmap", **data)
-        (lines,) = fig.axes[0].collections
-        alpha = lines.get_colors()[:, -1]
+        (image,) = fig.axes[0].images
+        alpha = np.asarray(image.get_array())[..., -1].ravel()
         assert set(np.round(alpha, 3)) <= {0.0, _data.FAINT_ALPHA, 1.0}
         assert (alpha == _data.FAINT_ALPHA).any() and (alpha == 1.0).any()
 
@@ -1002,7 +1002,7 @@ class TestPriceLevelsColBias:
             "depth_heatmap",
             **prepare.depth_heatmap(depth, col_bias=col_bias),
         )
-        assert drawn(fig)["linecollection"] > 0
+        assert drawn(fig)["image"] > 0
 
     def test_default_bias_is_linear(self):
         # The library default is the hero linear look (col_bias=1.0).
@@ -1271,7 +1271,7 @@ class TestPriceLevelsNotice:
     def test_matplotlib_draws_flat_levels_with_notice(self):
         data = self._prepare(self._quiet_depth())
         ax = plot("depth_heatmap", **data).axes[0]
-        assert ax.collections
+        assert ax.images
         title, notice = self._title_and_notice(ax)
         assert title.get_text() == "Price Levels Over Time"
         assert notice.get_text() == data["notice"]
@@ -1320,7 +1320,7 @@ class TestPriceLevelsNotice:
         data = self._prepare(pd.concat([self._one_change(), removed]))
         assert data["depth"].groupby("price").size().min() == 1
         ax = plot("depth_heatmap", **data).axes[0]
-        assert ax.collections
+        assert ax.images
         assert not ax.texts
 
     @pytest.mark.parametrize("price_from", [None, 0.5])
@@ -1638,6 +1638,25 @@ class TestPlotBookSignals:
         assert np.allclose(fills[1].get_facecolor()[0][:3], to_rgb(pal.sell))
         assert buy.max() == pytest.approx(0.5) and buy.min() == pytest.approx(0.0)
         assert sell.min() == pytest.approx(-0.25) and sell.max() == pytest.approx(0.0)
+
+    def test_plotly_draws_the_same_strip(self):
+        pytest.importorskip("plotly")
+        from ob_analytics.visualization._plotly import _rgba
+        from ob_analytics.visualization._theme import DEFAULT_THEME
+
+        pal = DEFAULT_THEME.palette
+        fig = plot("book_signals", backend="plotly", **_book_signals_payload(10))
+        buy, sell = [t for t in fig.data if t.fill == "tozeroy"]
+        assert (buy.yaxis, sell.yaxis) == ("y2", "y2")
+        assert (buy.line.shape, sell.line.shape) == ("hv", "hv")
+        assert (buy.fillcolor, sell.fillcolor) == (
+            _rgba(pal.buy, 0.3),
+            _rgba(pal.sell, 0.3),
+        )
+        assert (buy.showlegend, sell.showlegend) == (True, False)
+        assert buy.legendgroup == sell.legendgroup
+        assert max(buy.y) == pytest.approx(0.5)
+        assert min(sell.y) == pytest.approx(-0.25)
 
 
 class TestStepEnvelope:

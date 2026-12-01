@@ -420,39 +420,37 @@ def _set_title(ax: Axes, title: str, notice: str | None, pal: Palette) -> None:
     )
 
 
-def _draw_depth_lines(ax: Axes, data: dict) -> None:
-    """Draw one line per price level, colored by volume, with its colorbar.
+def _draw_depth_image(ax: Axes, data: dict) -> None:
+    """Draw the payload's depth ``image``, colored by volume, with its colorbar.
 
-    The colours, the colorbar ticks and the faint levels come from the
+    The colours, the colorbar ticks and the faint cells come from the
     payload's ``col_bias``, ``color_limits`` and ``faint_below``, as on the
-    other backends.
+    other backends; a cell with no volume is clear.  Each cell is drawn as
+    one flat block: smoothing would blur a book of a few price levels into
+    a gradient.
     """
-    dd = data["depth"].sort_values(["price", "timestamp"], kind="stable")
-    tn = mdates.date2num(dd["timestamp"])
-    pr = dd["price"].to_numpy()
-    vv = dd["volume"].to_numpy(dtype=float)
+    raster = data["image"]
     cmap = plt.get_cmap("viridis")
-    same_price = pr[:-1] == pr[1:] if len(pr) > 1 else np.empty(0, dtype=bool)
-    if same_price.any():
-        starts = np.column_stack([tn[:-1], pr[:-1]])[same_price]
-        ends = np.column_stack([tn[1:], pr[1:]])[same_price]
-        segments = np.stack([starts, ends], axis=1)
-        volume = vv[:-1][same_price]
+    if raster is not None:
+        grid = raster["volume"]
         color_t, _, _ = biased_color_norm(
-            volume, data["col_bias"], limits=data["color_limits"]
+            grid, data["col_bias"], limits=data["color_limits"]
         )
-        seg_colors = cmap(color_t)
-        seg_colors[:, -1] = level_alpha(volume, data["faint_below"])
-        ax.add_collection(
-            collections.LineCollection(
-                segments,  # ty: ignore[invalid-argument-type] -- (N,2,2) ndarray is accepted at runtime
-                colors=seg_colors,
-                linewidths=2,
-            )
+        rgba = cmap(color_t)
+        rgba[..., -1] = level_alpha(grid, data["faint_below"])
+        step = raster["price_step"]
+        bottom = raster["price0"] - step / 2
+        t0, t1 = mdates.date2num([raster["t0"], raster["t1"]])
+        ax.imshow(
+            rgba,
+            origin="lower",
+            extent=(t0, t1, bottom, bottom + grid.shape[0] * step),
+            aspect="auto",
+            interpolation="nearest",
+            zorder=1,
         )
-
     _, tickvals, ticktext = biased_color_norm(
-        vv, data["col_bias"], limits=data["color_limits"]
+        np.empty(0), data["col_bias"], limits=data["color_limits"]
     )
     sm = plt.cm.ScalarMappable(cmap=cmap, norm=mcolors.Normalize(0.0, 1.0))
     sm.set_array([])
@@ -487,7 +485,7 @@ def mpl_depth_heatmap(
     # An empty book still draws the midprice and trades; the notice under the
     # title says why there are no levels.
     if not depth.empty:
-        _draw_depth_lines(ax, data)
+        _draw_depth_image(ax, data)
 
     if spread is not None:
         spread_x = mdates.date2num(spread["timestamp"])

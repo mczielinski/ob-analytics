@@ -1992,8 +1992,9 @@ def plotly_book_signals(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     """Predictive touch signals: micro-price vs mid, with an OBI strip.
 
     Micro-price vs mid (over the spread ribbon) on the price axis; the
-    order-book-imbalance strip -- touch OBI as green/red bars, cumulative-depth
-    OBI as a line -- on a twin ``[-1, +1]`` axis behind them.
+    order-book-imbalance strip -- touch OBI as green/red stepped fills from the
+    payload's ``obi_strip``, cumulative-depth OBI as a line -- on a twin
+    ``[-1, +1]`` axis behind them.
     """
     pal = theme.palette
     go = _import_plotly()
@@ -2002,19 +2003,26 @@ def plotly_book_signals(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     )
     ts = data["timestamp"]
 
-    obi = np.asarray(data["obi"], dtype=float)
-    colors = [pal.buy if v >= 0 else pal.sell for v in np.nan_to_num(obi)]
-    fig.add_trace(
-        go.Bar(
-            x=ts,
-            y=obi,
-            marker_color=colors,
-            opacity=0.3,
-            name="OBI (touch)",
-            yaxis="y2",
-            hovertemplate="OBI: %{y:.3f}<extra></extra>",
+    strip = data["obi_strip"]
+    for part, color, shown in (
+        (strip["above"], pal.buy, True),
+        (strip["below"], pal.sell, False),
+    ):
+        fig.add_trace(
+            go.Scatter(
+                x=strip["timestamp"],
+                y=part,
+                mode="lines",
+                line={"width": 0, "shape": "hv"},
+                fill="tozeroy",
+                fillcolor=_rgba(color, 0.3),
+                name="OBI (touch)",
+                legendgroup="obi",
+                showlegend=shown,
+                yaxis="y2",
+                hoverinfo="skip",
+            )
         )
-    )
     fig.add_trace(
         go.Scatter(
             x=ts,

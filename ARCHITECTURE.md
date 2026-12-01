@@ -444,6 +444,7 @@ ob_analytics/
     ├── gallery.py        # plot_result, available_concepts, HTML gallery generation
     ├── prepare.py        # public data-preparation functions
     ├── _data.py          # Shared data prep for plot backends
+    ├── _thinning.py      # keeps only the rows a plot needs to draw a long series
     ├── _theme.py         # PlotTheme
     ├── _palette.py       # Palette: the colours every backend draws with
     ├── _matplotlib.py    # Matplotlib renderers
