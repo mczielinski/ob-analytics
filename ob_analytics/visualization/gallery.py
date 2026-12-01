@@ -250,7 +250,7 @@ def _metric_cards(result: PipelineResult) -> list[PlotSpec]:
     gallery card without any edit here: its ``name`` is the level-less plot
     concept the card dispatches on, so a renderer registered at
     ``(name, None, backend)`` draws it.  A metric that does not apply to
-    this run (see :func:`~ob_analytics.metrics.skip_reason`) is skipped.
+    this run (see :meth:`~ob_analytics.protocols.Needs.unmet`) is skipped.
 
     The metric is computed when its card is prepared, not here, so building
     the model (which every :func:`plot_result` call does) costs nothing for
@@ -529,7 +529,7 @@ def plot_result(
         If *level* was left out and *result* has *concept* at both L2 and
         L3, or *ax* is given for a backend other than Matplotlib.
     """
-    from ob_analytics.metrics import METRICS, skip_reason
+    from ob_analytics.metrics import METRICS
 
     _load_backend(backend)
     _check_ax(ax, backend)
@@ -538,7 +538,7 @@ def plot_result(
     # name cannot hide it.
     is_face = any(lvl is not None for lvl, _ in _concepts.placements(concept))
     metric = None if is_face or concept not in METRICS else METRICS.get(concept)
-    if metric is not None and skip_reason(metric, result) is None:
+    if metric is not None and metric.needs.unmet(result) is None:
         # A registered metric is a level-less concept: it has no L2/L3
         # variants, and it measures the run's own frames, so it is drawn
         # without building the gallery model or converting the result.
@@ -556,7 +556,7 @@ def plot_result(
     if pc is None:
         metric_names = sorted(spec.name for spec in model.analytics)
         built_elsewhere = bool(_concepts.placements(concept)) or concept in METRICS
-        reason = None if metric is None else skip_reason(metric, result)
+        reason = None if metric is None else metric.needs.unmet(result)
         if reason is not None:
             hint = f"It is not built for this result: {reason}."
         elif unavailable:

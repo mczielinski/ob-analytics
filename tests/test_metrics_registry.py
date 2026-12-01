@@ -8,13 +8,14 @@ ob-analytics.  The "third-party package" is stood up here by monkeypatching
 
 from __future__ import annotations
 
-import dataclasses
-
 import pandas as pd
 import pytest
 
 from ob_analytics import _registry, metrics
-from ob_analytics.protocols import Level
+from ob_analytics.datasets import toy_l2_depth, toy_l2_trades
+from ob_analytics.depth_csv import DepthCsvWriter
+from ob_analytics.pipeline import Pipeline
+from ob_analytics.protocols import Level, Needs
 from tests._drawn import drawn
 
 
@@ -23,8 +24,7 @@ class SpreadWidthMetric:
 
     name = "spread_width"
     title = "Spread Width"
-    levels: tuple[Level, ...] = (Level.L2, Level.L3)
-    needs: tuple[str, ...] = ()
+    needs = Needs(())
 
     def compute(self, result) -> pd.DataFrame:
         summary = result.depth_summary
@@ -91,8 +91,7 @@ class HiddenRefillMetric:
 
     name = "hidden_refill"
     title = "Hidden Refill"
-    levels: tuple[Level, ...] = (Level.L3,)
-    needs: tuple[str, ...] = ()
+    needs = Needs(("events",))
 
     def compute(self, result) -> pd.DataFrame:
         return result.events[["timestamp", "id"]].head(1)
@@ -101,7 +100,7 @@ class HiddenRefillMetric:
         return {"series": frame}
 
 
-def test_result_metrics_runs_every_metric_registered_for_the_run_level(
+def test_result_metrics_runs_every_metric_whose_tables_an_l3_run_has(
     result, restore_registries
 ):
     metrics.METRICS._items.clear()
@@ -113,17 +112,40 @@ def test_result_metrics_runs_every_metric_registered_for_the_run_level(
     assert sorted(computed) == ["hidden_refill", "spread_width"]
 
 
-def test_result_metrics_skips_a_metric_that_does_not_apply_to_the_level(
-    result, restore_registries
+@pytest.fixture
+def l2_result(tmp_path):
+    """A price-level run from the depth CSV source: its events table is empty."""
+    DepthCsvWriter().write(
+        {"depth": toy_l2_depth(), "trades": toy_l2_trades()}, tmp_path
+    )
+    return Pipeline.from_source("depth_csv").run(tmp_path)
+
+
+def test_result_metrics_skips_a_per_order_metric_on_an_l2_run(
+    l2_result, restore_registries
 ):
     metrics.METRICS._items.clear()
     metrics.register_metric(SpreadWidthMetric())
     metrics.register_metric(HiddenRefillMetric())
-    l2_result = dataclasses.replace(result, level=Level.L2)
 
     computed = l2_result.metrics()
 
+    assert l2_result.level is Level.L2
     assert sorted(computed) == ["spread_width"]
+
+
+def test_an_l2_run_says_a_per_order_metric_needs_order_events(
+    l2_result, restore_registries
+):
+    from ob_analytics.exceptions import UnknownNameError
+
+    metrics.register_metric(HiddenRefillMetric())
+
+    assert HiddenRefillMetric.needs.unmet(l2_result) == (
+        "it needs per-order events, and this run has none"
+    )
+    with pytest.raises(UnknownNameError, match="it needs per-order events"):
+        l2_result.plot("hidden_refill")
 
 
 class BrokenMetric:
@@ -131,8 +153,7 @@ class BrokenMetric:
 
     name = "broken"
     title = "Broken"
-    levels: tuple[Level, ...] = (Level.L2, Level.L3)
-    needs: tuple[str, ...] = ()
+    needs = Needs(())
 
     def compute(self, result) -> pd.DataFrame:
         raise RuntimeError("no data for this run")
@@ -269,7 +290,6 @@ def test_a_metric_without_needs_is_refused_when_registered(restore_registries):
     class OldMetric:
         name = "old"
         title = "Old"
-        levels: tuple[Level, ...] = (Level.L2, Level.L3)
 
         def compute(self, result) -> pd.DataFrame:
             return pd.DataFrame()
@@ -279,3 +299,74 @@ def test_a_metric_without_needs_is_refused_when_registered(restore_registries):
 
     with pytest.raises(TypeError, match="lacks needs"):
         metrics.register_metric(OldMetric())  # ty: ignore[invalid-argument-type]
+
+
+class TupleNeedsMetric:
+    """A metric written to the form before Needs: levels and a tuple of names."""
+
+    name = "tuple_needs"
+    title = "Tuple Needs"
+    levels = (Level.L2, Level.L3)
+    needs = ("trades",)
+
+    def compute(self, result) -> pd.DataFrame:
+        return result.trades
+
+    def prepare(self, frame: pd.DataFrame) -> dict:
+        return {"series": frame}
+
+
+def test_a_metric_with_tuple_needs_is_refused_with_the_new_form(restore_registries):
+    with pytest.raises(
+        TypeError, match=r"needs = Needs\(\('trades',\)\)\. A metric has no levels"
+    ):
+        metrics.register_metric(TupleNeedsMetric())  # ty: ignore[invalid-argument-type]
+
+
+class _TupleNeedsEntryPoint:
+    name = "tuple_needs"
+    value = "tests.test_metrics_registry:TupleNeedsMetric"
+
+    def load(self):
+        return TupleNeedsMetric
+
+
+def test_a_refused_plugin_is_skipped_and_the_others_still_load(
+    monkeypatch, restore_registries
+):
+    monkeypatch.setattr(
+        _registry,
+        "entry_points",
+        lambda *, group=None: (
+            [_TupleNeedsEntryPoint(), _FakeEntryPoint()]
+            if group == metrics.ENTRY_POINT_GROUP
+            else []
+        ),
+    )
+
+    with pytest.warns(UserWarning, match="not a Needs"):
+        registered = metrics.load_metric_plugins(force=True)
+
+    assert registered == ["spread_width"]
+    assert "tuple_needs" not in metrics.list_metrics()
+
+
+def test_the_guide_metric_registers_and_plots(result, restore_registries):
+    """The metric section of extending.md, as a third-party package writes it."""
+    import re
+    from pathlib import Path
+
+    import matplotlib
+
+    matplotlib.use("Agg")
+    from matplotlib.figure import Figure
+
+    text = (Path(__file__).parents[1] / "docs" / "extending.md").read_text()
+    section = text[text.index("## 4. A new metric") :]
+    block = re.findall(r"```python\n(.*?)```", section, flags=re.DOTALL)[0]
+    namespace: dict = {}
+    exec(compile(block, "extending.md", "exec"), namespace)  # noqa: S102
+
+    assert isinstance(namespace["PriceRangeMetric"].needs, Needs)
+    assert "price_range" in result.metrics()
+    assert isinstance(result.plot("price_range", freq="5min"), Figure)

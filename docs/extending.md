@@ -641,16 +641,15 @@ model.concepts.append(PlotConcept("my_face", "My Face", {Level.L2: spec}))
 ## 4. A new metric
 
 A metric measures a finished run and draws as a level-less plot. It is a plain
-object with six members — no base class to inherit, the same structural typing
+object with five members — no base class to inherit, the same structural typing
 the other surfaces use:
 
 - `name` — the registry key, and the plot concept the metric draws under.
 - `title` — the title of its gallery card.
-- `levels` — the resolutions it applies to. A metric that reads per-order
-  events declares `(Level.L3,)` and is skipped on an L2 run instead of failing
-  on the empty `events` table.
-- `needs` — the run's tables it cannot be computed without, such as
-  `("trades",)`. The metric is skipped on a run where one of them has no rows.
+- `needs` — a [`Needs`](api/protocols.md) that names the run's tables it
+  cannot be computed without, such as `Needs(("trades",))`. The metric is
+  skipped on a run where one of them has no rows. The plot faces declare what
+  they read with the same type, and one check serves both.
 - `compute(result)` — the measurement: takes a `PipelineResult` and returns
   what the function it wraps returns. That is a `pandas.DataFrame`, or the
   function's result object when the function has side results (a fitted
@@ -659,6 +658,20 @@ the other surfaces use:
   merge or a concat drops.
 - `prepare(computed)` — turns what `compute` returned into the payload the
   renderer takes, exactly as a `prepare_*` function does for a plot (§3).
+
+**A metric declares its level through its tables.** There is no `levels`
+member. Only an L3 run has per-order events, so a metric that reads them
+declares `Needs(("events",))` and is skipped on an L2 run, with the reason
+"it needs per-order events, and this run has none". A metric that reads only
+`trades`, `depth` or `depth_summary` applies at both levels. `Needs` can also
+ask for events with order types (`classified=True`) or for event columns
+that must hold values (`columns=("raw_event_type",)`).
+
+`register_metric` checks the declaration. A metric whose `needs` is a plain
+tuple of names, the form before `Needs`, is refused with a `TypeError` that
+shows the new form. An entry-point plug-in that is refused this way is skipped
+with a warning that carries the same message, and the other metrics still
+load.
 
 Both methods can take keyword-only settings after their first argument, each
 with a default. Put the settings of the measurement (a window, a bucket size)
@@ -679,7 +692,7 @@ from __future__ import annotations
 import pandas as pd
 from matplotlib.axes import Axes
 
-from ob_analytics import Level, PipelineResult, register_metric
+from ob_analytics import Needs, PipelineResult, register_metric
 from ob_analytics.visualization import DEFAULT_THEME, RENDERERS, PlotTheme
 
 
@@ -698,8 +711,7 @@ class PriceRangeMetric:
 
     name = "price_range"
     title = "Price Range per Window"
-    levels = (Level.L2, Level.L3)  # trades only: both resolutions have them
-    needs = ("trades",)  # skipped on a run with no trades
+    needs = Needs(("trades",))  # skipped on a run with no trades
 
     def compute(self, result: PipelineResult, *, freq: str = "1min") -> pd.DataFrame:
         return price_range(result.trades, freq=freq)
@@ -747,8 +759,8 @@ available_concepts(result)                # lists "price_range" with an empty le
 
 Metrics run when asked for, not during `Pipeline.run`, so a run pays only for
 the metrics it uses and a metric that raises cannot break the pipeline.
-`result.metrics()` runs every registered metric whose `levels` include the
-run's resolution and whose `needs` tables all have rows.
+`result.metrics()` runs every registered metric whose `needs` tables all
+have rows.
 
 **In the gallery.** A registered metric becomes a gallery card on its own —
 `generate_gallery(result, ...)` draws it beside the built-in faces with no

@@ -61,8 +61,6 @@ POSITIONAL_INPUTS: dict[tuple[str, str], str] = {
     ("register_source", "source_cls"): "the object registered",
     ("register_writer", "name"): "registry name",
     ("register_writer", "factory"): "the object registered",
-    ("skip_reason", "metric"): "the metric checked",
-    ("skip_reason", "result"): "the run checked",
     ("applicable_metrics", "result"): "the run checked",
     # The thing read, written or converted.
     ("load_data", "path"): "the file read",

@@ -20,7 +20,7 @@ inheritance required.
 | `SupportsComputeDepth` | `compute_depth` | Optional: supply the depth the venue ships |
 | `SupportsRequiredContext` | `required_context` | Optional: name the `RunContext` fields a run needs |
 | `LiveSource` | `snapshot` · `stream` · `shutdown_synthetic_events` | A `Source` that captures a live venue feed |
-| `Metric` | `compute(result)` · `prepare(computed)` | A measurement taken from a finished run, drawn as a level-less plot |
+| `Metric` | `needs` · `compute(result)` · `prepare(computed)` | A measurement taken from a finished run, drawn as a level-less plot |
 
 A `Source` declares two coordinates: a `FeedType` (`matched_book`, `diff_feed`
 or `price_levels`; see [Data quality](../data-quality.md)) and a `Level` (`L2` vs
@@ -97,6 +97,8 @@ many runs and many pipelines.
 ::: ob_analytics.live.UnmappedMessageError
 
 ::: ob_analytics.protocols.Metric
+
+::: ob_analytics.protocols.Needs
 
 ::: ob_analytics.protocols.BarRule
 

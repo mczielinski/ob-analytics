@@ -31,7 +31,7 @@ from ob_analytics.features import (
     get_feature,
     load_feature_plugins,
 )
-from ob_analytics.protocols import Level
+from ob_analytics.protocols import Needs
 from ob_analytics.visualization import _renderers
 
 # Every test here registers a plug-in; put each registry back afterwards.
@@ -49,8 +49,7 @@ class FakeMetric(FakePlugin):
     member of the Metric protocol."""
 
     title = "Fake"
-    levels = (Level.L2, Level.L3)
-    needs = ()
+    needs = Needs(())
 
     def compute(self, result: Any) -> Any:
         return None

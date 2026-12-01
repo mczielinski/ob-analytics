@@ -16,7 +16,7 @@ import pytest
 
 from ob_analytics.book import BookSnapshot
 from ob_analytics.exceptions import ConfigError, UnknownNameError
-from ob_analytics.protocols import Level
+from ob_analytics.protocols import Level, Needs
 from ob_analytics.visualization import (
     RENDERERS,
     FocusWindow,
@@ -267,17 +267,33 @@ class TestNeeds:
             for face in concept.faces.values():
                 assert (face.needs is None) == (face.bind is None), concept.key
 
+    def test_faces_and_metrics_declare_needs_in_one_form(self):
+        from ob_analytics.metrics import METRICS
+
+        declared = [
+            face.needs
+            for concept in _concepts.CONCEPTS
+            for face in concept.faces.values()
+            if face.needs is not None
+        ]
+        declared += [METRICS.get(name).needs for name in METRICS.list()]
+        assert declared and all(isinstance(n, Needs) for n in declared)
+
     def test_a_face_with_a_binder_and_no_needs_is_refused(self):
         with pytest.raises(ConfigError, match="needs"):
             _concepts.Face(("matplotlib",), bind=lambda s: _concepts.Binding(dict, {}))
 
     def test_an_unknown_table_is_refused(self):
         with pytest.raises(ConfigError, match="Unknown tables"):
-            _concepts.Needs(("orders",))
+            Needs(("orders",))
+
+    def test_a_string_in_place_of_a_tuple_is_refused(self):
+        with pytest.raises(ConfigError, match=r"\('trades',\)"):
+            Needs("trades")  # ty: ignore[invalid-argument-type]
 
     def test_event_columns_need_the_events(self):
         with pytest.raises(ConfigError, match="events table"):
-            _concepts.Needs(("depth",), classified=True)
+            Needs(("depth",), classified=True)
 
     def test_an_l2_face_needs_only_aggregated_data(self):
         for concept in _concepts.CONCEPTS:
@@ -316,7 +332,7 @@ class TestNeeds:
             assert face.needs.unmet(scene), (key, level, table)
 
     def test_the_reasons_say_what_is_missing(self, l3_scene):
-        needs = _concepts.Needs(("events",), classified=True, columns=("foo",))
+        needs = Needs(("events",), classified=True, columns=("foo",))
         no_events = dataclasses.replace(l3_scene, events=l3_scene.events.iloc[0:0])
         assert needs.unmet(no_events) == (
             "it needs per-order events, and this run has none"
