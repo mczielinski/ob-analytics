@@ -137,7 +137,7 @@ class _SavedTable:
                 f"{self.path} is not a Parquet file this build can read: {exc}"
             ) from exc
         self.metadata: dict[bytes, bytes] = dict(self.schema.metadata or {})
-        self.version = checked_version(self.metadata, self.path, stacklevel=5)
+        self.version = checked_version(self.metadata, self.path)
 
     def batches(
         self,
@@ -594,8 +594,8 @@ def summarize_depth_file(
     with ParquetAppender(
         dest,
         config,
-        declarations=recorded_declarations(saved.folder, stacklevel=2),
-        level=recorded_level(saved.folder, stacklevel=2),
+        declarations=recorded_declarations(saved.folder),
+        level=recorded_level(saved.folder),
         context="summarize_depth_file",
         part="batch",
     ) as out:

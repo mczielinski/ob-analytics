@@ -509,7 +509,7 @@ class OrderTypeFiles:
                 self._file(f"{name}.{column}").unlink()
         for name in ("ids.text", "ids.text_end"):
             self._file(name).unlink(missing_ok=True)
-        _warn_on_unknown_orders(unknown, stacklevel=4)
+        _warn_on_unknown_orders(unknown)
 
     def _bounds(self, group: int) -> tuple[np.uint64 | None, np.uint64 | None]:
         """Return the first key of *group* and of the group after it."""

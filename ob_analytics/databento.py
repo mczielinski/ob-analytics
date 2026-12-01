@@ -113,6 +113,7 @@ from ob_analytics._utils import (
     to_grid,
     to_utc_ns,
 )
+from ob_analytics._warnings import warn_at_caller
 from ob_analytics.config import InstrumentGrid, PipelineConfig, SourceSettings
 from ob_analytics.exceptions import ConfigError
 from ob_analytics.protocols import (
@@ -1067,14 +1068,13 @@ def _set_aside_sub_dollar_orders(
 def _warn_on_set_aside(reading: _Reading, tick_size: float) -> int:
     """Warn when orders under $1.00 were set aside, and return how many were."""
     if reading.set_aside_orders:
-        warnings.warn(
+        warn_at_caller(
             f"DatabentoLoader: set aside {reading.set_aside_orders} order(s) "
             f"({reading.set_aside_records} record(s)) that entered the book "
             "under $1.00 at a price that is not a whole multiple of "
             f"tick_size={tick_size!r}. A US equity may quote under $1.00 in "
             "steps of $0.0001. The book leaves these orders out; load the file "
             f"with {SUB_DOLLAR_SETTING} to keep them",
-            stacklevel=3,
         )
     return reading.set_aside_orders
 
@@ -1117,12 +1117,11 @@ def _warn_on_maybe_bad_book(reading: _Reading) -> int:
     wrong from the gap on, but dropping them would not make it right.
     """
     if reading.flagged:
-        warnings.warn(
+        warn_at_caller(
             f"DatabentoLoader: {reading.flagged} of {reading.records} records "
             "carry F_MAYBE_BAD_BOOK. Databento found a gap in the feed that it "
             "could not repair, so the book may be wrong from the first of "
             "these records on",
-            stacklevel=3,
         )
     return reading.flagged
 
@@ -2135,11 +2134,10 @@ def _aggressor_fills(events: pd.DataFrame, trades: pd.DataFrame | None) -> np.nd
             taker |= filled & _named(events, trades, "taker_event_id")
             taker &= ~_named(events, trades, "maker_event_id")
         else:
-            warnings.warn(
+            warn_at_caller(
                 "DatabentoWriter: the trades have no taker_event_id, or the "
                 "events no event_id, so the trades cannot say which fills an "
                 "aggressor took; only the market orders' fills are left out",
-                stacklevel=5,
             )
     return taker
 

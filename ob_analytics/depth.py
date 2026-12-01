@@ -10,7 +10,6 @@ wrapper around the engine), :func:`get_spread`, :func:`readable_quotes`, and
 
 from __future__ import annotations
 
-import warnings
 from collections.abc import Iterable
 from datetime import datetime
 from typing import NamedTuple
@@ -31,6 +30,7 @@ from ob_analytics._utils import (
     validate_non_empty,
     window_start,
 )
+from ob_analytics._warnings import warn_at_caller
 from ob_analytics.book import BookSnapshot
 from ob_analytics.config import PipelineConfig
 from ob_analytics.engine import PriceLevelBook
@@ -462,12 +462,11 @@ def _price_level_volume(events: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFram
         fill = events["fill"].to_numpy(dtype=np.float64)
         decimals = decimal_places(np.concatenate([volume, fill]))
         if decimals is None:
-            warnings.warn(
+            warn_at_caller(
                 "price_level_volume: the sizes are floats with no common "
                 "decimal grid, so they are summed as floats and a level that "
                 "empties can keep a remainder near zero.  Pass integer sizes, "
                 "such as the pipeline's own tables.",
-                stacklevel=3,
             )
             float_sums = True
         else:
@@ -691,7 +690,7 @@ def _warn_on_overdrawn_levels(overdrawn: pd.DataFrame) -> None:
         return
     first = overdrawn.sort_values(by=time_order_keys(overdrawn), kind="stable").iloc[0]
     levels = overdrawn[["direction", "price"]].drop_duplicates()
-    warnings.warn(
+    warn_at_caller(
         f"price_level_volume: {len(overdrawn)} depth row(s) on {len(levels)} "
         "price level(s) would go below zero, because the events take more "
         "size off those levels than they put on.  The first is "
@@ -701,7 +700,6 @@ def _warn_on_overdrawn_levels(overdrawn: pd.DataFrame) -> None:
         "less than the orders the events show resting there.  On a deleted "
         "row, volume must be the size removed without trading and fill the "
         "size executed (see ob_analytics.schemas).",
-        stacklevel=3,
     )
 
 
