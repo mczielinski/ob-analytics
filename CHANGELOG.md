@@ -138,6 +138,18 @@ the arguments after it move up one place. The payloads no longer hold a
 
 ### Added
 
+- **Plots of the spread, the volume profile and the cumulative signed
+  volume** (#583). The new concepts `spread`, `volume_profile` and
+  `cumulative_signed_volume` are L2 faces, drawn on Matplotlib, Plotly and
+  Bokeh, on L2 and L3 runs.
+- **New functions for those plots** (#583). `depth.quoted_spread` gives the
+  spread's width through time, in the quote currency and in basis points,
+  optionally as time-weighted means per window. `bars.volume_profile` gives
+  the traded volume per price bin, by aggressor side.
+  `flow_toxicity.cumulative_signed_volume` gives the running sum of signed
+  trade volume. `book.fill_rate_by_distance` gives how orders ended, per
+  placement-distance bin.
+- **Bokeh draws `order_outcome` and `trade_size`** (#583).
 - **Display units from the package root** (#577). `from ob_analytics import
   BookSnapshot, display_result` works. `PipelineResult.display()` returns the
   result in display units, and is kept after the first call; the gallery
@@ -940,6 +952,38 @@ the arguments after it move up one place. The payloads no longer hold a
 
 ### Changed
 
+- **`order_outcome` draws the fill rate per placement-distance bin** (#583),
+  not one point per order. `prepare.order_outcome` takes `distance_bins` and
+  `min_bin_orders`; `bps_quantiles`, `min_positive_bps` and `bins` are
+  removed, and the payload is new.
+- **`trade_size` draws the number of trades per size range** (#583), buys up
+  and sells down, on a log axis with plain labels, not a jittered strip.
+  `prepare.trade_size` takes `size_bins` and `min_trades`, and the payload is
+  new.
+- **The Databento loader and trade reader warn about data they drop** (#579).
+  A `UserWarning` reports orphan cancels, oversized cancels, fills with no
+  book record, and `trades_from='prints'` with no prints. A gallery panel that
+  fails also warns.
+- **`PriceLevelBook` and the compiled depth replay are in
+  `ob_analytics.engine`** (#580), beside the queue replay.
+  `ob_analytics.depth.PriceLevelBook` is the same class, exported from both
+  modules.
+- **`engine.crossed_prefix_counts` is compiled with numba** (#580) and is the
+  one copy of the crossed-touch rule. It takes numpy arrays, as its signature
+  says; a pandas Series no longer works.
+- **The plots read the result's per-order tables** (#580). They take the
+  lifecycles and the touch queue from `PipelineResult.lifecycles()` and
+  `.queue()`, so a table the result already holds, built or loaded from disk,
+  is not built again for a plot.
+- **The gallery runs the iceberg and hidden-trade detectors only for a face
+  that draws them** (#580). A failed detector run now warns at that point,
+  not in `build_gallery_model`.
+- **The `bokeh` extra needs bokeh 3.2 or later** (#597), not 3.1. The spread
+  and cumulative signed volume plots use `figure.varea_step`, which bokeh 3.2
+  added.
+- **The docs say a wrong-type error is a plain `TypeError`** (#579), outside
+  `ObAnalyticsError`. They no longer say Bokeh suits streaming views (#583): a
+  Bokeh figure is drawn once and does not update as new data arrives.
 - **A metric returns what the function it wraps returns** (#577).
   `result.metric("vpin")` returns a `VpinResult` and
   `result.metric("kyle_lambda")` a `KyleLambdaResult`, as `vpin()` and
@@ -1600,6 +1644,11 @@ the arguments after it move up one place. The payloads no longer hold a
 
 ### Fixed
 
+- **`maker_resting_times` raises `ConfigError` on an events table with no
+  rows** (#579).
+- **The Bokeh heatmap legend on bokeh 3.4 and before** (#597). Moved below the
+  plot, the legend also stayed over the data. It is now taken out of the plot
+  area first.
 - **A saved run that holds the order type `flashed-limit` loads with the
   current name** (#584). `load_data`, `load_result` and the `scan` functions
   convert it to `cancelled-limit`, with a warning, and give the column the
