@@ -86,6 +86,13 @@ Depth summary: (313561, 46)
 price-level depth, and a per-timestamp depth summary (best bid/ask, spread,
 liquidity bins).
 
+The first run in a new environment is slower. It compiles the two loops that
+rebuild the book with [numba](https://numba.pydata.org/): on the bundled sample
+that run took about 9.0 s, and later runs about 1.6 s. numba keeps the compiled
+loops in a cache on disk, so later processes do not compile them again.
+Importing `ob_analytics` also imports numba, which takes about half a second of
+the import time.
+
 ## Make your first plot
 
 Name a concept and `plot_result` (or `result.plot`) wires up the right data

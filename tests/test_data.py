@@ -504,3 +504,77 @@ class TestSaveLoadEdgeCases:
             f.write_text("{}")
             with pytest.raises(ConfigError, match="not a Parquet folder"):
                 load_data(f)
+
+
+class TestOldOrderTypes:
+    """A run saved before an order type was renamed loads with the new name."""
+
+    def test_flashed_limit_is_converted_with_a_warning(
+        self, tmp_path: Path, lobster_day_dir, lobster_day_pipeline
+    ):
+        """The sample has no cancelled order, so three rows are made cancelled."""
+        from dataclasses import replace
+
+        from ob_analytics.data import load_result
+        from ob_analytics.schemas import ORDER_TYPE_DTYPE
+
+        result = lobster_day_pipeline.run(lobster_day_dir)
+        current = result.events["type"].copy()
+        current.iloc[:3] = "cancelled-limit"
+        result = replace(result, events=result.events.assign(type=current))
+        old_dtype = pd.CategoricalDtype(
+            [
+                "unknown",
+                "pre-existing",
+                "flashed-limit",
+                "resting-limit",
+                "market-limit",
+                "market",
+            ],
+            ordered=True,
+        )
+        old_types = (
+            current.astype(object)
+            .replace({"cancelled-limit": "flashed-limit"})
+            .astype(old_dtype)
+        )
+        save_data(
+            replace(result, events=result.events.assign(type=old_types)), tmp_path
+        )
+
+        with pytest.warns(
+            UserWarning, match="'flashed-limit' is now 'cancelled-limit'"
+        ):
+            back = load_result(tmp_path)
+
+        assert back.events["type"].dtype == ORDER_TYPE_DTYPE
+        pd.testing.assert_series_equal(back.events["type"], result.events["type"])
+
+    def test_an_order_type_this_version_does_not_know_is_kept_with_a_warning(
+        self, tmp_path: Path
+    ):
+        types = pd.Series(
+            ["market", "invented-type"],
+            dtype=pd.CategoricalDtype(
+                ["market", "invented-type", "unused"], ordered=True
+            ),
+        )
+        save_data({"events": pd.DataFrame({"type": types})}, tmp_path)
+
+        with pytest.warns(UserWarning, match="does not know: \\['invented-type'\\]"):
+            back = load_data(tmp_path)
+
+        assert list(back["events"]["type"]) == ["market", "invented-type"]
+        dtype = back["events"]["type"].dtype
+        assert isinstance(dtype, pd.CategoricalDtype)
+        assert not dtype.ordered
+
+    def test_a_current_run_loads_without_a_warning(
+        self, tmp_path: Path, lobster_day_dir, lobster_day_pipeline, recwarn
+    ):
+        from ob_analytics.data import load_result
+
+        save_data(lobster_day_pipeline.run(lobster_day_dir), tmp_path)
+        recwarn.clear()
+        load_result(tmp_path)
+        assert not [w for w in recwarn if "order type" in str(w.message)]

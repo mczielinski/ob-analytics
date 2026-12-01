@@ -91,6 +91,7 @@ nav = [
     { "CLI" = "api/cli.md" },
     { "CLI flag reference" = "api/cli-flags.md" },
     { "Glossary" = "glossary.md" },
+    { "Stability" = "stability.md" },
     { "Changelog" = "changelog.md" },
   ] },
 ]

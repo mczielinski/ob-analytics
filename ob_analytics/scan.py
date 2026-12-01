@@ -29,8 +29,8 @@ Usage::
 
     # The best bid and ask at the end of each minute, read in parts.
     quotes = aggregate_by_time(
-        "out/", "depth_summary", "1min",
-        {"best_bid_price": "last", "best_ask_price": "last"},
+        "out/", "depth_summary", every="1min",
+        how={"best_bid_price": "last", "best_ask_price": "last"},
     )
 
     # One hour of the depth summary, and only the columns asked for.
@@ -43,7 +43,6 @@ Usage::
 
 from __future__ import annotations
 
-import json
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -54,15 +53,18 @@ import pyarrow.dataset as ds
 import pyarrow.parquet as pq
 
 from ob_analytics._utils import window_start
-from ob_analytics._windows import ParquetAppender, _as_utc
+from ob_analytics._windows import ParquetAppender, as_utc
 from ob_analytics.config import PipelineConfig
-from ob_analytics.data import _canonical_frame, _checked_version, _saved_config
+from ob_analytics.data import (
+    canonical_frame,
+    checked_version,
+    recorded_declarations,
+    recorded_level,
+    saved_config,
+)
 from ob_analytics.depth import DepthSummaryEngine
 from ob_analytics.exceptions import ConfigError
-from ob_analytics.protocols import FeedDeclarations, Level
 from ob_analytics.schemas import (
-    DECLARATIONS_KEY,
-    LEVEL_KEY,
     TIMESTAMP_COLUMN,
     UNIT_ATTRS,
     time_order_keys,
@@ -135,7 +137,7 @@ class _SavedTable:
                 f"{self.path} is not a Parquet file this build can read: {exc}"
             ) from exc
         self.metadata: dict[bytes, bytes] = dict(self.schema.metadata or {})
-        self.version = _checked_version(self.metadata, self.path, stacklevel=5)
+        self.version = checked_version(self.metadata, self.path, stacklevel=5)
 
     def batches(
         self,
@@ -171,7 +173,7 @@ class _SavedTable:
         )
         # The only reference, so each column's Arrow memory goes as soon as it
         # is converted and the result is never held twice.
-        return _canonical_frame(
+        return canonical_frame(
             table, self.name, self.metadata, self.version, release=True
         )
 
@@ -218,7 +220,7 @@ class _SavedTable:
         schema = self.schema
         if columns is not None:
             schema = pa.schema([schema.field(c) for c in columns], schema.metadata)
-        return _canonical_frame(
+        return canonical_frame(
             schema.empty_table(), self.name, self.metadata, self.version
         )
 
@@ -226,7 +228,7 @@ class _SavedTable:
         # The file's pandas metadata restores what Arrow alone does not, such
         # as an ordered category.
         table = pa.Table.from_batches([batch]).replace_schema_metadata(self.metadata)
-        return _canonical_frame(table, self.name, self.metadata, self.version)
+        return canonical_frame(table, self.name, self.metadata, self.version)
 
     def _time_filter(self, start: Any, end: Any) -> ds.Expression | None:
         if start is None and end is None:
@@ -249,7 +251,7 @@ class _SavedTable:
 
 def _time_scalar(value: Any, kind: pa.DataType) -> pa.Scalar:
     """*value* as a scalar of the file's time type; no zone is read as UTC."""
-    ts = _as_utc(value, "scan")
+    ts = as_utc(value, "scan")
     if isinstance(kind, pa.TimestampType) and kind.tz is None:
         # A file written before times carried a zone holds them as UTC.
         ts = ts.tz_localize(None)
@@ -257,7 +259,7 @@ def _time_scalar(value: Any, kind: pa.DataType) -> pa.Scalar:
 
 
 def scan_table(
-    folder: str | Path,
+    path: str | Path,
     table: str,
     *,
     columns: Sequence[str] | None = None,
@@ -274,7 +276,7 @@ def scan_table(
 
     Parameters
     ----------
-    folder : str or Path
+    path : str or Path
         A folder written by :func:`~ob_analytics.data.save_data` or
         :meth:`~ob_analytics.pipeline.Pipeline.run_windows`.
     table : str
@@ -302,16 +304,16 @@ def scan_table(
     Raises
     ------
     ConfigError
-        If *folder* is not a folder or has no such table, the file is not
+        If *path* is not a folder or has no such table, the file is not
         Parquet this build can read or has an unsupported schema version, a
         named column is missing, or *start* or *end* is not a time.  These are
         raised by the call, before the first frame is read.
     """
-    return _SavedTable(folder, table).batches(columns, start, end, filter, batch_rows)
+    return _SavedTable(path, table).batches(columns, start, end, filter, batch_rows)
 
 
 def read_table(
-    folder: str | Path,
+    path: str | Path,
     table: str,
     *,
     columns: Sequence[str] | None = None,
@@ -327,7 +329,7 @@ def read_table(
 
     Parameters
     ----------
-    folder, table, columns, start, end, filter
+    path, table, columns, start, end, filter
         As for :func:`scan_table`.
 
     Returns
@@ -342,15 +344,15 @@ def read_table(
     ConfigError
         As for :func:`scan_table`.
     """
-    return _SavedTable(folder, table).whole(columns, start, end, filter)
+    return _SavedTable(path, table).whole(columns, start, end, filter)
 
 
 def aggregate_by_time(
-    folder: str | Path,
+    path: str | Path,
     table: str,
+    *,
     every: str | pd.Timedelta,
     how: str | Mapping[str, str] = "last",
-    *,
     columns: Sequence[str] | None = None,
     start: Any = None,
     end: Any = None,
@@ -370,7 +372,7 @@ def aggregate_by_time(
 
     Parameters
     ----------
-    folder, table
+    path, table
         As for :func:`scan_table`.
     every : str or pandas.Timedelta
         The bucket length, a fixed duration such as ``"1s"``, ``"1min"`` or
@@ -403,7 +405,7 @@ def aggregate_by_time(
         :data:`AGGREGATIONS`, both a mapping and *columns* are given, a column
         is missing, or as for :func:`scan_table`.
     """
-    saved = _SavedTable(folder, table)
+    saved = _SavedTable(path, table)
     if TIMESTAMP_COLUMN not in saved.schema.names:
         raise ConfigError(
             f"The {table!r} table has no {TIMESTAMP_COLUMN!r} column, so it "
@@ -529,7 +531,7 @@ def _empty_dtype(column: pd.Series, reduction: str) -> Any:
 
 
 def summarize_depth_file(
-    folder: str | Path,
+    path: str | Path,
     dest: str | Path,
     *,
     depth_bps: int | None = None,
@@ -548,13 +550,13 @@ def summarize_depth_file(
 
     Parameters
     ----------
-    folder : str or Path
+    path : str or Path
         A folder written by :func:`~ob_analytics.data.save_data` or
         :meth:`~ob_analytics.pipeline.Pipeline.run_windows` that holds a
         ``depth`` table.
     dest : str or Path
         The folder to write ``depth_summary.parquet`` to; it is created when
-        missing.  It may be *folder*, which replaces the run's own summary.
+        missing.  It may be *path*, which replaces the run's own summary.
         The file is moved into place only once the whole table is done, so a
         run that stops part-way leaves *dest* as it was.
     depth_bps, depth_bins : int, optional
@@ -576,10 +578,10 @@ def summarize_depth_file(
         If the folder has no readable ``depth`` table, the table has no rows,
         its rows are not in time order, or as for :func:`scan_table`.
     """
-    saved = _SavedTable(folder, "depth")
+    saved = _SavedTable(path, "depth")
     # A folder with no recorded config falls back to the depth file's tick and
     # lot size, which an empty frame read from it carries.
-    config = _saved_config(saved.folder, {"depth": saved.empty(None)})
+    config = saved_config(saved.folder, {"depth": saved.empty(None)})
     changes = {
         key: value
         for key, value in (("depth_bps", depth_bps), ("depth_bins", depth_bins))
@@ -592,8 +594,8 @@ def summarize_depth_file(
     with ParquetAppender(
         dest,
         config,
-        declarations=_saved_declarations(saved),
-        level=_saved_level(saved),
+        declarations=recorded_declarations(saved.folder, stacklevel=2),
+        level=recorded_level(saved.folder, stacklevel=2),
         context="summarize_depth_file",
         part="batch",
     ) as out:
@@ -627,24 +629,3 @@ def _in_order(before: pd.DataFrame, after: pd.DataFrame) -> bool:
     pair = pd.concat([before, after], ignore_index=True)
     keys = list(pair.columns)
     return pair.sort_values(keys, kind="stable").index[0] == 0
-
-
-def _saved_declarations(saved: _SavedTable) -> FeedDeclarations | None:
-    raw = saved.metadata.get(DECLARATIONS_KEY)
-    if raw is None:
-        return None
-    try:
-        return FeedDeclarations.from_dict(json.loads(raw.decode()))
-    except (ValueError, TypeError, AttributeError):
-        # The summary does not depend on them; leave them out of the new file.
-        return None
-
-
-def _saved_level(saved: _SavedTable) -> Level | None:
-    raw = saved.metadata.get(LEVEL_KEY)
-    if raw is None:
-        return None
-    try:
-        return Level(raw.decode())
-    except (ValueError, UnicodeDecodeError):
-        return None

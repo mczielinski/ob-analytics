@@ -124,7 +124,9 @@ def test_aggregate_matches_the_in_memory_groupby(saved, how, monkeypatch):
     folder, whole = saved
     # Combine the partial results often, so that path runs too.
     monkeypatch.setattr(scan, "_COMBINE_EVERY", 3)
-    got = aggregate_by_time(folder, "depth_summary", "10s", how, batch_rows=BATCH)
+    got = aggregate_by_time(
+        folder, "depth_summary", every="10s", how=how, batch_rows=BATCH
+    )
     columns = [c for c in got.columns if c != "timestamp"]
     assert "event_id" not in columns
     assert "best_bid_price" in columns
@@ -140,7 +142,7 @@ def test_aggregate_by_mapping_and_time_range(saved):
     start, end = trades["timestamp"].quantile([0.1, 0.9])
     how = {"price": "max", "volume": "sum", "maker_event_id": "count"}
     got = aggregate_by_time(
-        folder, "trades", "1min", how, start=start, end=end, batch_rows=7
+        folder, "trades", every="1min", how=how, start=start, end=end, batch_rows=7
     )
     inside = trades[(trades["timestamp"] >= start) & (trades["timestamp"] < end)]
     pd.testing.assert_frame_equal(got, _bucketed(inside, "1min", how))
@@ -151,8 +153,8 @@ def test_aggregate_with_no_rows_keeps_the_column_types(saved):
     got = aggregate_by_time(
         folder,
         "depth_summary",
-        "1min",
-        {"best_bid_price": "last", "best_bid_vol": "mean", "best_ask_vol": "count"},
+        every="1min",
+        how={"best_bid_price": "last", "best_bid_vol": "mean", "best_ask_vol": "count"},
         start="2100-01-01",
     )
     assert got.empty

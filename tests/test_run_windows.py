@@ -761,6 +761,26 @@ def test_a_failed_run_leaves_the_folder_as_it_was(synth_session, tmp_path, monke
     assert (out / "events.parquet").read_bytes() == b"earlier run"
 
 
+def test_a_run_deletes_the_working_folders_an_earlier_run_left(synth_session, tmp_path):
+    out = tmp_path / "w"
+    stale = out / ".run_windows-killed"
+    stale.mkdir(parents=True)
+    (stale / "events-0.parquet").write_bytes(b"left by a run stopped hard")
+    keep = out / "notes"
+    keep.mkdir()
+    cut = synth_session.events["timestamp"].median()
+
+    _synth_pipeline(synth_session).run_windows(None, [cut], out)
+
+    assert sorted(p.name for p in out.iterdir()) == [
+        "depth.parquet",
+        "depth_summary.parquet",
+        "events.parquet",
+        "notes",
+        "trades.parquet",
+    ]
+
+
 def test_a_failed_replace_leaves_the_folder_as_it_was(
     synth_session, tmp_path, monkeypatch
 ):

@@ -789,7 +789,7 @@ def _out_of_core_child(kind: str, folder: Path) -> None:
     """One measured call in a fresh process: rows, peak MiB, seconds."""
     t0 = time.perf_counter()
     if kind == "aggregate":
-        out = aggregate_by_time(folder, "depth_summary", "1min", "mean")
+        out = aggregate_by_time(folder, "depth_summary", every="1min", how="mean")
         assert len(out) > 0
         rows = pq.ParquetFile(folder / "depth_summary.parquet").metadata.num_rows
     else:
