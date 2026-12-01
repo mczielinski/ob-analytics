@@ -945,3 +945,54 @@ def test_prose_that_names_an_issue_fails_the_run(client, config):
     assert 124 in report.written
     assert exit_code(report) == 1
     assert any("#124 names #112" in complaint for complaint in report.stale_prose)
+
+
+def test_blocker_outside_the_epic_does_not_make_an_issue_blocked(tmp_path):
+    """Readiness counts only the blockers the diagram can draw.
+
+    #20 has two open blockers on GitHub, #10 inside the epic and #999 outside
+    it.  #30 has only the outside one, so no arrow can point at it and it must
+    not be drawn as blocked.
+    """
+    path = tmp_path / "graph.json"
+    path.write_text(
+        json.dumps(
+            {
+                "epic": 124,
+                "nodes": {
+                    "10": {
+                        "number": 10,
+                        "title": "Inside",
+                        "state": "open",
+                        "labels": [],
+                        "open_blockers": 0,
+                        "blocked_by": [],
+                    },
+                    "20": {
+                        "number": 20,
+                        "title": "Both",
+                        "state": "open",
+                        "labels": [],
+                        "open_blockers": 2,
+                        "blocked_by": [
+                            {"number": 10, "state": "open"},
+                            {"number": 999, "state": "open"},
+                        ],
+                    },
+                    "30": {
+                        "number": 30,
+                        "title": "Outside only",
+                        "state": "open",
+                        "labels": [],
+                        "open_blockers": 1,
+                        "blocked_by": [{"number": 999, "state": "open"}],
+                    },
+                },
+            }
+        )
+    )
+
+    graph = load_graph(path)
+
+    assert graph.nodes[20].open_blockers == 1
+    assert graph.nodes[30].open_blockers == 0

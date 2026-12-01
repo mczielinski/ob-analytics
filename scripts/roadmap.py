@@ -222,6 +222,21 @@ def _split_edges(
     return kept, dropped
 
 
+def _count_open_blockers(nodes: dict[int, Node]) -> dict[int, Node]:
+    """Set each node's ``open_blockers`` to the open blockers the graph holds.
+
+    GitHub's own count includes blockers outside the epic, which no arrow can
+    show, so readiness uses this count instead.
+    """
+    return {
+        number: replace(
+            node,
+            open_blockers=sum(1 for b in node.blocked_by if not nodes[b].is_closed),
+        )
+        for number, node in nodes.items()
+    }
+
+
 def load_graph(path: Path) -> Graph:
     """Read a graph snapshot written by :func:`fetch_graph`."""
     raw = json.loads(Path(path).read_text())["nodes"]
@@ -243,7 +258,9 @@ def load_graph(path: Path) -> Graph:
         )
         nodes[number] = replace(nodes[number], blocked_by=kept)
         dropped += missing
-    return Graph(nodes=nodes, dropped_edges=tuple(sorted(dropped)))
+    return Graph(
+        nodes=_count_open_blockers(nodes), dropped_edges=tuple(sorted(dropped))
+    )
 
 
 def load_config(path: Path) -> Config:
@@ -856,8 +873,8 @@ def build_graph(client: Issues, epic: int) -> Graph:
 
     Edges come from ``blocked_by`` per issue, not from the sub-issue payload:
     the payload's ``issue_dependencies_summary.blocked_by`` counts open
-    blockers only, which is what readiness needs and useless for drawing, since
-    a diagram has to show the closed ones too.
+    blockers only and includes ones outside the epic, so readiness is counted
+    again from the edges that are kept.
 
     An edge whose blocker is not a child of the epic is left out and recorded
     in :attr:`Graph.dropped_edges`, for the run to report.  Nothing is added to
@@ -885,7 +902,9 @@ def build_graph(client: Issues, epic: int) -> Graph:
         )
         nodes[number] = replace(node, blocked_by=kept)
         dropped += missing
-    return Graph(nodes=nodes, dropped_edges=tuple(sorted(dropped)))
+    return Graph(
+        nodes=_count_open_blockers(nodes), dropped_edges=tuple(sorted(dropped))
+    )
 
 
 def _write(

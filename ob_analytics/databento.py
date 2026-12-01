@@ -1486,10 +1486,16 @@ def _charge_fills_to_events(
     reading.fills = None
 
     if not fills.empty:
-        made = events.set_index(pd.MultiIndex.from_frame(events[slot]))[
+        ranked = events[events["book_rank"] >= 0]
+        made = ranked.set_index(pd.MultiIndex.from_frame(ranked[slot]))[
             ["event_id", "original_number"]
         ]
-        made = made[~made.index.duplicated()]
+        repeated = int(made.index.duplicated().sum())
+        if repeated:
+            raise ConfigError(
+                f"DatabentoLoader: {repeated} book records share an epoch, "
+                "order id and position, so they cannot be told apart"
+            )
         maker = made.reindex(pd.MultiIndex.from_frame(target[slot]))
         maker_event_id = maker["event_id"].to_numpy()
         maker_og = maker["original_number"].to_numpy()

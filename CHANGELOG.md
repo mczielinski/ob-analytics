@@ -1700,6 +1700,11 @@ against an earlier commit of this release.
 
 ### Fixed
 
+- **A Databento file with two book records in one fill slot raises
+  `ConfigError`** (#595). The loader used to drop the second record without a
+  message.
+- **The roadmap marks an issue as blocked only when an arrow into it is
+  drawn** (#595). Blockers outside the epic no longer count.
 - **`maker_resting_times` raises `ConfigError` on an events table with no
   rows** (#579).
 - **The Bokeh heatmap legend on bokeh 3.4 and before** (#597). Moved below the
