@@ -1,4 +1,11 @@
-"""Data I/O: Parquet serialization and writer registry."""
+"""Data I/O: Parquet serialization and writer registry.
+
+``checked_version``, ``canonical_frame``, ``saved_config``, ``recorded_level``
+and ``recorded_declarations`` are shared with :mod:`ob_analytics.scan`, which
+reads the same files in parts. They have names without ``_`` so that ``scan``
+imports nothing private, but they are not in ``__all__`` and are not part of
+the promised API.
+"""
 
 from __future__ import annotations
 
@@ -536,6 +543,11 @@ def canonical_frame(
     one.  With *release*, each column's Arrow memory is freed as soon as it is
     converted, so a large table is not held twice; the caller must then hold
     no other reference to *table*.
+
+    The order types of an ``events`` table are made current, with a warning for
+    each change (see :func:`_current_order_types`).  The warning points at the
+    caller two frames above the caller of this function: the public function
+    that reads the file calls a helper, which calls this function.
     """
     df = (
         table.to_pandas(self_destruct=True, split_blocks=True)
@@ -559,6 +571,7 @@ def canonical_frame(
 
 
 _RENAMED_ORDER_TYPES = {"flashed-limit": "cancelled-limit"}
+"""Old order-type names a saved run may hold, mapped to their current names."""
 
 
 def _current_order_types(events: pd.DataFrame) -> list[str]:
@@ -566,8 +579,9 @@ def _current_order_types(events: pd.DataFrame) -> list[str]:
 
     A type an earlier version saved under another name gets its current name.
     The column then has the dtype a current run gives it, unless it holds a
-    type this version does not know, which is left as it is.  Returns a
-    warning message for each of the two cases that occurs.
+    type this version does not know.  Only a categorical ``type`` column is an
+    order-type column; any other is left as it is.  Returns a warning message
+    for each of the two cases that occurs.
     """
     column = events.get("type")
     if (
@@ -593,9 +607,9 @@ def _current_order_types(events: pd.DataFrame) -> list[str]:
     if unknown:
         messages.append(
             f"The events table holds order types this version does not know: "
-            f"{unknown}. The type column is left with its own categories."
+            f"{unknown}. The type column keeps the types it holds, as an unordered category."
         )
-        events["type"] = column.astype("category")
+        events["type"] = column.astype(object).astype("category")
     else:
         events["type"] = column.astype(ORDER_TYPE_DTYPE)
     return messages
@@ -940,7 +954,7 @@ def recorded_level(path: Path, *, stacklevel: int = 1) -> Level | None:
     except (ValueError, UnicodeDecodeError) as exc:
         warnings.warn(
             f"{file}: the saved level cannot be read by this version ({exc}); "
-            "ignoring it.",
+            "ignoring the saved value.",
             UserWarning,
             stacklevel=stacklevel + 1,
         )
@@ -965,7 +979,7 @@ def recorded_declarations(
     except (ValueError, TypeError, AttributeError) as exc:
         warnings.warn(
             f"{file}: the saved declarations cannot be read by this version "
-            f"({exc}); ignoring them.",
+            f"({exc}); ignoring the saved value.",
             UserWarning,
             stacklevel=stacklevel + 1,
         )

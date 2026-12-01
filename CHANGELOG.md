@@ -319,10 +319,10 @@ the arguments after it move up one place. The payloads no longer hold a
   each direct dependency at its lowest allowed version, and with the
   `backtest-engines` group, so the hftbacktest and Nautilus Trader parity tests
   run. The lowest versions found floors that were wrong. The `bokeh` extra
-  now needs Bokeh 3.1, because 3.0 does not import with NumPy 2. The `ccxt`
-  extra needs ccxt 4.5.90 and the `cryptofeed` extra cryptofeed 2.4.1, the
-  oldest versions CI tests: ccxt 4.0 has no Coinbase in `ccxt.pro`, and
-  cryptofeed 2.0 has no Independent Reserve. The dev group needs nbmake
+  no longer allows Bokeh 3.0, which does not import with NumPy 2; it now needs
+  3.2 (#597). The `ccxt` extra needs ccxt 4.5.90 and the `cryptofeed` extra
+  cryptofeed 2.4.1, the oldest versions CI tests: ccxt 4.0 has no Coinbase in
+  `ccxt.pro`, and cryptofeed 2.0 has no Independent Reserve. The dev group needs nbmake
   1.5.1, the first that loads under pytest 9. Coverage now counts the CLI
   tests' subprocess runs. CONTRIBUTING lists the checks to mark as required
   on `main`; the speed check still only reports. CI on `main` no longer

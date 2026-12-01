@@ -63,6 +63,7 @@ from ob_analytics.schemas import (
 SEED_OFFSET = pd.Timedelta(1, "ns")
 
 WORKING_PREFIX = ".run_windows-"
+"""The name prefix of the working folder a windowed run makes in its output folder."""
 
 
 def window_bounds(
