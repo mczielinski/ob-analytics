@@ -397,7 +397,7 @@ ob_analytics/
 ├── synth.py              # synthetic L3 sessions: generate_session, SynthLoader, SynthTradeReader
 ├── datasets.py           # tiny hand-checkable toy datasets for teaching and tests
 ├── engine/               # Order-book engine: events in, book snapshots + lifecycles out
-│   ├── __init__.py       # the interface: order_book, order_lifecycles, queue_positions, queue_age_grid, PriceLevelBook, crossed_prefix_counts
+│   ├── __init__.py       # the interface: order_book, order_books, order_lifecycles, queue_positions, queue_age_grid, PriceLevelBook, crossed_prefix_counts
 │   ├── _events.py        # OrderEvents -- the shared schema as numpy columns
 │   ├── _book.py          # point-in-time rebuild + crossed-book eviction
 │   ├── _lifecycles.py    # placement -> outcome, one row per order

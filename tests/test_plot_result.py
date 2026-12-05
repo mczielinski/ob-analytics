@@ -87,7 +87,7 @@ class TestPipelineResultPlot:
         assert drawn(result.plot("depth_heatmap"))
 
     def test_method_passes_overrides(self, result: PipelineResult) -> None:
-        assert drawn(result.plot("trade_tape", "L3", density_threshold=10))
+        assert drawn(result.plot("trade_tape", "L3", time_bins=10))
 
     def test_method_requires_level_like_plot_result(
         self, result: PipelineResult

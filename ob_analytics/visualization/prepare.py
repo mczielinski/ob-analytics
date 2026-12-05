@@ -76,12 +76,12 @@ def trade_tape(
 ) -> dict[str, Any]:
     """Prepare the trade tape.  ``level`` is required.
 
-    L2: ``trades``, and optionally ``spread``, ``start_time`` and
-    ``end_time``.  Draws the trade price as a step line.
+    L2: ``trades``, and optionally ``spread``, ``start_time``,
+    ``end_time`` and ``time_bins``.  Draws the trade price as a step line.
 
     L3: ``events`` and ``trades``, and optionally ``spread``,
     ``start_time``, ``end_time``, ``price_from``, ``price_to`` and
-    ``density_threshold``.  Draws each trade at the end of a
+    ``time_bins``.  Draws each trade at the end of a
     bar that shows how long the maker order had rested.
     """
     faces = {
@@ -102,7 +102,7 @@ def order_activity(
     price.
 
     L3: ``events``, and optionally ``start_time``, ``end_time``,
-    ``price_from``, ``price_to``, ``max_spans``,
+    ``price_from``, ``price_to``, ``time_bins``,
     ``marker_threshold`` and the three frames of
     :func:`hidden_liquidity_overlay`.  Draws each order as one span from
     placement to its end.
@@ -137,8 +137,8 @@ def liquidity_at_touch(
     ``events``.  Draws the resting size at the best bid and
     ask, with a strip of the events beneath when ``events`` is given.
 
-    L3: ``events``, and optionally ``side``, ``n_time``, ``start_time`` and
-    ``end_time``.  Draws the touch queue, each cell coloured by the age of
+    L3: ``events``, and optionally ``side``, ``n_time``, ``start_time``,
+    ``end_time`` and ``max_ranks``.  Draws the touch queue, each cell coloured by the age of
     the order at that place in the queue.
     """
     faces = {

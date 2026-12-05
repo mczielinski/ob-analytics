@@ -52,6 +52,7 @@ from ob_analytics.visualization._palette import iceberg_opacity
 from ob_analytics.visualization._thinning import (
     SERIES_BINS,
     Thinned,
+    join_thinned,
     step_envelope,
     thin_frame,
     thin_order_lines,
@@ -659,6 +660,8 @@ def prepare_trade_tape_l2_data(
     spread: pd.DataFrame | None = None,
     start_time: pd.Timestamp | None = None,
     end_time: pd.Timestamp | None = None,
+    *,
+    time_bins: int | None = SERIES_BINS,
 ) -> dict[str, Any]:
     """Prepare data for the L2 signed-lollipop trade tape.
 
@@ -671,6 +674,12 @@ def prepare_trade_tape_l2_data(
 
     Pass *spread* (e.g. :func:`ob_analytics.depth.get_spread`) to anchor stems
     on the true book mid; without it, a rolling-median price proxy is used.
+
+    A long tape is thinned to *time_bins* time steps: of the trades of one
+    side that fall on the same spot of the screen, the largest is kept
+    (:func:`thin_points`), and the mid line keeps its lowest and highest
+    value in each step (:func:`thin_positions`).  ``None`` keeps every trade.
+    The payload's ``thinned`` says how many trades were kept.
     """
     start_time, end_time = _default_start_end(trades, start_time, end_time)
     filtered = trades[
@@ -685,6 +694,17 @@ def prepare_trade_tape_l2_data(
     tape = filtered[["timestamp", "price", "volume", "direction"]].copy()
     tape["mid"] = mid_line["mid"].to_numpy()
     tape["marker_area"] = lollipop_marker_areas(tape["volume"])
+    tape, tape_thinned = thin_points(
+        tape, y="price", by=["direction"], size="volume", bins=time_bins, what="trades"
+    )
+    mid_line, mid_thinned = thin_frame(
+        mid_line.sort_values("timestamp", kind="stable"),
+        "timestamp",
+        ["mid"],
+        time_bins,
+        what="mid-line points",
+    )
+    thinned = join_thinned(tape_thinned, mid_thinned)
 
     # No clipping: the y-range is the full price extent within the window,
     # padded, so the prints a tape exists to show (spikes) are never cut
@@ -698,8 +718,9 @@ def prepare_trade_tape_l2_data(
         "y_breaks": y_breaks,
         "buys": tape[tape["direction"] == "buy"],
         "sells": tape[tape["direction"] == "sell"],
-        "mid_line": mid_line.sort_values("timestamp", kind="stable"),
+        "mid_line": mid_line,
         "y_range": y_range,
+        "thinned": thinned,
     }
 
 
@@ -784,8 +805,10 @@ def prepare_depth_heatmap_data(
     ticks *price_by* apart across ``y_range``; otherwise it is ``None``.
 
     A long quote line is thinned to *time_bins* time steps by
-    :func:`thin_positions`; ``None`` keeps every row.  The payload's
-    ``thinned`` says how many rows were kept.
+    :func:`thin_positions`, and of the trades of one side that fall on the
+    same spot of the screen the largest is kept (:func:`thin_points`).
+    ``None`` keeps every row.  The payload's ``thinned`` says how many rows
+    and trades were kept.
     """
     resolve_level("depth_heatmap", level)
     depth_local = depth.copy()
@@ -834,6 +857,15 @@ def prepare_depth_heatmap_data(
             price_to = _price_bound(1.005 * trades["price"].max())
         else:
             trades = trades[trades["price"] <= price_to]
+        trades, trades_thinned = thin_points(
+            trades,
+            y="price",
+            by=["direction"],
+            size="volume",
+            bins=time_bins,
+            what="trades",
+        )
+        thinned = join_thinned(thinned, trades_thinned)
 
     if price_from is not None:
         depth_local = depth_local[depth_local["price"] >= price_from]
@@ -1082,12 +1114,12 @@ def prepare_order_activity_l3_data(
     end_time: pd.Timestamp | None = None,
     price_from: float | None = None,
     price_to: float | None = None,
-    max_spans: int = 2000,
     marker_threshold: int = 300,
     iceberg_lines: pd.DataFrame | None = None,
     iceberg_refills: pd.DataFrame | None = None,
     hidden_trades: pd.DataFrame | None = None,
     *,
+    time_bins: int | None = SERIES_BINS,
     lifecycles: pd.DataFrame | None = None,
 ) -> dict[str, Any]:
     """Per-order lifecycle Gantt: each order one span place -> outcome, by fate.
@@ -1108,10 +1140,12 @@ def prepare_order_activity_l3_data(
     the terminal **marker** (x filled, o cancelled) is drawn only when few
     enough spans survive (``marker_threshold``).
 
-    Dense books (LOBSTER emits 10^4--10^5 lifelines) are degraded by density:
-    above *max_spans* total spans, every fill/partial/resting span is kept and
-    only the cancellation flood is sampled, with a ``shown_of`` ratio the
-    renderer annotates.
+    A dense book (LOBSTER emits 10^4--10^5 lifelines) is thinned to
+    *time_bins* time steps (:func:`thin_points`): of the spans of one fate
+    that start, end and sit on the same spots of the screen, the one with
+    the largest size is kept.  ``None`` keeps every span.  The payload's
+    ``thinned`` says how many spans were kept, and ``shown_of`` holds the
+    same two counts for the renderer's annotation.
 
     Spans come from :func:`~ob_analytics.book.order_lifecycles`, so an
     order ends when it is deleted **or fully executed** (LOBSTER fills never
@@ -1164,19 +1198,18 @@ def prepare_order_activity_l3_data(
         )
     )
 
-    # Degrade by density: keep every fill (the rare, telling outcome) and
-    # sample the cancelled/resting flood down to the remaining budget so all
-    # three fates stay represented; report the ratio for an annotation.
     n_total = len(spans)
-    shown_of = None
-    if n_total > max_spans:
-        keep = spans[spans["fate"] == "filled"]
-        flood = spans[spans["fate"] != "filled"]
-        budget = max(0, max_spans - len(keep))
-        if len(flood) > budget:
-            flood = flood.sample(n=budget, random_state=0)
-        spans = pd.concat([keep, flood]).sort_index()
-        shown_of = (len(spans), n_total)
+    spans, thinned = thin_points(
+        spans,
+        x="start_ts",
+        x_end="end_ts",
+        y="price",
+        by=["fate"],
+        size="volume",
+        bins=time_bins,
+        what="orders",
+    )
+    shown_of = None if thinned is None else (thinned.shown, thinned.total)
 
     if spans.empty:
         price_by, y_range = 1.0, None
@@ -1200,6 +1233,7 @@ def prepare_order_activity_l3_data(
         "price_ticks": price_ticks,
         "y_range": y_range,
         "shown_of": shown_of,
+        "thinned": thinned,
         "show_markers": n_total <= marker_threshold,
         "iceberg_lines": iceberg_lines,
         "iceberg_chains": iceberg_chains(iceberg_lines),
@@ -1237,8 +1271,10 @@ def prepare_queue_position_data(
     × / ○ only when few enough orders).
 
     With *time_bins*, each order's line is thinned to its lowest, highest
-    and last rank in each of that many time steps (:func:`thin_order_lines`); ``None``
-    keeps every row.  The payload's ``thinned`` says how many rows were kept.
+    and last rank in each of that many time steps, and of the orders of one
+    fate that stay on one spot of the screen, one per spot is kept
+    (:func:`thin_order_lines`).  ``None`` keeps every row.  The payload's
+    ``thinned`` says how many rows were kept.
 
     *queue* is ``queue_positions(events, levels="touch")`` and *lifecycles*
     is ``order_lifecycles(events)``, when the caller already has them;
@@ -1265,7 +1301,7 @@ def prepare_queue_position_data(
 
     max_rank = int(q["rank"].max()) if not q.empty else 1
     show_markers = q["id"].nunique() <= marker_threshold
-    q, thinned = thin_order_lines(q, y="rank", bins=time_bins)
+    q, thinned = thin_order_lines(q, y="rank", by=("fate",), bins=time_bins)
     fates = {fate: q[q["fate"] == fate] for fate in ("filled", "cancelled", "resting")}
     return {
         **fates,
@@ -1358,6 +1394,7 @@ def prepare_liquidity_at_touch_l3_data(
     n_time: int = 200,
     start_time: pd.Timestamp | None = None,
     end_time: pd.Timestamp | None = None,
+    max_ranks: int | None = 300,
 ) -> dict[str, Any]:
     """L3 (MBO) queue composition at the touch: order age by FIFO rank over time.
 
@@ -1370,8 +1407,13 @@ def prepare_liquidity_at_touch_l3_data(
     column of :func:`~ob_analytics.analytics.set_order_types`) and carry
     ``fill``.
 
+    A deep queue keeps only its first *max_ranks* ranks, the ones nearest
+    the front; ``None`` keeps every rank.  The payload's ``thinned`` says
+    how many ranks were kept.
+
     Returns ``ages`` (a ``max_rank`` x ``n_time`` array, NaN where the queue is
-    short), ``times`` (column timestamps), ``max_rank`` and ``side``.
+    short), ``times`` (column timestamps), ``max_rank``, ``side`` and
+    ``thinned``.
     """
     from ob_analytics.queue import _empty_age_grid, queue_age_grid
 
@@ -1386,11 +1428,16 @@ def prepare_liquidity_at_touch_l3_data(
         grid = _empty_age_grid()
     else:
         grid = queue_age_grid(win, side=side, n_time=n_time)
+    thinned = None
+    if max_ranks is not None and len(grid) > max_ranks:
+        thinned = Thinned(max_ranks, len(grid), n_time, kind="ranks", what="ranks")
+        grid = grid.iloc[:max_ranks]
     return {
         "ages": grid.to_numpy(dtype=float),
         "times": grid.columns.to_numpy(),
         "max_rank": len(grid),
         "side": side,
+        "thinned": thinned,
     }
 
 
@@ -1417,8 +1464,10 @@ def prepare_price_view_data(
     *trades* is given.
 
     A long series is thinned to *time_bins* time steps by
-    :func:`thin_positions`; ``None`` keeps every row.  The payload's
-    ``thinned`` says how many rows were kept.
+    :func:`thin_positions`, and of the trades of one side that fall on the
+    same spot of the screen the largest is kept (:func:`thin_points`), by
+    ``volume`` when the trades have it.  ``None`` keeps every row.  The
+    payload's ``thinned`` says how many rows and trades were kept.
     """
     resolve_level("price_view", level)
     start_time, end_time = _default_start_end(depth_summary, start_time, end_time)
@@ -1433,11 +1482,20 @@ def prepare_price_view_data(
     micro = micro_price(win).to_numpy(dtype=float)
     micro = np.where(np.isnan(micro), mid, micro)
 
-    out_trades = None
+    out_trades, trades_thinned = None, None
     if trades is not None and not trades.empty:
-        out_trades = trades[
-            (trades["timestamp"] >= start_time) & (trades["timestamp"] <= end_time)
-        ][["timestamp", "price", "direction"]]
+        size = "volume" if "volume" in trades.columns else "price"
+        out_trades, trades_thinned = thin_points(
+            trades.loc[
+                (trades["timestamp"] >= start_time) & (trades["timestamp"] <= end_time),
+                list(dict.fromkeys(["timestamp", "price", size, "direction"])),
+            ],
+            y="price",
+            by=["direction"],
+            size=size,
+            bins=time_bins,
+            what="trades",
+        )
 
     payload = {
         "timestamp": win["timestamp"].reset_index(drop=True),
@@ -1448,7 +1506,9 @@ def prepare_price_view_data(
         "trades": out_trades,
         "y_range": price_y_range(win["best_bid_price"], win["best_ask_price"]),
     }
-    return thin_payload(payload, time_bins)
+    payload = thin_payload(payload, time_bins)
+    payload["thinned"] = join_thinned(payload["thinned"], trades_thinned)
+    return payload
 
 
 #: Window lengths the spread face can average over, shortest first: a
@@ -2087,30 +2147,6 @@ def prepare_order_outcome_data(
     return payload
 
 
-def _per_second_vwap(tr: pd.DataFrame) -> pd.DataFrame:
-    """Collapse a tape to one volume-weighted lollipop per (second, side).
-
-    Dense tapes (LOBSTER: tens of thousands of prints) saturate into an
-    unreadable smear of overlapping markers.  Bucketing to one-second VWAPs
-    keeps the shape of the tape -- when and on which side size traded -- while
-    cutting the marker count by one to two orders of magnitude.  ``mid`` and
-    ``marker_area`` are recomputed downstream against the aggregated rows.
-    """
-    if tr.empty:
-        return tr.iloc[0:0][["timestamp", "price", "volume", "direction"]]
-    g = tr.assign(_sec=tr["timestamp"].dt.floor("1s"))
-    g = g.assign(_pv=g["price"] * g["volume"])
-    agg = (
-        g.groupby(["_sec", "direction"], observed=True)
-        .agg(volume=("volume", "sum"), pv=("_pv", "sum"))
-        .reset_index()
-    )
-    agg = agg[agg["volume"] > 0]
-    agg["price"] = agg["pv"] / agg["volume"]
-    agg = agg.rename(columns={"_sec": "timestamp"}).drop(columns="pv")
-    return agg[["timestamp", "price", "volume", "direction"]]
-
-
 def prepare_trade_tape_l3_data(
     events: pd.DataFrame,
     trades: pd.DataFrame,
@@ -2119,7 +2155,8 @@ def prepare_trade_tape_l3_data(
     end_time: pd.Timestamp | None = None,
     price_from: float | None = None,
     price_to: float | None = None,
-    density_threshold: int = 1500,
+    *,
+    time_bins: int | None = SERIES_BINS,
 ) -> dict[str, Any]:
     """L3 (MBO) signed-lollipop trade tape with maker resting spans.
 
@@ -2135,9 +2172,13 @@ def prepare_trade_tape_l3_data(
     padded to the data extent within the time window, so spike prints stay fully
     visible.  Pass explicit *price_from*/*price_to* only to crop deliberately.
 
-    When the window holds more than *density_threshold* executions the lollipops
-    are aggregated to one-second VWAPs (``dense=True``); the per-trade maker
-    spans are still returned so the renderer can draw them thin underneath.
+    A long tape is thinned to *time_bins* time steps (:func:`thin_points`).
+    A trade is kept when its lollipop is the largest of its side on its spot
+    of the screen, or when its maker span is the largest of its side among
+    the spans that start, end and sit on the same spots.  The mid line keeps
+    its lowest and highest value in each step.  ``None`` keeps every trade.
+    The payload's ``thinned`` says how many trades were kept, and ``dense``
+    is true when the tape was thinned, so the spans are drawn fainter.
     """
     from ob_analytics.analytics import maker_resting_times
 
@@ -2154,38 +2195,64 @@ def prepare_trade_tape_l3_data(
         if price_to is not None:
             tr = tr[tr["price"] <= price_to]
 
-    tr = tr.copy()
+    tr = tr.reset_index(drop=True)
 
     mid_line = _trade_tape_mid(tr, spread)
     tr["mid"] = mid_line["mid"].to_numpy()
     tr["marker_area"] = lollipop_marker_areas(tr["volume"])
 
-    dense = len(tr) > density_threshold
-    if dense:
-        agg = _per_second_vwap(tr)
-        agg_mid = _trade_tape_mid(agg, spread)
-        agg["mid"] = agg_mid["mid"].to_numpy()
-        agg["marker_area"] = lollipop_marker_areas(agg["volume"])
-        lolli_buys = agg[agg["direction"] == "buy"]
-        lolli_sells = agg[agg["direction"] == "sell"]
-    else:
-        lolli_buys = tr[tr["direction"] == "buy"]
-        lolli_sells = tr[tr["direction"] == "sell"]
-
-    # y-range spans every print (and its mid), padded, never a quantile clip.
     y_range = padded_range(
         price_y_range(tr["price"], mid_line["mid"]) if not tr.empty else None
     )
 
+    tr, tape_thinned = _thin_trade_tape_l3(tr, time_bins)
+    mid_line, mid_thinned = thin_frame(
+        mid_line.sort_values("timestamp", kind="stable"),
+        "timestamp",
+        ["mid"],
+        time_bins,
+        what="mid-line points",
+    )
+    thinned = join_thinned(tape_thinned, mid_thinned)
+    buys = tr[tr["direction"] == "buy"]
+    sells = tr[tr["direction"] == "sell"]
     return {
-        "buys": tr[tr["direction"] == "buy"],
-        "sells": tr[tr["direction"] == "sell"],
-        "lolli_buys": lolli_buys,
-        "lolli_sells": lolli_sells,
-        "mid_line": mid_line.sort_values("timestamp", kind="stable"),
-        "dense": dense,
+        "buys": buys,
+        "sells": sells,
+        "lolli_buys": buys,
+        "lolli_sells": sells,
+        "mid_line": mid_line,
+        "dense": tape_thinned is not None,
         "y_range": y_range,
+        "thinned": thinned,
     }
+
+
+def _thin_trade_tape_l3(
+    tr: pd.DataFrame, time_bins: int | None
+) -> tuple[pd.DataFrame, Thinned | None]:
+    """Keep the trades whose lollipop or maker span shows on the screen.
+
+    *tr* has a plain range index.  See :func:`prepare_trade_tape_l3_data`.
+    """
+    lollipops, by_lollipop = thin_points(
+        tr, y="price", by=["direction"], size="volume", bins=time_bins
+    )
+    spans, by_span = thin_points(
+        tr,
+        x="created_ts",
+        x_end="timestamp",
+        y="price",
+        by=["direction"],
+        size="volume",
+        bins=time_bins,
+    )
+    if by_lollipop is None or by_span is None:
+        return tr, None
+    kept = tr.loc[lollipops.index.union(spans.index)]
+    return kept, Thinned(
+        len(kept), len(tr), by_lollipop.bins, kind="points", what="trades"
+    )
 
 
 def prepare_cancellations_l3_data(
@@ -2315,54 +2382,49 @@ def _cancel_density(
     }
 
 
-def _as_book_side_frame(side: pd.DataFrame) -> pd.DataFrame:
-    """Copy one order-book side, which has at least ``price`` and ``volume``.
-
-    :func:`ob_analytics.book.order_book` hands back per-order frames
-    carrying ``id`` and ``bps``, and
-    :func:`ob_analytics.depth.price_level_snapshots` one row per price level.
-    """
-    return side.copy()
-
-
 def _book_side(side: pd.DataFrame, *, ascending: bool, per_order: bool) -> pd.DataFrame:
     """Best-first side frame with stacking bounds + cumulative liquidity.
 
     *ascending* is the price sort that places the touch first (asks ascending,
     bids descending).  ``per_order=False`` sums every order at a price into one
     row (L2 / MBP); ``per_order=True`` keeps each order with within-level
-    ``seg_lo``/``seg_hi`` stacking bounds (L3 / MBO).
+    ``seg_lo``/``seg_hi`` stacking bounds (L3 / MBO).  Within a level the
+    largest order comes first, so it starts at the axis: one large order
+    reads as one long segment, and many small ones as a run of short ones.
     """
     cols = ["price", "volume", "liquidity", "seg_lo", "seg_hi"]
     if side.empty:
         return pd.DataFrame(columns=cols)
 
-    s = side.sort_values("price", ascending=ascending, kind="stable")
+    price = side["price"].to_numpy()
+    volume = side["volume"].to_numpy()
+    by_price = price if ascending else -price
+    order = (
+        np.lexsort((-volume, by_price))
+        if per_order
+        else np.argsort(by_price, kind="stable")
+    )
+    price, volume = price[order], volume[order]
+    starts = np.flatnonzero(np.r_[True, price[1:] != price[:-1]])
     if per_order:
-        # Biggest order first within each level: the largest order anchors at
-        # the axis (seg_lo=0), so a whale level reads as one long segment and a
-        # crowd of small orders reads as a dashed run of short ones.
-        s = s.sort_values(
-            ["price", "volume"], ascending=[ascending, False], kind="stable"
-        )
-        seg_hi = s.groupby("price", sort=False)["volume"].cumsum()
+        level = np.repeat(np.arange(len(starts)), np.diff(np.r_[starts, len(price)]))
+        seg_hi = pd.Series(volume).groupby(level).cumsum().to_numpy()
         out = pd.DataFrame(
             {
-                "price": s["price"].to_numpy(),
-                "volume": s["volume"].to_numpy(),
-                "seg_lo": (seg_hi - s["volume"]).to_numpy(),
-                "seg_hi": seg_hi.to_numpy(),
+                "price": price,
+                "volume": volume,
+                "seg_lo": seg_hi - volume,
+                "seg_hi": seg_hi,
             }
         )
     else:
-        agg = s.groupby("price", sort=False, as_index=False)["volume"].sum()
-        vol = agg["volume"].to_numpy()
+        level_volume = np.add.reduceat(volume, starts)
         out = pd.DataFrame(
             {
-                "price": agg["price"].to_numpy(),
-                "volume": vol,
-                "seg_lo": np.zeros(len(vol)),
-                "seg_hi": vol.copy(),
+                "price": price[starts],
+                "volume": level_volume,
+                "seg_lo": np.zeros(len(level_volume)),
+                "seg_hi": level_volume.copy(),
             }
         )
     out["liquidity"] = out["volume"].cumsum()
@@ -2500,14 +2562,11 @@ def _book_snapshot(
     top_n: int | None,
 ) -> dict[str, Any]:
     """The book snapshot payload, at a level already checked."""
-    bids = _as_book_side_frame(order_book.bids)
-    asks = _as_book_side_frame(order_book.asks)
-
     bid_side = _window_levels(
-        _book_side(bids, ascending=False, per_order=per_order), top_n
+        _book_side(order_book.bids, ascending=False, per_order=per_order), top_n
     )
     ask_side = _window_levels(
-        _book_side(asks, ascending=True, per_order=per_order), top_n
+        _book_side(order_book.asks, ascending=True, per_order=per_order), top_n
     )
 
     bid_quantiles = pd.Series(dtype=float)
@@ -2564,28 +2623,44 @@ def _replay_price_range(
     the orders that cross, and a replay in which every frame is crossed still
     has a range.
     """
+    two_sided = [b for b in books if not (b.bids.empty or b.asks.empty)]
+    levels = [
+        (
+            np.unique(book.bids["price"].to_numpy())[::-1],
+            np.unique(book.asks["price"].to_numpy()),
+        )
+        for book in two_sided
+    ]
+    mids = _readable_mid(
+        pd.DataFrame(
+            {
+                "best_bid_price": [float(bid[0]) for bid, _ in levels],
+                "best_ask_price": [float(ask[0]) for _, ask in levels],
+            }
+        )
+    )
     path: list[float] = []
     reach: list[float] = []
-    for book in books:
-        bids, asks = book.bids, book.asks
-        if bids.empty or asks.empty:
-            continue
-        bid_prices = np.unique(bids["price"].to_numpy())[::-1]
-        ask_prices = np.unique(asks["price"].to_numpy())
+    for (bid_prices, ask_prices), mid in zip(levels, mids, strict=True):
         best_bid, best_ask = float(bid_prices[0]), float(ask_prices[0])
         far_bid = float(bid_prices[min(price_levels, bid_prices.size) - 1])
         far_ask = float(ask_prices[min(price_levels, ask_prices.size) - 1])
-        mid = book_mid(bids, asks)
-        if mid is None:
+        if math.isnan(mid):
             path.extend((best_ask, best_bid))
             reach.append(max(best_bid - far_bid, far_ask - best_ask))
         else:
-            path.append(mid)
+            path.append(float(mid))
             reach.append(max(mid - far_bid, far_ask - mid))
     if not path:
         return None
     half = float(np.median(reach))
     return min(path) - half, max(path) + half
+
+
+def _rows_between(side: pd.DataFrame, low: float, high: float) -> pd.DataFrame:
+    """The rows of *side* priced from *low* to *high*, both included."""
+    price = side["price"].to_numpy()
+    return side.iloc[np.flatnonzero((price >= low) & (price <= high))]
 
 
 def prepare_book_replay_data(
@@ -2610,10 +2685,9 @@ def prepare_book_replay_data(
     ``level="L2"`` replays *depth* with
     :func:`~ob_analytics.depth.price_level_snapshots`: one bar per price level,
     and a touch equal to the depth summary's at every frame.  ``level="L3"``
-    rebuilds the book from *events* at each frame with
-    :func:`~ob_analytics.book.order_book`: one segment per order.  The
-    L3 rebuild reads the whole event table once per frame, so it is the slower
-    of the two.
+    rebuilds the book from *events* at each frame, as
+    :func:`~ob_analytics.book.order_book` does: one segment per order.  The
+    events are read once for all the frames.
 
     Both faces show the book with stale crossed orders removed.  The L2 face
     gets this from the depth table, replayed as the depth summary replays it:
@@ -2736,11 +2810,9 @@ def prepare_book_replay_data(
     )
 
     if per_order:
-        from ob_analytics.book import order_book
+        from ob_analytics.book import _order_books
 
-        # Uncross before the price range is chosen, so the range follows the
-        # mid of the book the frames show.
-        books = [order_book(table, at=t, uncross=uncross) for t in instants]
+        books = _order_books(table, instants, uncross=uncross)
     else:
         books = price_level_snapshots(table, times=instants)
 
@@ -2750,8 +2822,8 @@ def prepare_book_replay_data(
         books = [
             replace(
                 book,
-                bids=book.bids[book.bids["price"].between(low, high)],
-                asks=book.asks[book.asks["price"].between(low, high)],
+                bids=_rows_between(book.bids, low, high),
+                asks=_rows_between(book.asks, low, high),
             )
             for book in books
         ]
@@ -3072,6 +3144,7 @@ def prepare_transaction_costs_data(
     *,
     window: str = "1min",
     level: Level | str | None = _UNSET,
+    time_bins: int | None = SERIES_BINS,
 ) -> dict[str, Any]:
     """Prepare the transaction-cost decomposition for plotting.
 
@@ -3095,14 +3168,19 @@ def prepare_transaction_costs_data(
     window : str, optional
         Length of the averaging window, a fixed duration such as ``"1min"``;
         windows count from the Unix epoch.  Default ``"1min"``.
+    time_bins : int or None, optional
+        The scatter keeps one trade per spot of the screen, in a plot
+        *time_bins* columns wide (:func:`thin_points`).  ``None`` keeps every
+        trade.
 
     Returns
     -------
     dict
         ``times`` / ``effective`` / ``realized`` / ``impact`` (the windowed
         series, in basis points), ``trade_times`` / ``trade_effective`` (the
-        raw per-trade scatter), and ``horizon`` (the realized-spread horizon
-        the costs were measured at, for the title).  ``impact`` is carried for
+        raw per-trade scatter), ``horizon`` (the realized-spread horizon
+        the costs were measured at, for the title) and ``thinned`` (how many
+        trades the scatter kept).  ``impact`` is carried for
         a backend that wants to draw it outright; the two shipped faces read
         it off the chart as the band between the other two lines.
     """
@@ -3110,15 +3188,25 @@ def prepare_transaction_costs_data(
     binned = transaction_costs_by_window(costs, window=window)
     effective = binned["effective_spread_bps"].to_numpy()
     realized = binned["realized_spread_bps"].to_numpy()
+    scatter = pd.DataFrame(
+        {
+            "timestamp": costs["timestamp"].to_numpy(),
+            "effective": costs["effective_spread_bps"].to_numpy(dtype=np.float64),
+        }
+    )
+    scatter, thinned = thin_points(
+        scatter, y="effective", by=[], size="effective", bins=time_bins, what="trades"
+    )
     return {
         "times": binned["timestamp"].to_numpy(),
         "effective": effective,
         "realized": realized,
         "impact": binned["price_impact_bps"].to_numpy(),
-        "trade_times": costs["timestamp"].to_numpy(),
-        "trade_effective": costs["effective_spread_bps"].to_numpy(dtype=np.float64),
+        "trade_times": scatter["timestamp"].to_numpy(),
+        "trade_effective": scatter["effective"].to_numpy(),
         "horizon": str(costs.attrs.get("horizon", "")),
         "y_range": _band_range(effective, realized),
+        "thinned": thinned,
     }
 
 
@@ -3337,6 +3425,7 @@ def prepare_trade_imbalance_by_window_data(
     start_time: pd.Timestamp | None = None,
     end_time: pd.Timestamp | None = None,
     level: Level | str | None = _UNSET,
+    time_bins: int | None = SERIES_BINS,
 ) -> dict[str, Any]:
     """Trade imbalance over several trailing windows, for the horizon graph.
 
@@ -3351,7 +3440,10 @@ def prepare_trade_imbalance_by_window_data(
     Returns ``trade_imbalance`` (a ``len(windows)`` x ``n_grid`` array, longest window
     last so it plots at the top), ``times`` (grid timestamps), ``windows``,
     and the fill of each colour band: ``band_alphas``, ``buy_bands`` and
-    ``sell_bands``, the height of each band as a fraction of its row.
+    ``sell_bands``, the height of each band as a fraction of its row.  A long
+    grid is thinned to *time_bins* steps as
+    :func:`prepare_trade_imbalance_by_window_grid_data` does; ``thinned``
+    says how many steps were kept.
     """
     resolve_level("trade_imbalance_by_window", level)
     start_time, end_time = _default_start_end(trades, start_time, end_time)
@@ -3361,10 +3453,11 @@ def prepare_trade_imbalance_by_window_data(
             "trade_imbalance": np.empty((0, 0)),
             "times": np.array([], dtype="datetime64[ns]"),
             "windows": list(windows),
+            "thinned": None,
             **_horizon_bands(np.empty((0, 0))),
         }
     return prepare_trade_imbalance_by_window_grid_data(
-        trade_imbalance_by_window(tr, windows=windows, grid=grid)
+        trade_imbalance_by_window(tr, windows=windows, grid=grid), time_bins=time_bins
     )
 
 
@@ -3373,6 +3466,7 @@ def prepare_trade_imbalance_by_window_grid_data(
     *,
     start_time: pd.Timestamp | None = None,
     end_time: pd.Timestamp | None = None,
+    time_bins: int | None = SERIES_BINS,
 ) -> dict[str, Any]:
     """The trade imbalance horizon graph payload from an already computed grid.
 
@@ -3380,17 +3474,49 @@ def prepare_trade_imbalance_by_window_grid_data(
     ``timestamp`` and one column per window.  Returns the same payload as
     :func:`prepare_trade_imbalance_by_window_data`, for the grid steps between
     *start_time* and *end_time*.
+
+    A grid of more than *time_bins* steps is cut into groups of equal
+    length, and each group shows the value furthest from zero in it, so
+    every spike is still drawn.  ``None`` keeps every step.  The payload's
+    ``thinned`` says how many steps were kept.
     """
     start_time, end_time = _default_start_end(grid, start_time, end_time)
     rows = grid[(grid["timestamp"] >= start_time) & (grid["timestamp"] <= end_time)]
     windows = [c for c in grid.columns if c != "timestamp"]
     imbalance = rows[windows].to_numpy(dtype=float).T.reshape(len(windows), -1)
+    times = pd.DatetimeIndex(rows["timestamp"]).to_numpy()
+    imbalance, times, thinned = _strongest_per_step(imbalance, times, time_bins)
     return {
         "trade_imbalance": imbalance,
-        "times": pd.DatetimeIndex(rows["timestamp"]).to_numpy(),
+        "times": times,
         "windows": windows,
+        "thinned": thinned,
         **_horizon_bands(imbalance),
     }
+
+
+def _strongest_per_step(
+    values: np.ndarray, times: np.ndarray, steps: int | None
+) -> tuple[np.ndarray, np.ndarray, Thinned | None]:
+    """Cut the columns of *values* into at most *steps* groups and keep the strongest.
+
+    Each group of columns becomes one column, at the time of its first
+    column, holding in each row the value furthest from zero, or ``NaN``
+    when the group has none.
+    """
+    n = values.shape[1]
+    if steps is None or n <= steps:
+        return values, times, None
+    width = -(-n // steps)
+    groups = -(-n // width)
+    padded = np.full((values.shape[0], groups * width), np.nan)
+    padded[:, :n] = values
+    blocks = padded.reshape(values.shape[0], groups, width)
+    magnitude = np.where(np.isnan(blocks), -1.0, np.abs(blocks))
+    pick = magnitude.argmax(axis=2)[..., None]
+    strongest = np.take_along_axis(blocks, pick, axis=2)[..., 0]
+    thinned = Thinned(groups, n, groups, kind="steps", what="time steps")
+    return strongest, times[::width], thinned
 
 
 #: The horizon graph splits each side of a row into this many colour bands.
@@ -3427,13 +3553,22 @@ def _horizon_bands(imbalance: np.ndarray) -> dict[str, Any]:
 
 
 def prepare_kyle_lambda_data(
-    kyle_result: KyleLambdaResult, *, level: Level | str | None = _UNSET
+    kyle_result: KyleLambdaResult,
+    *,
+    level: Level | str | None = _UNSET,
+    time_bins: int | None = SERIES_BINS,
 ) -> dict[str, Any]:
     """Prepare data for Kyle's Lambda regression scatter.
 
     ``fit_line`` is a frame of the ``x`` and ``y`` of the fitted line across
     the signed order flow, through the mean of the points with slope
-    ``lambda_``; it is ``None`` when there is no fit.
+    ``lambda_``; it is ``None`` when there is no fit.  The fit is made from
+    every window.
+
+    A scatter of more than *time_bins* windows keeps one window per spot of
+    the screen, in a plot *time_bins* columns wide: the one with the largest
+    order flow either way (:func:`thin_points`).  ``None`` keeps every
+    window.  The payload's ``thinned`` says how many windows were kept.
     """
     resolve_level("kyle_lambda", level)
     reg_df = kyle_result.table
@@ -3444,8 +3579,18 @@ def prepare_kyle_lambda_data(
         x = np.linspace(flow.min(), flow.max(), 100)
         intercept = reg_df["delta_price"].mean() - lambda_ * flow.mean()
         fit_line = pd.DataFrame({"x": x, "y": intercept + lambda_ * x})
+    shown, thinned = thin_points(
+        reg_df.assign(_flow=reg_df["signed_volume"].abs()),
+        x="signed_volume",
+        y="delta_price",
+        by=[],
+        size="_flow",
+        bins=time_bins,
+        what="windows",
+    )
     return {
-        "reg_df": reg_df,
+        "reg_df": reg_df if thinned is None else shown.drop(columns="_flow"),
+        "thinned": thinned,
         "lambda_": lambda_,
         "r_squared": kyle_result.r_squared,
         "t_stat": kyle_result.t_stat,
@@ -3460,12 +3605,19 @@ def prepare_hidden_executions_data(
     end_time: pd.Timestamp | None = None,
     *,
     level: Level | str | None = _UNSET,
+    time_bins: int | None = SERIES_BINS,
 ) -> dict[str, Any]:
     """Prepare data for a hidden-executions overlay chart.
 
     Shows hidden execution volume (``raw_event_type == 5``) scattered
     over the trade price time series.  Degrades to an empty plot with a
     message when no hidden execution data is present.
+
+    A long run is thinned to *time_bins* time steps: the trade price line
+    keeps its lowest and highest price in each step (:func:`thin_frame`),
+    and of the hidden executions of one side that fall on the same spot of
+    the screen the largest is kept (:func:`thin_points`).  ``None`` keeps
+    every row.  The payload's ``thinned`` says how many were kept.
     """
     resolve_level("hidden_executions", level)
     has_hidden = (
@@ -3493,12 +3645,32 @@ def prepare_hidden_executions_data(
         price_series.append(trades_f["price"])
     if not hidden.empty:
         price_series.append(hidden["price"])
+    y_range = price_y_range(*price_series)
+
+    trades_f, trades_thinned = thin_frame(
+        trades_f.sort_values("timestamp", kind="stable"),
+        "timestamp",
+        ["price"],
+        time_bins,
+        what="trades",
+    )
+    hidden_thinned = None
+    if not hidden.empty:
+        hidden, hidden_thinned = thin_points(
+            hidden,
+            y="price",
+            by=["direction"] if "direction" in hidden.columns else [],
+            size="volume",
+            bins=time_bins,
+            what="hidden executions",
+        )
 
     return {
         "trades": trades_f,
         "hidden": hidden,
         "has_hidden": has_hidden and not hidden.empty,
-        "y_range": price_y_range(*price_series),
+        "y_range": y_range,
+        "thinned": join_thinned(trades_thinned, hidden_thinned),
         # Bounded, outlier-robust sizes: hidden share volumes are heavy-tailed
         # (one whale print dwarfs the median), so raw ``volume * scale`` blew up
         # into page-filling blobs.  ``normalized_marker_areas`` caps the spread
@@ -3556,12 +3728,17 @@ def prepare_trading_halts_data(
     end_time: pd.Timestamp | None = None,
     *,
     level: Level | str | None = _UNSET,
+    time_bins: int | None = SERIES_BINS,
 ) -> dict[str, Any]:
     """Prepare data for a trading-halts overlay chart.
 
     Draws vertical shaded bands on the trade price chart for halt
     periods.  Accepts either a halts DataFrame directly or extracts
     halt events (``raw_event_type == 7``) from the events DataFrame.
+
+    A long price line is thinned to *time_bins* time steps by
+    :func:`thin_frame`; ``None`` keeps every trade.  The payload's
+    ``thinned`` says how many trades were kept.
     """
     resolve_level("trading_halts", level)
     if (
@@ -3587,10 +3764,18 @@ def prepare_trading_halts_data(
         assert halts is not None
         halt_periods = _halt_periods(halts, start_time, end_time)
 
+    trades_f, thinned = thin_frame(
+        trades_f.sort_values("timestamp", kind="stable"),
+        "timestamp",
+        ["price"],
+        time_bins,
+        what="trades",
+    )
     return {
         "trades": trades_f,
         "halt_periods": halt_periods,
         "has_halts": has_halts,
+        "thinned": thinned,
     }
 
 

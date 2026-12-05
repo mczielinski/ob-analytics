@@ -1,6 +1,7 @@
 """Tests for order_book_reconstruction.py — edge cases in order_book()."""
 
 import pandas as pd
+import pytest
 
 from ob_analytics.book import order_book
 
@@ -370,3 +371,37 @@ class TestCanonicalActiveSet:
         best_bid = result.bids.iloc[0]["price"]
         best_ask = result.asks.iloc[-1]["price"]
         assert best_bid < best_ask
+
+
+def _assert_same_books(events: pd.DataFrame, times: pd.DatetimeIndex, uncross: bool):
+    from ob_analytics.book import _order_books
+
+    books = _order_books(events, times, uncross=uncross)
+    assert len(books) == len(times)
+    for at, book in zip(times, books, strict=True):
+        expected = order_book(events, at=at, uncross=uncross)
+        assert book.timestamp == expected.timestamp
+        pd.testing.assert_frame_equal(book.bids, expected.bids)
+        pd.testing.assert_frame_equal(book.asks, expected.asks)
+
+
+class TestOrderBooksInOnePass:
+    """The replay's single pass gives the books of one rebuild per instant (#582)."""
+
+    @pytest.mark.parametrize("uncross", [False, True])
+    def test_matches_a_rebuild_per_instant_on_a_synthetic_session(self, uncross):
+        from ob_analytics.synth import generate_session
+
+        events = generate_session(seed=3, duration=60).events
+        first, last = events["timestamp"].min(), events["timestamp"].max()
+        times = pd.date_range(first - pd.Timedelta("1s"), last, periods=25)
+        _assert_same_books(events, times[::-1], uncross)
+
+    @pytest.mark.parametrize("uncross", [False, True])
+    def test_matches_a_rebuild_per_instant_on_a_crossed_feed(
+        self, bundled_sample_result, uncross
+    ):
+        events = bundled_sample_result.events.head(20_000)
+        first, last = events["timestamp"].min(), events["timestamp"].max()
+        times = pd.date_range(first, last, periods=20)
+        _assert_same_books(events, pd.DatetimeIndex(times.append(times[:3])), uncross)

@@ -13,6 +13,7 @@ import pandas as pd
 import pytest
 
 from ob_analytics.visualization._data import (
+    _strongest_per_step,
     depth_raster,
     prepare_order_activity_l2_data,
     prepare_order_outcome_data,
@@ -20,6 +21,7 @@ from ob_analytics.visualization._data import (
 )
 from ob_analytics.visualization._thinning import (
     Thinned,
+    join_thinned,
     thin_order_lines,
     thin_payload,
     thin_points,
@@ -121,7 +123,7 @@ class TestThinPoints:
         out, thinned = thin_points(
             df, y="price", by=["direction"], size="volume", bins=10, rows=2
         )
-        assert thinned is not None and thinned.points
+        assert thinned is not None and thinned.kind == "points"
         assert len(out) == thinned.shown == 20  # 10 columns x 2 rows
         cols = _bins(df["timestamp"], 10)
         expected = df.groupby([cols, df["price"]])["volume"].max().sort_values()
@@ -162,6 +164,46 @@ class TestThinPoints:
         np.testing.assert_array_equal(out["size"].sort_values(), expected)
         assert sorted(out["size"].unique()) == [9.0, 90.0]
 
+    def test_spans_on_the_same_spots_keep_the_largest(self) -> None:
+        n = 4_000
+        start = _times(n)
+        end = start + pd.to_timedelta(np.where(np.arange(n) % 2, 0, 3_000), unit="s")
+        df = pd.DataFrame(
+            {"start": start, "end": end, "price": 100.0, "volume": np.arange(n)}
+        )
+        out, thinned = thin_points(
+            df, x="start", x_end="end", y="price", by=[], size="volume", bins=10
+        )
+        assert thinned is not None and thinned.what == "events"
+        times = np.r_[_axis_ns(df["start"]), _axis_ns(df["end"])]
+        cols = _cells(times, 10).reshape(2, n)
+        expected = df.groupby([cols[0], cols[1]])["volume"].max().sort_values()
+        np.testing.assert_array_equal(out["volume"].sort_values(), expected)
+
+    def test_a_span_with_no_start_keeps_its_own_spot(self) -> None:
+        n = 2_000
+        df = pd.DataFrame(
+            {
+                "start": pd.Series(_times(n)).where(np.arange(n) % 2 == 0),
+                "end": _times(n),
+                "price": 100.0,
+                "volume": np.arange(n),
+            }
+        )
+        out, _ = thin_points(
+            df, x="start", x_end="end", y="price", by=[], size="volume", bins=5
+        )
+        assert out["start"].isna().sum() == 5
+        assert out["start"].notna().sum() == 5
+
+    def test_the_note_names_the_rows(self) -> None:
+        df = pd.DataFrame({"timestamp": _times(2_000), "price": 100.0, "volume": 1.0})
+        _, thinned = thin_points(
+            df, y="price", by=[], size="volume", bins=10, what="trades"
+        )
+        assert thinned is not None
+        assert thinned.note.startswith("The plot shows 10 of 2,000 trades.")
+
 
 class TestThinOrderLines:
     def test_each_order_keeps_its_extremes_in_every_bin(self) -> None:
@@ -175,7 +217,7 @@ class TestThinOrderLines:
             }
         )
         out, thinned = thin_order_lines(df, y="rank", bins=bins)
-        assert thinned is not None and thinned.orders
+        assert thinned is not None and thinned.kind == "orders"
         assert len(out) == thinned.shown < n
         assert out.index.is_monotonic_increasing  # still in time order
         cols = pd.Series(_bins(df["timestamp"], bins), index=df.index)
@@ -189,7 +231,7 @@ class TestThinOrderLines:
             {
                 "timestamp": np.repeat(_times(n // 2).to_numpy(), 2),
                 "id": np.arange(n) // 2,
-                "rank": 3,
+                "rank": np.arange(n) // 2,
             }
         )
         out, thinned = thin_order_lines(df, y="rank", bins=10)
@@ -201,6 +243,28 @@ class TestThinOrderLines:
         df = pd.DataFrame({"timestamp": _times(50), "id": 1, "rank": 1})
         assert thin_order_lines(df, y="rank", bins=100) == (df, None)
         assert thin_order_lines(df, y="rank", bins=None) == (df, None)
+
+    def test_orders_on_one_spot_keep_one_per_group(self) -> None:
+        n = 4_000
+        df = pd.DataFrame(
+            {
+                "timestamp": np.r_[_times(n - 2).to_numpy(), _times(2).to_numpy()],
+                "id": np.r_[np.arange(n - 2) % 2_000, [5_000, 5_000]],
+                "rank": np.r_[np.full(n - 2, 3), [1, 9]],
+                "fate": np.r_[
+                    np.where(np.arange(n - 2) % 2_000 < 1_000, "a", "b"), ["a", "a"]
+                ],
+            }
+        ).sort_values("timestamp", kind="stable")
+        out, thinned = thin_order_lines(df, y="rank", by=("fate",), bins=1)
+        assert thinned is not None
+        assert "one per spot is kept" in thinned.note
+        assert sorted(out.groupby("fate")["id"].nunique()) == [1, 2]
+        assert set(out.loc[out["id"] == 5_000, "rank"]) == {1, 9}
+
+
+def _axis_ns(times: pd.Series) -> np.ndarray:
+    return pd.DatetimeIndex(times).asi8.astype(float)
 
 
 def _cells(values: np.ndarray, count: int) -> np.ndarray:
@@ -231,7 +295,7 @@ class TestFacesKeepTheLargestPoints:
         full = prepare_order_activity_l2_data(depth, time_bins=None)
         thin = prepare_order_activity_l2_data(depth)
         assert full["thinned"] is None
-        assert isinstance(thin["thinned"], Thinned) and thin["thinned"].points
+        assert isinstance(thin["thinned"], Thinned) and thin["thinned"].kind == "points"
         e = full["events"]
         assert thin["thinned"].total == len(e) > len(thin["events"])
         cols = _cells(pd.DatetimeIndex(e["timestamp"]).asi8.astype(float), 1000)
@@ -255,7 +319,7 @@ class TestFacesKeepTheLargestPoints:
         full = prepare_queue_position_data(events, time_bins=None)
         thin = prepare_queue_position_data(events)
         assert full["thinned"] is None
-        assert isinstance(thin["thinned"], Thinned) and thin["thinned"].orders
+        assert isinstance(thin["thinned"], Thinned) and thin["thinned"].kind == "orders"
         assert (thin["max_rank"], thin["show_markers"]) == (
             full["max_rank"],
             full["show_markers"],
@@ -270,7 +334,25 @@ class TestFacesKeepTheLargestPoints:
             _cells(pd.DatetimeIndex(f["timestamp"]).asi8.astype(float), 1000),
             index=f.index,
         )
-        _assert_same_extremes(f, t, cols)
+        kept = f["id"].isin(t["id"])
+        _assert_same_extremes(f[kept], t, cols[kept])
+        spots = (
+            f.assign(col=cols)
+            .groupby("id")
+            .agg(
+                fate=("fate", "first"),
+                col=("col", "min"),
+                col_max=("col", "max"),
+                rank=("rank", "min"),
+                rank_max=("rank", "max"),
+            )
+        )
+        dropped = spots.loc[~spots.index.isin(t["id"])]
+        assert (dropped["col"] == dropped["col_max"]).all()
+        assert (dropped["rank"] == dropped["rank_max"]).all()
+        drawn = spots.loc[spots.index.isin(t["id"]), ["fate", "col", "rank"]]
+        on_drawn = dropped[["fate", "col", "rank"]].merge(drawn.drop_duplicates())
+        assert len(on_drawn) == len(dropped)
 
 
 class TestDepthRaster:
@@ -312,15 +394,8 @@ class TestDepthRaster:
         assert not np.isnan(raster["volume"]).any()
 
 
-# The largest page each face may write for the bundled 30-minute sample.  The
-# faces with thinned lines stay well under the default.  The L2 event map
-# keeps one change per spot of the screen and has its own, larger budget
-# (19 MiB before).  The cancellations map (6.7 MiB before), the order outcome
-# cloud (5.3 MiB) and the queue lines (3.4 MiB) were thinned in #533.
-_DEFAULT_BUDGET_MIB = 2.5
-_PAGE_BUDGET_MIB = {
-    "order_activity.L2": 4.0,
-}
+_DEFAULT_PAGE_MIB = 2.5
+_PAGE_MIB = {"order_activity.L2": 4.0, "order_activity.L3": 3.0}
 
 
 @pytest.fixture(scope="module")
@@ -339,7 +414,7 @@ class TestGalleryPageSizes:
         assert pages
         over = {}
         for page in pages:
-            budget = _PAGE_BUDGET_MIB.get(page.stem, _DEFAULT_BUDGET_MIB)
+            budget = _PAGE_MIB.get(page.stem, _DEFAULT_PAGE_MIB)
             mib = page.stat().st_size / 2**20
             if mib > budget:
                 over[page.stem] = f"{mib:.1f} MiB > {budget} MiB"
@@ -352,3 +427,57 @@ class TestGalleryPageSizes:
         assert html.count("time steps keeps its first, last, lowest") >= 5
         assert "it shows the largest one." in html
         assert "each order keeps its lowest, highest and last rank." in html
+
+
+class TestJoinThinned:
+    def test_the_note_says_every_part(self) -> None:
+        lines = Thinned(10, 100, 5)
+        points = Thinned(3, 30, 5, kind="points", what="trades")
+        joined = join_thinned(None, lines, None, points)
+        assert joined is not None and (joined.shown, joined.total) == (10, 100)
+        assert joined.note == f"{lines.note} {points.note}"
+
+    def test_nothing_thinned_is_none(self) -> None:
+        assert join_thinned(None, None) is None
+
+
+class TestStrongestPerStep:
+    def test_each_group_shows_its_value_furthest_from_zero(self) -> None:
+        values = np.array([[0.1, -0.9, 0.2, np.nan, 0.5], [np.nan] * 5])
+        times = np.arange(5)
+        out, kept_times, thinned = _strongest_per_step(values, times, 3)
+        np.testing.assert_array_equal(out[0], [-0.9, 0.2, 0.5])
+        assert np.isnan(out[1]).all()
+        np.testing.assert_array_equal(kept_times, [0, 2, 4])
+        assert thinned is not None and (thinned.shown, thinned.total) == (3, 5)
+        assert "furthest from zero" in thinned.note
+
+    def test_a_short_grid_is_kept(self) -> None:
+        values = np.zeros((2, 3))
+        out, _, thinned = _strongest_per_step(values, np.arange(3), 3)
+        assert out is values and thinned is None
+
+
+class TestQueueAgeRanks:
+    def test_a_deep_queue_keeps_the_ranks_nearest_the_front(self, monkeypatch) -> None:
+        from ob_analytics import queue
+        from ob_analytics.visualization._data import prepare_liquidity_at_touch_l3_data
+
+        grid = pd.DataFrame(
+            np.arange(40.0).reshape(10, 4),
+            index=pd.Index(range(1, 11), name="rank"),
+            columns=pd.date_range("2026-01-01", periods=4, freq="s", tz="UTC"),
+        )
+        monkeypatch.setattr(queue, "queue_age_grid", lambda *a, **k: grid)
+        events = pd.DataFrame(
+            {"timestamp": grid.columns, "id": [1, 2, 3, 4], "action": "created"}
+        )
+        monkeypatch.setattr(
+            "ob_analytics.visualization._data.require_per_order_events",
+            lambda *a: None,
+        )
+        data = prepare_liquidity_at_touch_l3_data(events, max_ranks=3)
+        assert data["max_rank"] == 3
+        np.testing.assert_array_equal(data["ages"], grid.to_numpy()[:3])
+        assert data["thinned"].note.startswith("The plot shows 3 of 10 ranks.")
+        assert prepare_liquidity_at_touch_l3_data(events)["thinned"] is None

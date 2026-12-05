@@ -221,6 +221,21 @@ class BookSnapshot:
     asks: pd.DataFrame
 
 
+_BOOK_COLUMNS = frozenset(
+    {
+        "action",
+        "timestamp",
+        "id",
+        "direction",
+        "type",
+        "price",
+        "volume",
+        "fill",
+        "exchange_timestamp",
+    }
+)
+
+
 def order_book(
     events: pd.DataFrame,
     *,
@@ -275,17 +290,7 @@ def order_book(
     """
     validate_columns(
         events,
-        {
-            "action",
-            "timestamp",
-            "id",
-            "direction",
-            "type",
-            "price",
-            "volume",
-            "fill",
-            "exchange_timestamp",
-        },
+        _BOOK_COLUMNS,
         "order_book",
     )
     require_per_order_events(events, "order_book")
@@ -301,8 +306,6 @@ def order_book(
         uncross=uncross,
     )
 
-    # The engine hands both sides back best-first; asks are presented the other
-    # way round, so the touch sits at the end of the frame.
     asks = _engine_frames.book_side_frame(events, book.asks)
     asks = asks.iloc[::-1].reset_index(drop=True)
     bids = _engine_frames.book_side_frame(events, book.bids)
@@ -320,3 +323,46 @@ def order_book(
         bids = bids.head(max_levels).reset_index(drop=True)
 
     return BookSnapshot(timestamp=at, bids=bids, asks=asks)
+
+
+def _order_books(
+    events: pd.DataFrame, times: pd.DatetimeIndex, *, uncross: bool = False
+) -> list[BookSnapshot]:
+    """The book at each of *times*, as :func:`order_book` gives it.
+
+    Equal to ``[order_book(events, at=t, uncross=uncross) for t in times]``,
+    but the events are read once for all the times, not once for each.
+    """
+    validate_columns(
+        events,
+        _BOOK_COLUMNS,
+        "order_book",
+    )
+    require_per_order_events(events, "order_book")
+    like = events["timestamp"]
+    books = engine.order_books(
+        _engine_frames.to_order_events(events, market=True),
+        at=np.array([_engine_frames.instant_ns(t, like=like) for t in times]),
+        uncross=uncross,
+    )
+    sides = [side for book in books for side in (book.bids, book.asks)]
+    if not sides:
+        return []
+    rows = events[list(_engine_frames.BOOK_SIDE_ORDER_COLUMNS)].iloc[
+        np.concatenate([side.row for side in sides])
+    ]
+    rows = rows.assign(
+        price=pd.array(np.concatenate([side.price for side in sides])).astype(
+            events["price"].dtype
+        ),
+        liquidity=np.concatenate([side.liquidity for side in sides]),
+        bps=np.concatenate([side.bps for side in sides]),
+    )
+    bounds = np.cumsum([0, *(len(side) for side in sides)])
+    snapshots = []
+    for k, at in enumerate(times):
+        bids = rows.iloc[bounds[2 * k] : bounds[2 * k + 1]]
+        asks = rows.iloc[bounds[2 * k + 1] : bounds[2 * k + 2]]
+        asks = asks.iloc[::-1].reset_index(drop=True)
+        snapshots.append(BookSnapshot(timestamp=at, bids=bids, asks=asks))
+    return snapshots

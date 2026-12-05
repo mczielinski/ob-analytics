@@ -28,6 +28,7 @@ learn a vocabulary — order types, venue names — that belongs to the layer ab
 The interface
 -------------
 * :func:`order_book` — the book at one instant, both sides.
+* :func:`order_books` — the book at many instants, from one pass.
 * :func:`order_lifecycles` — one row per order: placement to outcome.
 * :func:`queue_positions` — each order's FIFO place, event by event.
 * :func:`queue_age_grid` — the touch queue's composition over time.
@@ -66,7 +67,7 @@ columns as arrays.
 
 from __future__ import annotations
 
-from ob_analytics.engine._book import BookSide, BookSides, order_book
+from ob_analytics.engine._book import BookSide, BookSides, order_book, order_books
 from ob_analytics.engine._depth_replay import crossed_prefix_counts
 from ob_analytics.engine._events import (
     ACTIONS,
@@ -111,6 +112,7 @@ __all__ = [
     "QueuePositions",
     "crossed_prefix_counts",
     "order_book",
+    "order_books",
     "order_lifecycles",
     "queue_age_grid",
     "queue_positions",

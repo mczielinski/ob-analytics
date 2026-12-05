@@ -178,6 +178,13 @@ against an earlier commit of this release.
 
 ### Added
 
+- **A point budget for every plot face** (#582). Each face in the concept
+  table declares the most data points its figure may hold. A new test,
+  marked `long_day`, draws every face on a generated day of about 500,000
+  trades and checks each Plotly figure against its budget and its page size.
+- **`engine.order_books`** (#582) rebuilds the book at many instants from
+  one pass over the events. It gives the same books as one `order_book` call
+  per instant.
 - **`cost.transaction_costs_by_window`** (#581) averages a transaction-cost
   table over fixed time windows, weighted by trade size, in basis points. One
   window over the whole session gives the `cost_summary` figures.
@@ -997,6 +1004,29 @@ against an earlier commit of this release.
 
 ### Changed
 
+- **Every face thins long data by what shows on the screen, and its card
+  says so** (#582). The trade tapes, the trade markers of the depth heatmap
+  and the price view, the order lifespans of the L3 order activity map, the
+  cost scatter, the Kyle scatter, the hidden-executions and trading-halts
+  price lines and the trade imbalance grid now keep only what a plot about
+  1,000 pixels wide can show. A thinned payload has a `thinned` entry, and
+  the gallery card says how many rows were kept. The L3 trade tape no longer
+  turns into one-second averages above 1,500 trades, and the L3 order
+  activity map no longer keeps a random sample of the cancelled orders.
+- **`prepare.trade_tape` and `prepare.order_activity` take `time_bins`**
+  (#582). It replaces `density_threshold` at L3 on the trade tape and
+  `max_spans` at L3 on the order activity map, and is keyword-only, so the
+  order activity arguments after `max_spans` move up one place.
+  `time_bins=None` keeps every row. The L3 tape's legend no longer says "per-s VWAP".
+- **The L3 queue composition shows at most 300 ranks** (#582).
+  `prepare.liquidity_at_touch(..., level="L3")` takes `max_ranks`, 300 by
+  default, and keeps the ranks nearest the front.
+- **The L3 book replay builds its frames from one pass over the events**
+  (#582). It prepared the bundled sample in about 13.6 s and now takes under
+  2 s, with the same frames.
+- **An empty side of a rebuilt book has liquidity of the same type as a
+  full one** (#582). `engine.order_book` gave a float `liquidity` for an
+  empty side and an integer one for a full side when sizes are integers.
 - **The depth heatmap's faint levels follow the data** (#581). A level is
   faint when its size is under the 0.1 quantile of the level sizes, on every
   backend. Before, the limit was a size of 1, so on a BTC book nearly every

@@ -217,7 +217,8 @@ _Avoid_: state, image, frame
 **Book replay**:
 Book snapshots at one instant per interval across part of a run, shown one
 after another beside the trades. Named `book_replay`. Each step on screen is a
-frame, which holds one book snapshot.
+frame, which holds one book snapshot. The L3 frames come from one pass over the
+events, not one rebuild per frame.
 _Avoid_: animation, movie, playback (for the plot)
 
 ## Order events
