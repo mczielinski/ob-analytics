@@ -93,7 +93,7 @@ from collections.abc import Generator, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, ClassVar, Literal
 
 import numpy as np
 import pandas as pd
@@ -2175,7 +2175,7 @@ _CANONICAL_TO_ACTION: dict[str, str] = {
 }
 
 
-@dataclass
+@dataclass(init=False)
 class DatabentoSource:
     """The Databento source: offline replay of DBN market-by-order files (L3).
 
@@ -2211,32 +2211,20 @@ class DatabentoSource:
         default=SequenceKind.MONOTONIC, init=False, repr=False
     )
     level: Level = field(default=Level.L3, init=False, repr=False)
-    settings: SourceSettings = field(default_factory=DatabentoSettings)
+    settings: DatabentoSettings
     # A cent tick and whole shares: a US equity.
     grid: InstrumentGrid = field(default=DATABENTO_GRID, init=False, repr=False)
+    settings_class: ClassVar[type[SourceSettings]] = DatabentoSettings
 
-    def dbn_settings(self) -> DatabentoSettings:
-        """Return :attr:`settings` as :class:`DatabentoSettings`.
-
-        Raises
-        ------
-        ConfigError
-            If the source was built with another source's settings.
-        """
-        if not isinstance(self.settings, DatabentoSettings):
-            raise ConfigError(
-                "DatabentoSource: settings must be DatabentoSettings, got "
-                f"{type(self.settings).__name__}."
-            )
-        return self.settings
+    def __init__(self, settings: DatabentoSettings | None = None) -> None:
+        self.settings = DatabentoSettings.resolve(settings, source=self.name)
 
     def create_loader(self, config: PipelineConfig, ctx: RunContext) -> EventLoader:
-        settings = self.dbn_settings()
         return DatabentoLoader(
             config,
-            settings=settings,
+            settings=self.settings,
             venue=ctx.venue,
-            symbol=ctx.symbol or settings.raw_symbol,
+            symbol=ctx.symbol or self.settings.raw_symbol,
         )
 
     def create_trade_reader(
@@ -2251,12 +2239,12 @@ class DatabentoSource:
                 f"{type(loader).__name__}.  Pass a DatabentoLoader, or a trade "
                 "source of your own."
             )
-        return DatabentoTradeReader(config, loader=loader, settings=self.dbn_settings())
+        return DatabentoTradeReader(config, loader=loader, settings=self.settings)
 
     def create_writer(
         self, config: PipelineConfig | None, ctx: RunContext
     ) -> DataWriter:
-        return DatabentoWriter(config, settings=self.dbn_settings())
+        return DatabentoWriter(config, settings=self.settings)
 
 
 from ob_analytics.sources import register_source

@@ -8,7 +8,7 @@ from collections.abc import AsyncIterator
 from datetime import UTC, date, datetime, time
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 from uuid import UUID
 
 import pandas as pd
@@ -33,9 +33,10 @@ class _FakeCapturer:
     name = "fake"
     level = Level.L3
     feed_type = FeedType.DIFF_FEED
-    settings = SourceSettings()
+    settings_class: ClassVar[type[SourceSettings]] = SourceSettings
 
-    def __init__(self) -> None:
+    def __init__(self, settings: SourceSettings | None = None) -> None:
+        self.settings = SourceSettings.resolve(settings, source=self.name)
         self._open: dict[int, dict[str, Any]] = {}
 
     async def snapshot(self, config: CaptureConfig) -> AsyncIterator[EventDict]:
@@ -115,6 +116,7 @@ class _FakeL2Capturer:
     name = "fake-l2"
     level = Level.L2
     feed_type = FeedType.MATCHED_BOOK
+    settings_class: ClassVar[type[SourceSettings]] = SourceSettings
     settings = SourceSettings()
 
     async def snapshot(self, config: CaptureConfig) -> AsyncIterator[EventDict]:

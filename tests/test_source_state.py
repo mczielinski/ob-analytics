@@ -166,22 +166,21 @@ class TestTheGrid:
 
 
 class TestDepthCsvSettings:
-    def test_the_empty_base_settings_give_the_defaults(self):
+    def test_no_settings_give_the_defaults(self):
+        from ob_analytics.depth_csv import DepthCsvSettings, DepthCsvSource
+
+        assert DepthCsvSource(settings=None).settings == DepthCsvSettings()
+
+    @pytest.mark.parametrize("wrong", ["base", "databento"])
+    def test_settings_of_another_class_are_refused_when_built(self, wrong):
         from ob_analytics.config import SourceSettings
-        from ob_analytics.depth_csv import DepthCsvLoader, DepthCsvSource
-
-        source = DepthCsvSource(settings=SourceSettings())
-        loader = source.create_loader(PipelineConfig(), RunContext())
-        assert isinstance(loader, DepthCsvLoader)
-
-    def test_another_sources_settings_are_refused(self):
         from ob_analytics.databento import DatabentoSettings
         from ob_analytics.depth_csv import DepthCsvSource
         from ob_analytics.exceptions import ConfigError
 
-        source = DepthCsvSource(settings=DatabentoSettings())
-        with pytest.raises(ConfigError, match="DepthCsvSettings"):
-            source.create_loader(PipelineConfig(), RunContext())
+        settings = SourceSettings() if wrong == "base" else DatabentoSettings()
+        with pytest.raises(ConfigError, match="needs DepthCsvSettings"):
+            DepthCsvSource(settings=settings)  # ty: ignore[invalid-argument-type]
 
 
 class TestAWriterKeepsTheRunsConfig:

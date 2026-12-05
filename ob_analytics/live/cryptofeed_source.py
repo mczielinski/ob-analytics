@@ -33,7 +33,7 @@ import functools
 import math
 import time
 from collections.abc import AsyncIterator
-from typing import Annotated, Any, NamedTuple, TypeGuard
+from typing import Annotated, Any, ClassVar, NamedTuple, TypeGuard
 
 import pandas as pd
 from loguru import logger
@@ -445,10 +445,11 @@ class CryptofeedSource:
     # cryptofeed checks the whole stream itself and reconnects on a real gap,
     # which the capture counts as a resync (see ``note_resync``).
     sequence_kind = SequenceKind.MONOTONIC
+    settings_class: ClassVar[type[SourceSettings]] = CryptofeedSettings
 
-    def __init__(self, settings: SourceSettings | None = None) -> None:
-        self.settings: SourceSettings = settings or CryptofeedSettings()
-        self._exchange: Any = getattr(self.settings, "exchange", "")
+    def __init__(self, settings: CryptofeedSettings | None = None) -> None:
+        self.settings = CryptofeedSettings.resolve(settings, source=self.name)
+        self._exchange: Any = self.settings.exchange
         self._level: Level | None = None
         self._last_l2: dict[str, dict[float, float]] = {"bid": {}, "ask": {}}
         self._open_orders = OpenOrders()
@@ -522,7 +523,7 @@ class CryptofeedSource:
         """
         if self._level is not None:
             return self._level
-        requested: Level | None = getattr(self.settings, "level", None)
+        requested = self.settings.level
         try:
             exchange = self._exchange_class()
         except (ImportError, ObAnalyticsError):
@@ -1280,12 +1281,12 @@ class CryptofeedSource:
         supplied ``feed_handler`` and exchange class need no import.
         """
         self._exchange_class()
-        if getattr(self.settings, "feed_handler", None) is None:
+        if self.settings.feed_handler is None:
             _import_feed_handler()
 
     def _build_feed_handler(self) -> Any:
         """Return the ``FeedHandler`` to run (lazy import of ``cryptofeed``)."""
-        supplied = getattr(self.settings, "feed_handler", None)
+        supplied = self.settings.feed_handler
         if supplied is not None:
             return supplied
         return _import_feed_handler()()
@@ -1360,9 +1361,7 @@ class CryptofeedSource:
         """
         self._resolve_symbol(config)
         queue: asyncio.Queue[tuple[str, EventDict, Any]] = asyncio.Queue(
-            maxsize=max(
-                1, int(getattr(self.settings, "queue_size", _DEFAULT_QUEUE_SIZE))
-            )
+            maxsize=max(1, self.settings.queue_size)
         )
         handler = self._build_feed_handler()
         exchange_cls = self._exchange_class()

@@ -15,7 +15,7 @@ from collections.abc import AsyncIterator
 from decimal import Decimal
 from itertools import pairwise, takewhile
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, ClassVar, cast
 from uuid import UUID
 
 import pandas as pd
@@ -104,6 +104,7 @@ class _ScriptedSource:
     name = "scripted"
     level = Level.L3
     feed_type = FeedType.MATCHED_BOOK
+    settings_class: ClassVar[type[SourceSettings]] = SourceSettings
     settings = SourceSettings()
 
     def __init__(self, behaviour: str) -> None:

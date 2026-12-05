@@ -24,7 +24,7 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
-from typing import Any, NamedTuple, Protocol, runtime_checkable
+from typing import Any, ClassVar, NamedTuple, Protocol, runtime_checkable
 
 import numpy.typing as npt
 import pandas as pd
@@ -986,9 +986,10 @@ class Source(Protocol):
 
     One shape covers both a file loader and a live capturer: a source states
     the two coordinates downstream code reasons by — :attr:`level` (L2 vs L3)
-    and :attr:`feed_type` (the crossing invariant) — and carries its typed,
-    validated :attr:`settings` (a :class:`~ob_analytics.config.SourceSettings`)
-    in place of an untyped dict.  There is **no base class to inherit**: any
+    and :attr:`feed_type` (the crossing invariant) — declares the class of its
+    settings (:attr:`settings_class`, a
+    :class:`~ob_analytics.config.SourceSettings`), and carries an instance of
+    it as :attr:`settings`.  There is **no base class to inherit**: any
     object providing these members satisfies the contract (structural typing).
 
     A source declares *how* it produces the shared schema by also satisfying a
@@ -1024,14 +1025,25 @@ class Source(Protocol):
         clock checks run only when there are two to compare.  Optional: read
         it with :func:`clocks_of`, which treats a missing one as
         :attr:`Clocks.BOTH`.
+    settings_class : type[SourceSettings]
+        The class of the source's settings, declared on the class as
+        ``settings_class: ClassVar[type[SourceSettings]] = VenueSettings``.
+        The empty base for a source that needs none; a subclass (e.g.
+        ``CcxtSettings``) for one with venue knobs.  ``ob-analytics capture``
+        and ``process`` build their settings flags from it.
     settings : SourceSettings
-        Typed per-source configuration.  The empty base for a source that needs
-        none; a typed subclass (e.g. ``CcxtSettings``) for one with venue knobs.
+        The source's settings, an instance of :attr:`settings_class`.  The
+        protocol reads it only, so a source declares it with its own class
+        (``settings: CcxtSettings``) and needs no check to use its fields.
     grid : InstrumentGrid
         The tick and lot size the source's data is usually on
         (:class:`~ob_analytics.config.InstrumentGrid`), which a pipeline run
         starts its config from.  Optional: read it with :func:`grid_of`, which
         treats a missing one as the default grid.
+
+    A source is built as ``source_cls(settings=...)``, with settings of its
+    :attr:`settings_class` or ``None`` for that class's defaults (see
+    :meth:`~ob_analytics.config.SourceSettings.resolve`).
 
     A source holds no state from one run: the pipeline builds each run's
     loader and trade reader from that run's config and context, so one source
@@ -1039,7 +1051,22 @@ class Source(Protocol):
     """
 
     name: str
-    settings: SourceSettings
+    settings_class: ClassVar[type[SourceSettings]]
+
+    def __init__(self, *, settings: SourceSettings | None = None) -> None:
+        """Build the source from *settings*, or from its defaults when ``None``.
+
+        Raises
+        ------
+        ConfigError
+            If *settings* is not an instance of :attr:`settings_class`.
+        """
+        ...
+
+    @property
+    def settings(self) -> SourceSettings:
+        """The source's settings, an instance of :attr:`settings_class`."""
+        ...
 
     # The two coordinates are read-only: a source declares them, and nothing
     # downstream sets them.  A class attribute satisfies them, and so does a

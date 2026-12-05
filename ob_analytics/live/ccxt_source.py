@@ -39,7 +39,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import AsyncIterator, Iterator
-from typing import Annotated, Any
+from typing import Annotated, Any, ClassVar
 
 import pandas as pd
 from loguru import logger
@@ -392,9 +392,10 @@ class CcxtSource:
     # and watch_order_book can apply several diffs before it returns.
     sequence_kind = SequenceKind.MONOTONIC
     replay_source = "depth_csv"
+    settings_class: ClassVar[type[SourceSettings]] = CcxtSettings
 
-    def __init__(self, settings: SourceSettings | None = None) -> None:
-        self.settings: SourceSettings = settings or CcxtSettings()
+    def __init__(self, settings: CcxtSettings | None = None) -> None:
+        self.settings = CcxtSettings.resolve(settings, source=self.name)
         self._exchange: Any = None
         self._symbol: str = ""
         self._depth_limit: int = _DEFAULT_DEPTH_LIMIT
@@ -452,7 +453,7 @@ class CcxtSource:
         one. A pre-built exchange object in the
         settings needs no check.
         """
-        exchange = getattr(self.settings, "exchange", None)
+        exchange = self.settings.exchange
         if not isinstance(exchange, str):
             return
         if not exchange:
@@ -465,12 +466,6 @@ class CcxtSource:
     def _configure(self, config: CaptureConfig) -> None:
         """Resolve the exchange, symbol, and per-transport capabilities."""
         settings = self.settings
-        if not isinstance(settings, CcxtSettings):
-            raise TypeError(
-                "CcxtSource needs CcxtSettings; got "
-                f"{type(settings).__name__}. Construct it as "
-                "CcxtSource(settings=CcxtSettings(exchange='<venue id>'))."
-            )
         exchange = settings.exchange
         if not exchange:
             raise ConfigError(

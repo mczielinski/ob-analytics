@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from ob_analytics.config import PipelineConfig
+    from ob_analytics.config import PipelineConfig, SourceSettings
 
 __all__ = [
     "main",
@@ -509,26 +509,20 @@ def _settings_flags_given(
     }
 
 
-def _offline_settings_class(source_name: str | None) -> Any:
+def _offline_settings_class(source_name: str | None) -> type[SourceSettings] | None:
     """The settings class of the offline source *source_name*, or ``None``.
 
-    ``None`` too when there is no such source, it cannot replay files, or its
-    settings class cannot be read: the command then reports the problem when
-    it builds the source.
+    ``None`` too when there is no such source or it cannot replay files: the
+    command then reports the problem when it builds the source.
     """
     from ob_analytics.sources import SOURCES
 
     if source_name is None or source_name not in SOURCES:
         return None
     source_cls = SOURCES.get(source_name)
-    # A live-only source has no settings to read files with; the command
-    # stops on it with its own message.
     if not callable(getattr(source_cls, "create_loader", None)):
         return None
-    try:
-        return _settings_class(source_cls)
-    except Exception:  # noqa: BLE001 -- reported when the source is built
-        return None
+    return source_cls.settings_class
 
 
 def _build_source(args: argparse.Namespace, source_name: str) -> Any:
@@ -546,21 +540,19 @@ def _build_source(args: argparse.Namespace, source_name: str) -> Any:
     except UnknownNameError as exc:
         logger.error(str(exc))
         sys.exit(1)
-    settings_cls = _offline_settings_class(source_name)
     given = {
         name: getattr(args, _SETTING_DEST + name)
         for name in _settings_flags_given(args, source_name)
     }
+    settings = None
+    if given:
+        try:
+            settings = source_cls.settings_class(**given)
+        except (ConfigError, ValueError) as exc:
+            logger.error("Bad settings for source {!r}: {}", source_name, exc)
+            sys.exit(2)
     try:
-        if settings_cls is None or not given:
-            return source_cls()
-        settings = settings_cls(**given)
-    except (ConfigError, ValueError) as exc:
-        # A pydantic ValidationError is a ValueError.
-        logger.error("Bad settings for source {!r}: {}", source_name, exc)
-        sys.exit(2)
-    try:
-        return source_cls(settings=settings)  # ty: ignore[unknown-argument]
+        return source_cls(settings=settings)
     except (ConfigError, ValueError) as exc:
         logger.error("Source {!r} cannot be built: {}", source_name, exc)
         sys.exit(1)
@@ -740,17 +732,22 @@ def _cmd_bitstamp_demo(args: argparse.Namespace) -> None:
 
 
 def _cmd_sources(args: argparse.Namespace) -> None:
-    """List the registered sources: capability, required context and API keys."""
-    from ob_analytics.config import SourceSettings
-    from ob_analytics.exceptions import ConfigError
+    """List the registered sources: capability, required context and API keys.
+
+    A source that cannot be built with its default settings, such as one with
+    a key file that cannot be read or a field with no default, is listed with
+    the reason.  A pydantic ``ValidationError`` and ``ConfigError`` are both a
+    ``ValueError``.
+    """
     from ob_analytics.live import LiveSource
     from ob_analytics.protocols import OfflineSource, required_context_of
     from ob_analytics.sources import SOURCES, list_sources
 
     for name in list_sources():
+        source_cls = SOURCES.get(name)
         try:
-            source = SOURCES.get(name)()
-        except ConfigError as exc:  # a key file that cannot be read, say
+            source = source_cls()
+        except ValueError as exc:
             print(f"{name}  [cannot be built: {exc}]")
             continue
         caps = []
@@ -761,12 +758,7 @@ def _cmd_sources(args: argparse.Namespace) -> None:
         cap_str = "/".join(caps) if caps else "?"
         required = required_context_of(source)
         req_str = f", requires: {', '.join(required)}" if required else ""
-        settings = getattr(source, "settings", None)
-        keys = (
-            [c.env for c in type(settings).credentials().values()]
-            if isinstance(settings, SourceSettings)
-            else []
-        )
+        keys = [c.env for c in source_cls.settings_class.credentials().values()]
         key_str = f", key: {', '.join(keys)}" if keys else ""
         print(f"{name}  [{cap_str}{req_str}{key_str}]")
 
@@ -824,14 +816,7 @@ def _cmd_capture(args: argparse.Namespace) -> None:
         logger.error(str(exc))
         sys.exit(1)
 
-    # Building a source reads any API key from the environment; a key file
-    # that cannot be read is user error, not a crash.  A pydantic
-    # ValidationError is a ValueError.
-    try:
-        settings_cls = _settings_class(source_cls)
-    except (ConfigError, ValueError) as exc:
-        logger.error("Source {!r} cannot be built: {}", args.source, exc)
-        sys.exit(1)
+    settings_cls = source_cls.settings_class
     try:
         parser = _capture_parser(args.source, settings_cls)
     except ConfigError as exc:  # a plug-in whose field clashes with a flag
@@ -847,22 +832,16 @@ def _cmd_capture(args: argparse.Namespace) -> None:
     # A source holds one run's connection and book, so each segment of the
     # capture gets a fresh one.  Every segment reuses these settings, so a key
     # file moved or rotated during a long capture does not end it at the next
-    # roll.  The registry is typed as `type[Source]`; the core protocol
-    # declares no constructor, so passing settings is a checked-at-runtime
-    # dynamic call (every built-in source accepts an optional `settings`).
-    settings: Any = None
-    if settings_cls is not None:
-        try:
-            settings = settings_cls(**given)
-        except (ConfigError, ValueError) as exc:
-            # A pydantic ValidationError is a ValueError.
-            logger.error("Bad settings for source {!r}: {}", args.source, exc)
-            sys.exit(2)
+    # roll.
+    try:
+        settings = settings_cls(**given)
+    except (ConfigError, ValueError) as exc:
+        # A pydantic ValidationError is a ValueError.
+        logger.error("Bad settings for source {!r}: {}", args.source, exc)
+        sys.exit(2)
 
     def make_source() -> Any:
-        if settings is None:
-            return source_cls()
-        return source_cls(settings=settings)  # ty: ignore[unknown-argument]
+        return source_cls(settings=settings)
 
     try:
         source = make_source()
@@ -924,46 +903,6 @@ def _cmd_capture(args: argparse.Namespace) -> None:
             run.out_dir / "manifest.json",
         )
     logger.info("Capture complete: {}", run.out_dir)
-
-
-def _settings_class(source_cls: Any) -> Any:
-    """The settings class the command line can set for *source_cls*, or ``None``.
-
-    It is the class the constructor's ``settings`` parameter names, when that
-    is a subclass of :class:`~ob_analytics.config.SourceSettings`.  Otherwise
-    it is the type of a default source's settings, since the protocol
-    requires the value, not a declaration of its class; a source whose
-    settings have a field with no default should name its class, as it
-    cannot build a default.  ``None`` when the source takes no ``settings``
-    argument, or its settings are not a ``SourceSettings``.
-    """
-    import inspect
-    import types
-    from typing import Union, get_args, get_origin, get_type_hints
-
-    from ob_analytics.config import SourceSettings
-
-    try:
-        parameters = inspect.signature(source_cls).parameters
-    except (TypeError, ValueError):  # a constructor with no signature to read
-        return None
-    if "settings" not in parameters:
-        return None
-    try:
-        hint = get_type_hints(source_cls.__init__).get("settings")
-    except Exception:  # noqa: BLE001 -- a hint that cannot be resolved
-        hint = None
-    if get_origin(hint) in (Union, types.UnionType):
-        named = [a for a in get_args(hint) if a is not type(None)]
-        hint = named[0] if len(named) == 1 else None
-    if (
-        isinstance(hint, type)
-        and issubclass(hint, SourceSettings)
-        and hint is not SourceSettings
-    ):
-        return hint
-    settings = getattr(source_cls(), "settings", None)
-    return type(settings) if isinstance(settings, SourceSettings) else None
 
 
 #: The prefix of a settings flag's ``argparse`` destination, so a field never
@@ -1422,7 +1361,7 @@ def main(argv: list[str] | None = None) -> None:
         sys.exit(1)
 
 
-def _reading_settings_class(argv: list[str]) -> Any:
+def _reading_settings_class(argv: list[str]) -> type[SourceSettings] | None:
     """The settings class of the source a ``process`` or ``audit`` run reads with.
 
     The flags of ``process`` and ``audit`` include one for each field of the

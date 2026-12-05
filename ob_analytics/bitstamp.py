@@ -21,7 +21,7 @@ from collections.abc import Iterator
 from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
 import pandas as pd
@@ -1223,11 +1223,10 @@ class BitstampSource:
     trade_attribution = TradeAttribution.BOTH
     # BTC/USD: a cent tick and satoshi lots.
     grid = InstrumentGrid()
+    settings_class: ClassVar[type[SourceSettings]] = SourceSettings
 
     def __init__(self, settings: SourceSettings | None = None) -> None:
-        # Bitstamp needs no per-source knobs; the empty typed settings keep the
-        # construction signature uniform with sources that do (e.g. ccxt).
-        self.settings = settings or SourceSettings()
+        self.settings = SourceSettings.resolve(settings, source=self.name)
         # The live WebSocket engine, built on first live use so snapshot →
         # stream → shutdown share one connection and order-book state.
         self._engine: Any = None

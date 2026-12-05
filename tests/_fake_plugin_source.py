@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, ClassVar, Literal
 
 from pydantic import Field, SecretStr
 
@@ -40,12 +40,10 @@ class FakePluginSource:
     name = "fakeplugin"
     level = Level.L3
     feed_type = FeedType.MATCHED_BOOK
+    settings_class: ClassVar[type[SourceSettings]] = FakePluginSettings
 
-    # The settings have a field with no default, so the source cannot build
-    # them for itself: it takes them, and names their class for the command
-    # line to read.
-    def __init__(self, settings: FakePluginSettings) -> None:
-        self.settings: SourceSettings = settings
+    def __init__(self, settings: FakePluginSettings | None = None) -> None:
+        self.settings = FakePluginSettings.resolve(settings, source=self.name)
 
     async def snapshot(self, config: Any) -> AsyncIterator[dict[str, Any]]:
         return
@@ -65,22 +63,10 @@ class ClashingSettings(SourceSettings):
 
 
 class ClashingSource(FakePluginSource):
-    """Names no settings class, so the command line reads a default's."""
+    """Its settings have a field named like one of the capture's own flags."""
 
     name = "clashing"
+    settings_class: ClassVar[type[SourceSettings]] = ClashingSettings
 
-    def __init__(self, settings: SourceSettings | None = None) -> None:
-        self.settings = settings or ClashingSettings()
-
-
-class OptionalSettings(SourceSettings):
-    depth: int = 5
-
-
-class SettingsRequiredSource(FakePluginSource):
-    """Takes its settings as a required argument, though every field has a default."""
-
-    name = "settingsrequired"
-
-    def __init__(self, settings: OptionalSettings) -> None:
-        self.settings = settings
+    def __init__(self, settings: ClashingSettings | None = None) -> None:
+        self.settings = ClashingSettings.resolve(settings, source=self.name)

@@ -4,6 +4,7 @@ pre-existing classification, and capture counters under cancellation."""
 from __future__ import annotations
 
 import asyncio
+from typing import ClassVar
 
 import numpy as np
 import pandas as pd
@@ -172,6 +173,7 @@ class TestStreamCountsSurviveCancellation:
             name = "fake"
             level = Level.L3
             feed_type = FeedType.DIFF_FEED
+            settings_class: ClassVar[type[SourceSettings]] = SourceSettings
             settings = SourceSettings()
 
             async def stream(self, config):

@@ -13,7 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from importlib.metadata import EntryPoint
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
@@ -26,6 +26,7 @@ from ob_analytics.bars import (
     get_bar_rule,
     load_bar_rule_plugins,
 )
+from ob_analytics.config import SourceSettings
 from ob_analytics.features import (
     ENTRY_POINT_GROUP as FEATURES_GROUP,
     get_feature,
@@ -42,6 +43,16 @@ class FakePlugin:
     """A stand-in for a plug-in class, constructed with no arguments."""
 
     name = "fake_plugin"
+
+
+class FakeSource:
+    """A stand-in source class, built the way every source is."""
+
+    name = "fake_plugin"
+    settings_class: ClassVar[type[SourceSettings]] = SourceSettings
+
+    def __init__(self, settings: SourceSettings | None = None) -> None:
+        self.settings = SourceSettings.resolve(settings, source=self.name)
 
 
 class FakeMetric(FakePlugin):
@@ -77,9 +88,9 @@ _GROUPS = [
     _Group(
         sources.ENTRY_POINT_GROUP,
         sources.load_source_plugins,
-        f"{__name__}:FakePlugin",
+        f"{__name__}:FakeSource",
         lambda: sources.get_source("fake_plugin"),
-        lambda found: found is FakePlugin,
+        lambda found: found is FakeSource,
     ),
     _Group(
         metrics.ENTRY_POINT_GROUP,
@@ -148,7 +159,7 @@ def test_every_group_is_declared_in_pyproject():
 def test_a_scanned_group_is_not_scanned_again_without_force(monkeypatch):
     group = sources.ENTRY_POINT_GROUP
     _advertise(
-        monkeypatch, group, EntryPoint("fake_plugin", f"{__name__}:FakePlugin", group)
+        monkeypatch, group, EntryPoint("fake_plugin", f"{__name__}:FakeSource", group)
     )
     monkeypatch.setattr(_registry, "_loaded_groups", {group})
 
@@ -163,7 +174,7 @@ def test_a_broken_plugin_is_skipped_with_a_warning(monkeypatch):
         monkeypatch,
         group,
         EntryPoint("broken", "no_such_module_for_ob_analytics:Nope", group),
-        EntryPoint("fake_plugin", f"{__name__}:FakePlugin", group),
+        EntryPoint("fake_plugin", f"{__name__}:FakeSource", group),
     )
 
     with pytest.warns(UserWarning, match="Skipped the plug-in 'broken'"):

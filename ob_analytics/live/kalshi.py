@@ -42,7 +42,7 @@ import urllib.request
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack
 from decimal import Decimal, InvalidOperation
-from typing import Annotated, Any
+from typing import Annotated, Any, ClassVar
 
 import pandas as pd
 from loguru import logger
@@ -231,9 +231,10 @@ class KalshiSource:
     # sent it; the capture adds the receive time.
     clocks = Clocks.BOTH
     replay_source = "depth_csv"
+    settings_class: ClassVar[type[SourceSettings]] = KalshiSettings
 
     def __init__(self, settings: KalshiSettings | None = None) -> None:
-        self.settings: SourceSettings = settings or KalshiSettings()
+        self.settings = KalshiSettings.resolve(settings, source=self.name)
         self._ticker = ""
         self._ws: Any = None
         self._ws_stack: AsyncExitStack | None = None
@@ -272,7 +273,7 @@ class KalshiSource:
             import websockets.asyncio.client  # noqa: F401
         except ImportError as exc:
             raise ImportError(_INSTALL_HINT) from exc
-        private_key = getattr(self.settings, "private_key", None)
+        private_key = self.settings.private_key
         if private_key is not None:
             _load_private_key(private_key.get_secret_value())
 
@@ -611,10 +612,6 @@ class KalshiSource:
     def _key(self) -> tuple[str, Any]:
         """The Key ID and the loaded private key from the settings."""
         settings = self.settings
-        if not isinstance(settings, KalshiSettings):
-            raise TypeError(
-                f"KalshiSource needs KalshiSettings; got {type(settings).__name__}."
-            )
         # run_capture checks the credentials before it gets here; a source
         # driven another way gets the same message.
         settings.check_credentials(self.name)

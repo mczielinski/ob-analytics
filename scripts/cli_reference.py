@@ -25,7 +25,6 @@ from ob_analytics.cli import (
     _build_parser,
     _capture_parser,
     _offline_settings_class,
-    _settings_class,
     _settings_flag_names,
 )
 from ob_analytics.sources import get_source, list_sources
@@ -157,7 +156,7 @@ def render() -> str:
                 )
         if name == "capture":
             for source in _live_sources():
-                capture = _capture_parser(source, _settings_class(get_source(source)))
+                capture = _capture_parser(source, get_source(source).settings_class)
                 sections.append(_section(f"ob-analytics capture {source}", capture))
     return "\n".join(sections)
 
