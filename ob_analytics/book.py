@@ -359,10 +359,27 @@ def _order_books(
         bps=np.concatenate([side.bps for side in sides]),
     )
     bounds = np.cumsum([0, *(len(side) for side in sides)])
-    snapshots = []
-    for k, at in enumerate(times):
-        bids = rows.iloc[bounds[2 * k] : bounds[2 * k + 1]]
-        asks = rows.iloc[bounds[2 * k + 1] : bounds[2 * k + 2]]
-        asks = asks.iloc[::-1].reset_index(drop=True)
-        snapshots.append(BookSnapshot(timestamp=at, bids=bids, asks=asks))
-    return snapshots
+    frames = [
+        _with_liquidity_dtype(rows.iloc[start:stop], side)
+        for start, stop, side in zip(bounds[:-1], bounds[1:], sides, strict=True)
+    ]
+    return [
+        BookSnapshot(
+            timestamp=at,
+            bids=frames[2 * k],
+            asks=frames[2 * k + 1].iloc[::-1].reset_index(drop=True),
+        )
+        for k, at in enumerate(times)
+    ]
+
+
+def _with_liquidity_dtype(frame: pd.DataFrame, side: engine.BookSide) -> pd.DataFrame:
+    """*frame* with the ``liquidity`` dtype the engine gave *side*.
+
+    The engine gives an empty side float liquidity, and a full side the
+    dtype of the sizes.  Joining the sides of many books makes one dtype,
+    so each book's frame gets its own back, as :func:`order_book` gives it.
+    """
+    if frame["liquidity"].dtype == side.liquidity.dtype:
+        return frame
+    return frame.astype({"liquidity": side.liquidity.dtype})

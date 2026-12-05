@@ -112,7 +112,7 @@ def _empty_side(events: OrderEvents) -> BookSide:
     return BookSide(
         row=np.empty(0, dtype=np.int64),
         price=events.rests_at()[:0],
-        liquidity=np.cumsum(events.volume[:0]),
+        liquidity=np.empty(0, dtype=np.float64),
         bps=np.empty(0, dtype=np.float64),
     )
 

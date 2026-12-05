@@ -1024,9 +1024,6 @@ against an earlier commit of this release.
 - **The L3 book replay builds its frames from one pass over the events**
   (#582). It prepared the bundled sample in about 13.6 s and now takes under
   2 s, with the same frames.
-- **An empty side of a rebuilt book has liquidity of the same type as a
-  full one** (#582). `engine.order_book` gave a float `liquidity` for an
-  empty side and an integer one for a full side when sizes are integers.
 - **The depth heatmap's faint levels follow the data** (#581). A level is
   faint when its size is under the 0.1 quantile of the level sizes, on every
   backend. Before, the limit was a size of 1, so on a BTC book nearly every
