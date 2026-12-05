@@ -47,3 +47,28 @@ def test_result_plot_passes_the_theme(bundled_sample_result, monkeypatch) -> Non
     theme = PlotTheme()
     bundled_sample_result.plot("trade_tape", theme=theme)
     assert seen["theme"] is theme
+
+
+def test_asking_for_many_instants_keeps_only_the_recent_books(
+    bundled_sample_result,
+) -> None:
+    from ob_analytics.pipeline import _BOOKS_KEPT, _is_book_key
+
+    result = bundled_sample_result
+    stamps = result.events["timestamp"].iloc[:: max(len(result.events) // 1000, 1)]
+    assert stamps.nunique() > 100
+    for stamp in stamps.iloc[:1000]:
+        result.book(at=stamp)
+    kept = [key for key in result._kept if _is_book_key(key)]
+    assert len(kept) <= _BOOKS_KEPT
+
+
+def test_a_repeated_instant_is_served_from_the_kept_book(
+    bundled_sample_result,
+) -> None:
+    result = bundled_sample_result
+    stamps = result.events["timestamp"].drop_duplicates().iloc[:4]
+    first = result.book(at=stamps.iloc[0])
+    for stamp in stamps.iloc[1:]:
+        result.book(at=stamp)
+    assert result.book(at=stamps.iloc[0]) is first
