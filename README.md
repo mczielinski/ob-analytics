@@ -12,8 +12,8 @@ depth metrics, and visualize market microstructure. It reads Bitstamp CSV,
 [LOBSTER](https://lobsterdata.com/) message and orderbook files, Databento
 market-by-order (DBN) files, and price-level (L2) depth CSV. It can also
 capture live data from Bitstamp, from Kalshi's WebSocket feed (with your
-Kalshi API key), from Kraken's level 3 feed (with a Kraken API key), from any venue that [CCXT](https://github.com/ccxt/ccxt)
-supports, and from the venues of
+Kalshi API key), from Kraken's level 3 feed (with a Kraken API key), from any venue that
+[CCXT](https://github.com/ccxt/ccxt) supports, and from the venues of
 [cryptofeed](https://github.com/bmoscon/cryptofeed).
 
 > Ported from the R

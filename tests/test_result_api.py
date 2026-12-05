@@ -55,12 +55,12 @@ def test_asking_for_many_instants_keeps_only_the_recent_books(
     from ob_analytics.pipeline import _BOOKS_KEPT, _is_book_key
 
     result = bundled_sample_result
-    stamps = result.events["timestamp"].iloc[:: max(len(result.events) // 1000, 1)]
-    assert stamps.nunique() > 100
-    for stamp in stamps.iloc[:1000]:
+    asked = result.events["timestamp"].drop_duplicates().iloc[: _BOOKS_KEPT + 12]
+    assert len(asked) == _BOOKS_KEPT + 12
+    for stamp in asked:
         result.book(at=stamp)
-    kept = [key for key in result._kept if _is_book_key(key)]
-    assert len(kept) <= _BOOKS_KEPT
+    kept = [key[1] for key in result._kept if _is_book_key(key)]
+    assert kept == list(asked.iloc[-_BOOKS_KEPT:])
 
 
 def test_a_repeated_instant_is_served_from_the_kept_book(
