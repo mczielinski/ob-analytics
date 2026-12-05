@@ -54,7 +54,7 @@ from collections.abc import Iterator
 from contextlib import ExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, ClassVar, Literal
 
 import numpy as np
 import pandas as pd
@@ -734,7 +734,7 @@ class DepthCsvWriter:
         out.to_csv(dest, index=False)
 
 
-@dataclass
+@dataclass(init=False)
 class DepthCsvSource:
     """The canonical L2 (price-level) CSV source — offline depth replay.
 
@@ -749,19 +749,25 @@ class DepthCsvSource:
     no inheritance required.
     """
 
-    name: str = "depth_csv"
-    level: Level = Level.L2
-    feed_type: FeedType = FeedType.PRICE_LEVELS
+    name: str = field(default="depth_csv", init=False, repr=False)
+    level: Level = field(default=Level.L2, init=False, repr=False)
+    feed_type: FeedType = field(default=FeedType.PRICE_LEVELS, init=False, repr=False)
     # Price levels carry no order identity, so no order of a trade is named.
-    trade_attribution: TradeAttribution = TradeAttribution.NONE
-    settings: SourceSettings = field(default_factory=DepthCsvSettings)
+    trade_attribution: TradeAttribution = field(
+        default=TradeAttribution.NONE, init=False, repr=False
+    )
+    settings: DepthCsvSettings
     # A cent tick and satoshi lots; a capture's record gives its own.
-    grid: InstrumentGrid = field(default_factory=InstrumentGrid)
+    grid: InstrumentGrid = field(default=InstrumentGrid(), init=False, repr=False)
+    settings_class: ClassVar[type[SourceSettings]] = DepthCsvSettings
+
+    def __init__(self, settings: DepthCsvSettings | None = None) -> None:
+        self.settings = DepthCsvSettings.resolve(settings, source=self.name)
 
     def create_loader(self, config: PipelineConfig, ctx: RunContext) -> DepthLoader:
         return DepthCsvLoader(
             config,
-            settings=_csv_settings(self.settings, "DepthCsvSource"),
+            settings=self.settings,
             venue=ctx.venue,
             symbol=ctx.symbol,
         )
@@ -769,16 +775,12 @@ class DepthCsvSource:
     def create_trade_reader(
         self, config: PipelineConfig, ctx: RunContext, loader: Any
     ) -> TradeReader:
-        return DepthCsvTradeReader(
-            config, settings=_csv_settings(self.settings, "DepthCsvSource")
-        )
+        return DepthCsvTradeReader(config, settings=self.settings)
 
     def create_writer(
         self, config: PipelineConfig | None, ctx: RunContext
     ) -> DataWriter:
-        return DepthCsvWriter(
-            config, settings=_csv_settings(self.settings, "DepthCsvSource")
-        )
+        return DepthCsvWriter(config, settings=self.settings)
 
 
 from ob_analytics.sources import register_source

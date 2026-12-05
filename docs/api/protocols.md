@@ -14,7 +14,7 @@ inheritance required.
 | `DepthLoader` | `load(path) → DataFrame` | Load an L2 price-level feed into the depth frame |
 | `TradeReader` | `load(events, path) → DataFrame` | Build the canonical trades DataFrame |
 | `DataWriter` | `write(data, dest)` | Serialize pipeline outputs |
-| `Source` | `level` · `feed_type` · `trade_attribution` · `settings` | The shape shared by every data source, file or live |
+| `Source` | `level` · `feed_type` · `settings_class` · `settings` · `__init__(*, settings)` | The shape shared by every data source, file or live |
 | `OfflineSource` | `create_loader` · `create_trade_reader` | A `Source` that replays stored files |
 | `SupportsWriter` | `create_writer` | Optional: write a run in the source's own format |
 | `SupportsComputeDepth` | `compute_depth` | Optional: supply the depth the venue ships |
@@ -31,8 +31,9 @@ sequence number may also declare a `SequenceKind`: whether a skipped number
 means a lost message. A source whose data has one clock declares `Clocks`, so
 the clock checks know there is nothing to compare. A source whose trades come
 on a different connection from its order events declares `TradeOrder`, so the
-stale-order check orders the two by the venue's time. It carries typed `settings` and registers in the source
-registry (see [Sources](sources.md)). It may state the tick and lot size its
+stale-order check orders the two by the venue's time. It declares the class of
+its settings as `settings_class`, is built as `SourceClass(settings=...)`, and
+registers in the source registry (see [Sources](sources.md)). It may state the tick and lot size its
 data is usually on as `grid`, which a run's config starts from.
 
 A run carries these declarations on its result as `FeedDeclarations`, and

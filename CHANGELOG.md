@@ -136,6 +136,46 @@ the arguments after it move up one place. The payloads no longer hold a
   `except UnknownNameError`. Every other mistake the package reports raises
   `ConfigError`, which is also a `ValueError`.
 
+### Breaking
+
+These change what 0.1.0 did not have yet, so they matter only to code written
+against an earlier commit of this release.
+
+- **A source declares its settings class and takes its settings as a
+  keyword** (#593). The `Source` protocol has three new members:
+  `settings_class`, a constructor `__init__(*, settings=None)`, and a
+  read-only `settings`. So a source holds settings of its own class and never
+  checks them again. `register_source`, and so a plug-in's entry point,
+  refuses a class with no `settings_class`, or whose constructor takes no
+  `settings` keyword with a default. The `TypeError` names the fix, and a
+  plug-in that fails it is skipped with a warning. `Pipeline(source=...)` raises
+  the same `TypeError` for a source object with no `settings_class`. Before and
+  after:
+
+  ```python
+  # before
+  class VenueSource:
+      def __init__(self, settings: SourceSettings | None = None) -> None:
+          self.settings: SourceSettings = settings or VenueSettings()
+
+  # after
+  class VenueSource:
+      settings_class: ClassVar[type[SourceSettings]] = VenueSettings
+
+      def __init__(self, settings: VenueSettings | None = None) -> None:
+          self.settings = VenueSettings.resolve(settings, source=self.name)
+  ```
+
+  `SourceSettings.resolve(settings, *, source)` is new. It returns the
+  defaults for `None` and raises `ConfigError` for settings of another class.
+  Each built-in source now refuses another source's settings when it is
+  built, not when it is first used: `DepthCsvSource(settings=SourceSettings())`
+  used to give the defaults and now raises. `DatabentoSource.dbn_settings()` is
+  removed: read `source.settings`. `DepthCsvSource`, `LobsterSource` and
+  `DatabentoSource` take `settings` as their only argument. `DepthCsvSource`
+  used to take `name`, `level`, `feed_type`, `trade_attribution` and `grid` as
+  well.
+
 ### Added
 
 - **Plots of the spread, the volume profile and the cumulative signed

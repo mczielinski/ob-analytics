@@ -10,7 +10,7 @@ import subprocess
 import sys
 from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, ClassVar
 
 import pandas as pd
 import pytest
@@ -59,11 +59,12 @@ class _LeakySource:
     level = Level.L3
     feed_type = FeedType.MATCHED_BOOK
 
+    settings_class: ClassVar[type[SourceSettings]] = _KeyedSettings
+
     def __init__(self, settings: _KeyedSettings | None = None) -> None:
-        self.settings: SourceSettings = settings or _KeyedSettings()
+        self.settings = _KeyedSettings.resolve(settings, source=self.name)
 
     def _secrets(self) -> tuple[str, str]:
-        assert isinstance(self.settings, _KeyedSettings)
         key = self.settings.api_key_id
         pem = self.settings.private_key
         assert key is not None and pem is not None
@@ -125,19 +126,6 @@ class _LeakySource:
     def diagnostics(self) -> dict[str, Any]:
         key, _ = self._secrets()
         return {"session": f"session-for-{key}"}
-
-
-class _SettingsFreeSource(_LeakySource):
-    """Builds its own settings, as the protocol allows: it takes no arguments."""
-
-    name = "keyed-no-arg"
-
-    def __init__(self) -> None:
-        super().__init__()
-
-    async def shutdown_synthetic_events(self) -> AsyncIterator[EventDict]:
-        return
-        yield {}  # pragma: no cover - makes this an async generator
 
 
 class _KeyFileRemovingSource(_LeakySource):
@@ -403,7 +391,6 @@ _RUN_CLI = (
     "from tests.test_credentials import _LeakySource; "
     "register_source('keyed', _LeakySource); "
     "register_source('keyed-rotating', t._KeyFileRemovingSource); "
-    "register_source('keyed-no-arg', t._SettingsFreeSource); "
     "from ob_analytics.cli import main; "
     "sys.argv[0] = 'ob-analytics'; "
     "main()"
@@ -499,21 +486,6 @@ class TestCaptureWritesNoKey:
         assert not key_file.exists()
         manifest = json.loads((out / "manifest.json").read_text())
         assert len(manifest["segments"]) >= 2
-
-    def test_a_source_that_takes_no_settings_rolls(
-        self, tmp_path: Path, key_file: Path
-    ) -> None:
-        out = tmp_path / "cap"
-        env = {**_clean_env(), KEY_ENV: FAKE_KEY, KEY_FILE_ENV: str(key_file)}
-        proc = _cli(
-            "capture", "keyed-no-arg", "--pair", "x", "--output", str(out),
-            "--minutes", "0.05", "--roll-minutes", "0.01",
-            env=env,
-        )  # fmt: skip
-        assert proc.returncode == 0, proc.stderr
-        manifest = json.loads((out / "manifest.json").read_text())
-        assert len(manifest["segments"]) >= 2
-        assert all(s["error"] is None for s in manifest["segments"]), manifest
 
     def test_sources_reports_a_key_file_that_cannot_be_read(
         self, tmp_path: Path

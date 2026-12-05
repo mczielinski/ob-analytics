@@ -41,8 +41,11 @@ for the contract and what to use when you want Arrow or Polars.
 
 Every data source — file or live — has the same shape. A **`Source`** states
 two coordinates, `level` (`Level.L2` / `Level.L3`) and `feed_type`
-(`FeedType`), and carries typed `settings` (a `SourceSettings`). It then
-implements one or both **capabilities**:
+(`FeedType`). It declares the class of its settings as `settings_class` (a
+`SourceSettings` subclass), and it is built as `SourceClass(settings=...)`,
+from settings of that class or from `None` for the defaults (see
+[typed settings](#typed-settings)). It then implements one or both
+**capabilities**:
 
 - **`OfflineSource`** — replay stored files. Two factories are required: a
   loader (`EventLoader` for L3, `DepthLoader` for L2) and a trade reader
@@ -65,7 +68,7 @@ parsing work; the skeleton below shows the contracts for an offline source.
 ```python
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, ClassVar
 
 import pandas as pd
 
@@ -119,9 +122,11 @@ class CoinbaseSource:
     # The tick and lot size the venue's data is usually on; the run's config
     # starts from it, and a field the caller sets wins.
     grid = InstrumentGrid(tick_size=0.01, lot_size=1e-8)
+    # The empty base: this source has no settings of its own.
+    settings_class: ClassVar[type[SourceSettings]] = SourceSettings
 
     def __init__(self, settings: SourceSettings | None = None) -> None:
-        self.settings = settings or SourceSettings()  # empty: no per-source knobs
+        self.settings = SourceSettings.resolve(settings, source=self.name)
 
     def create_loader(self, config: PipelineConfig, ctx: RunContext) -> CoinbaseLoader:
         return CoinbaseLoader(config)
@@ -206,9 +211,19 @@ sets it for every run, and `pipeline.run(path, ctx=...)` for one run.
 
 Fixed per-source configuration — an exchange id, a depth limit — is a typed
 `SourceSettings` (a frozen pydantic model), not an untyped dict. Subclass it and
-declare the fields; the source carries an instance as its `settings`:
+declare the fields. The source then does three things with the class:
+
+- It declares it as `settings_class`. The command line builds the flags of
+  `ob-analytics capture` and `process` from it, and `ob-analytics sources`
+  reads its API keys from it.
+- Its constructor takes an optional `settings` of that class.
+- It passes what it is given to `resolve`, which returns the defaults for
+  `None` and raises `ConfigError` for settings of any other class, such as
+  another source's.
 
 ```python
+from typing import ClassVar
+
 from ob_analytics import SourceSettings
 
 
@@ -217,8 +232,30 @@ class CoinbaseSettings(SourceSettings):
     depth_limit: int = 100
 
 
+class CoinbaseSource:
+    name = "coinbase"
+    settings_class: ClassVar[type[SourceSettings]] = CoinbaseSettings
+
+    def __init__(self, settings: CoinbaseSettings | None = None) -> None:
+        self.settings = CoinbaseSettings.resolve(settings, source=self.name)
+
+    # ... the members from the skeleton above
+
+
 source = CoinbaseSource(settings=CoinbaseSettings(depth_limit=50))
 ```
+
+`self.settings` now has the type `CoinbaseSettings`, so the source reads
+`self.settings.depth_limit` with no check. Annotate `settings_class` as
+`ClassVar[type[SourceSettings]]` as shown, whatever the settings class: a type
+checker such as `ty` matches it against the protocol, and a narrower annotation
+does not match. `register_source` refuses a class with no `settings_class`, or
+whose constructor takes no `settings` keyword, with a `TypeError` that names
+the fix.
+
+When every field has a default, `CoinbaseSource()` builds the defaults. When a
+field has none, `CoinbaseSource()` raises, and the command line asks for that
+field's flag.
 
 The built-in `CcxtSource` is the worked example
 (`CcxtSettings(exchange=..., depth_limit=..., poll_interval=...)`).

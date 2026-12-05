@@ -12,7 +12,8 @@ Third-party sources ship in their own package and are found through the
 ``ob_analytics.sources`` entry-point group — :func:`load_source_plugins`
 discovers and registers them with no edit to this core.
 
-A registered value is a :class:`~ob_analytics.protocols.Source` class; the
+A registered value is a :class:`~ob_analytics.protocols.Source` class that
+declares its ``settings_class`` and takes ``settings`` as a keyword; the
 caller constructs it (``get_source("ccxt")(settings=CcxtSettings(...))``) and
 uses the capability it needs — :class:`~ob_analytics.protocols.OfflineSource`
 for file replay, :class:`~ob_analytics.live._base.LiveSource` for live capture.
@@ -20,12 +21,14 @@ for file replay, :class:`~ob_analytics.live._base.LiveSource` for live capture.
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Callable
 from dataclasses import dataclass
 from importlib.metadata import EntryPoint
 from typing import Any
 
 from ob_analytics._registry import Registry, load_plugins
+from ob_analytics.config import SourceSettings
 from ob_analytics.protocols import Source
 
 __all__ = [
@@ -87,8 +90,54 @@ def register_source(name: str, source_cls: type[Source]) -> None:
 
     Case-insensitive; overwriting an existing registration is allowed (handy
     for tests and for a plug-in that intentionally shadows a built-in).
+
+    Raises
+    ------
+    TypeError
+        If *source_cls* does not declare a ``settings_class`` that is a
+        :class:`~ob_analytics.config.SourceSettings` subclass, or its
+        constructor takes no ``settings`` keyword with a default.
     """
+    _check_source_class(name, source_cls)
     SOURCES.register(name, source_cls)
+
+
+def _check_source_class(name: str, source_cls: Any) -> None:
+    """Raise ``TypeError`` if *source_cls* is not built the way a source is.
+
+    A source class declares ``settings_class``, a
+    :class:`~ob_analytics.config.SourceSettings` subclass, and its constructor
+    takes an optional ``settings`` keyword.  The message names what is missing
+    and how to add it.  *name* is the source's name, for the message.
+    """
+    what = f"Source {name!r} ({getattr(source_cls, '__qualname__', source_cls)!r})"
+    settings_class = getattr(source_cls, "settings_class", None)
+    if not (
+        isinstance(settings_class, type) and issubclass(settings_class, SourceSettings)
+    ):
+        raise TypeError(
+            f"{what} must declare the class of its settings, e.g. "
+            "'settings_class: ClassVar[type[SourceSettings]] = SourceSettings'. "
+            'See "A new source" in the ob-analytics extending guide.'
+        )
+    try:
+        parameters = inspect.signature(source_cls).parameters.values()
+    except (TypeError, ValueError):
+        return
+    if not any(
+        (
+            p.name == "settings"
+            and p.kind is not p.POSITIONAL_ONLY
+            and p.default is not p.empty
+        )
+        or p.kind is p.VAR_KEYWORD
+        for p in parameters
+    ):
+        raise TypeError(
+            f"{what} must take its settings as a keyword with a default, e.g. "
+            "'def __init__(self, settings: VenueSettings | None = None)'. "
+            'See "A new source" in the ob-analytics extending guide.'
+        )
 
 
 def list_sources() -> list[str]:

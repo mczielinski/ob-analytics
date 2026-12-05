@@ -1228,19 +1228,21 @@ class TestCaptureFlagsFromSettings:
         assert settings.book_side == "bid"
         assert settings.fast is False
 
-    def test_a_source_that_requires_its_settings_runs_with_no_flag(
-        self, monkeypatch, tmp_path
+    def test_sources_lists_a_source_whose_defaults_cannot_be_built(
+        self, monkeypatch, capsys
     ):
         from ob_analytics import cli
-        from tests._fake_plugin_source import OptionalSettings, SettingsRequiredSource
+        from tests._fake_plugin_source import FakePluginSource
 
-        self._register(monkeypatch, "settingsrequired", SettingsRequiredSource)
-        captured = _fake_capture(monkeypatch)
-        cli.main(
-            ["capture", "settingsrequired", "--pair", "x", "--minutes", "0.001",
-             "-o", str(tmp_path / "o")]
-        )  # fmt: skip
-        assert captured["source"].settings == OptionalSettings()
+        self._register(monkeypatch, "fakeplugin", FakePluginSource)
+        cli.main(["sources"])
+        line = next(
+            s
+            for s in capsys.readouterr().out.splitlines()
+            if s.startswith("fakeplugin")
+        )
+        assert "cannot be built" in line
+        assert "FakePluginSettings" in line
 
     def test_a_required_field_is_a_required_flag(self, monkeypatch, tmp_path, capsys):
         from ob_analytics import cli

@@ -171,6 +171,29 @@ class SourceSettings(_Settings):
             if isinstance(value, SecretStr):
                 remember(value.get_secret_value())
 
+    @classmethod
+    def resolve(cls, settings: "SourceSettings | None", *, source: str) -> Self:
+        """Return *settings*, or this class's defaults when it is ``None``.
+
+        A source's constructor calls this on the ``settings`` it is given, so
+        the source holds settings of its own class and never checks them again.
+        *source* is the source's name, for the message.
+
+        Raises
+        ------
+        ConfigError
+            If *settings* is not of exactly this class.  A subclass is refused
+            too: it is another source's settings, as every source's settings
+            class subclasses this base.
+        """
+        if settings is None:
+            return cls()
+        if isinstance(settings, cls) and type(settings) is cls:
+            return settings
+        raise ConfigError(
+            f"Source {source!r} needs {cls.__name__}, got {type(settings).__name__}."
+        )
+
     def check_credentials(self, source: str) -> None:
         """Raise :class:`~ob_analytics.exceptions.ConfigError` if a credential is unset.
 

@@ -26,7 +26,7 @@ from __future__ import annotations
 import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import numpy as np
 import pandas as pd
@@ -1248,7 +1248,7 @@ def _require_trading_date(td: object, where: str) -> str | pd.Timestamp:
     return td
 
 
-@dataclass
+@dataclass(init=False)
 class LobsterSource:
     """The LOBSTER source: offline replay of message/orderbook files (L3).
 
@@ -1276,10 +1276,12 @@ class LobsterSource:
     # it into ``timestamp``, so there is no receive time to check it against.
     clocks: Clocks = field(default=Clocks.VENUE_ONLY, init=False, repr=False)
     level: Level = field(default=Level.L3, init=False, repr=False)
-    # LOBSTER needs no per-source knobs; empty typed settings keep the
-    # construction signature uniform with sources that do.
-    settings: SourceSettings = field(default_factory=SourceSettings)
+    settings: SourceSettings
     grid: InstrumentGrid = field(default=LOBSTER_GRID, init=False, repr=False)
+    settings_class: ClassVar[type[SourceSettings]] = SourceSettings
+
+    def __init__(self, settings: SourceSettings | None = None) -> None:
+        self.settings = SourceSettings.resolve(settings, source=self.name)
 
     def create_loader(self, config: PipelineConfig, ctx: RunContext) -> EventLoader:
         td = _require_trading_date(ctx.trading_date, "create_loader")

@@ -91,7 +91,7 @@ from ob_analytics.schemas import (
     validate_events_df,
     validate_trades_df,
 )
-from ob_analytics.sources import get_source
+from ob_analytics.sources import _check_source_class, get_source
 from ob_analytics.trade_sign import (
     _unlabelled_trades,
     classify_trade_sign,
@@ -714,6 +714,7 @@ class Pipeline:
 
             source = BitstampSource()
         if not isinstance(source, OfflineSource):
+            _check_source_class(getattr(source, "name", "?"), type(source))
             raise TypeError(
                 f"Pipeline needs an offline-capable source; {source.name!r} "
                 "cannot replay stored files (it lacks create_loader or "

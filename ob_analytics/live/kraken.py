@@ -79,7 +79,7 @@ from collections import OrderedDict
 from collections.abc import AsyncIterator, Iterable
 from contextlib import AsyncExitStack
 from decimal import Decimal, InvalidOperation
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, ClassVar, Literal
 
 import pandas as pd
 from loguru import logger
@@ -506,11 +506,12 @@ class KrakenSource:
     # capture records the grid it wrote on in meta.json.
     grid = InstrumentGrid()
     replay_source = "bitstamp"
+    settings_class: ClassVar[type[SourceSettings]] = KrakenSettings
 
     def __init__(self, settings: KrakenSettings | None = None) -> None:
-        self.settings: SourceSettings = settings or KrakenSettings()
+        self.settings = KrakenSettings.resolve(settings, source=self.name)
         self._symbol = ""
-        self._depth = getattr(self.settings, "depth", 1000)
+        self._depth = self.settings.depth
         self._book = _Book(self._depth)
         self._parked = _Parked()
         # Every order with a written lifecycle that has not ended: the ones
@@ -579,7 +580,7 @@ class KrakenSource:
             import websockets  # noqa: F401
         except ImportError as exc:
             raise ImportError(_INSTALL_HINT) from exc
-        secret = getattr(self.settings, "api_secret", None)
+        secret = self.settings.api_secret
         if secret is not None:
             _decoded_secret(secret.get_secret_value())
 
@@ -1088,7 +1089,7 @@ class KrakenSource:
             f"Kraken's checksum for {self._symbol} is {expected!r}, but the "
             f"capture's book gives {actual}: the book no longer matches Kraken's"
         )
-        if getattr(self.settings, "on_checksum_failure", "restart") == "restart":
+        if self.settings.on_checksum_failure == "restart":
             raise _BookMismatch(message, rows)
         logger.warning("[kraken] {}", message)
         if self.checksum_failures == 1:
@@ -1212,10 +1213,6 @@ class KrakenSource:
     def _key(self) -> tuple[str, str]:
         """The API key and its private key from the settings."""
         settings = self.settings
-        if not isinstance(settings, KrakenSettings):
-            raise TypeError(
-                f"KrakenSource needs KrakenSettings; got {type(settings).__name__}."
-            )
         # run_capture checks the credentials before it gets here; a source
         # driven another way gets the same message.
         settings.check_credentials(self.name)
