@@ -36,7 +36,6 @@ from __future__ import annotations
 import importlib
 import inspect
 import warnings
-from collections.abc import Iterable
 from typing import Any
 
 from matplotlib.axes import Axes
@@ -44,7 +43,11 @@ from matplotlib.axes import Axes
 from ob_analytics._utils import _UNSET
 from ob_analytics.exceptions import ConfigError
 from ob_analytics.protocols import Level
-from ob_analytics.visualization import _concepts, _data as _viz_data
+from ob_analytics.visualization import (  # noqa: F401
+    _concepts,
+    _data as _viz_data,
+    _levels,
+)
 from ob_analytics.visualization._matplotlib import format_time_axis, save_figure
 from ob_analytics.visualization._palette import DEFAULT_PALETTE, Palette
 from ob_analytics.visualization._renderers import (
@@ -74,44 +77,6 @@ def _accepts_theme(renderer: RendererFn) -> bool:
     return any(
         p.name == "theme" or p.kind is inspect.Parameter.VAR_KEYWORD for p in params
     )
-
-
-def _resolve_level(
-    concept: str,
-    level: Level | str | None,
-    backend: str,
-    levels: Iterable[Level | None] | None = None,
-) -> Level | None:
-    """Return the level to draw *concept* at, for every plot entry point.
-
-    A *level* the caller gave is used as given (``"L2"`` becomes
-    ``Level.L2``; ``None`` is the level of a level-less plot).  A *level* left
-    out (``_UNSET``) resolves to the only one of *levels*: the levels the
-    caller can draw *concept* at for its data, or, when it passes none, the
-    levels *backend* draws *concept* at.  More than one is a choice the
-    caller must make.
-
-    Raises
-    ------
-    UnknownNameError
-        If *levels* is not given and *backend* does not draw *concept*.
-    ConfigError
-        If *level* was left out and *concept* can be drawn at more than one
-        level.
-    """
-    if level is not _UNSET:
-        return None if level is None else Level(level)
-    if levels is None:
-        _concepts.require_backend(concept, backend)
-        levels = _concepts.levels(concept, backend)
-    choices = sorted(set(levels), key=str)
-    if len(choices) > 1:
-        shown = " or ".join(f'level="{lvl}"' for lvl in choices)
-        raise ConfigError(
-            f"Plot concept {concept!r} has a plot at each of "
-            f"{', '.join(str(lvl) for lvl in choices)}; pass {shown}."
-        )
-    return choices[0]
 
 
 def _check_ax(ax: Axes | None, backend: str) -> None:
@@ -185,8 +150,8 @@ def plot(
     _load_backend(backend)
 
     _check_ax(ax, backend)
-    level = _resolve_level(concept, level, backend)
-    _concepts.require(concept, level, backend)
+    level = _levels.pick_level(concept, level, backend)
+    _levels.require(concept, level, backend)
     renderer = RENDERERS.get((concept, level, backend))
     kwargs: dict[str, Any] = {}
     if theme is not None:

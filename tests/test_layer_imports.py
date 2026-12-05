@@ -127,8 +127,6 @@ ALLOWED_EXCEPTIONS: frozenset[tuple[str, str]] = frozenset(
         ("ob_analytics.databento", "ob_analytics._engine_frames"),
         # Loading a saved run builds the pipeline's result type.
         ("ob_analytics.data", "ob_analytics.pipeline"),
-        # Plot data resolves a level the way plot_result does.
-        ("ob_analytics.visualization._data", "ob_analytics.visualization"),
     }
 )
 

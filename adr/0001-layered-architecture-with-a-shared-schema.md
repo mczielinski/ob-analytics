@@ -138,9 +138,6 @@ changing, so each is left as a later move:
 - **`data` → `pipeline`.** Loading a saved run builds a `PipelineResult`, the
   type the pipeline returns. The imports are inside functions or under
   `TYPE_CHECKING`, which breaks the import cycle with `pipeline`.
-- **`visualization._data` → `visualization`.** Plot data resolves the level
-  of a run with the same function `plot_result` uses, so the two cannot
-  disagree.
 
 ## The schema is written in one place
 
