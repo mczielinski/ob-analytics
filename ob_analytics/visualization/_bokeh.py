@@ -548,7 +548,7 @@ def bokeh_spread(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
         y=data["spread"],
         mode="after",
         line_color=pal.price_line,
-        line_width=1.2,
+        line_width=2,
         legend_label=label,
     )
     _plain_axis(fig.yaxis)
@@ -564,7 +564,13 @@ def bokeh_order_outcome_per_order(
     """L3 (MBO) order outcome: the share of orders that filled, per distance bin."""
     pal = theme.palette
     bpl = _import_bokeh()
-    from bokeh.models import ColumnDataSource, HoverTool, Range1d, Span
+    from bokeh.models import (
+        ColumnDataSource,
+        CustomJSTickFormatter,
+        HoverTool,
+        Range1d,
+        Span,
+    )
 
     title = "Fill rate by placement distance"
     if data["too_few"]:
@@ -583,6 +589,9 @@ def bokeh_order_outcome_per_order(
         y_range=Range1d(start=0, end=peak * 1.15 if peak > 0 else 1.0),
         x_axis_label="Distance from the touch at placement (bps); 0 joined it, above 0 improved it",
         y_axis_label="Orders that traded (%)",
+    )
+    fig.yaxis.formatter = CustomJSTickFormatter(
+        code="return Number(tick.toPrecision(6)) + '%'"
     )
     source = ColumnDataSource(
         {
