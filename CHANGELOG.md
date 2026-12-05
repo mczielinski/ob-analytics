@@ -1700,6 +1700,13 @@ against an earlier commit of this release.
 
 ### Fixed
 
+- **The Plotly cancellations plot draws both panels on a log axis** (#605). The
+  second panel's distance axis was linear. Both axes now also tick at 2 and 5
+  between powers of ten.
+- **The fill-rate axis shows a percent sign** (#605), on Plotly, Matplotlib and
+  Bokeh. The values were already in percent.
+- **The spread plot's mean line is thicker** (#605), so it reads clearly over
+  the band on every backend.
 - **Trading-halt bands cover the real halt** (#595). `LobsterLoader.trading_halts`
   gains a `halt_code` column with LOBSTER's own code (-1 start, 0 quoting, 1
   trading resumes). The trading-halts plot pairs each start with its end. A
