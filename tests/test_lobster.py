@@ -1453,3 +1453,22 @@ class TestOffGridPrices:
             )
         )
         assert len(result.events) > 0
+
+
+class TestHaltCodes:
+    def test_each_halt_row_keeps_its_lobster_code(self, tmp_path):
+        from ob_analytics.lobster import LobsterLoader
+
+        msg = tmp_path / "AAPL_2024-01-01_34200000_57600000_message_1.csv"
+        msg.write_text(
+            "34200.0,1,1,100,1000000,1\n"
+            "34200.1,7,0,0,-1,1\n"
+            "34200.2,7,0,0,0,1\n"
+            "34200.3,7,0,0,1,1\n"
+        )
+        loader = LobsterLoader(trading_date="2024-01-01")
+        events = loader.load(msg)
+
+        assert loader.trading_halts is not None
+        assert list(loader.trading_halts["halt_code"]) == [-1, 0, 1]
+        assert "halt_code" not in events.columns

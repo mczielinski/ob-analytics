@@ -105,7 +105,9 @@ if halts is not None:
 The loader keeps two such tables, each `None` when the file has no rows of
 its type:
 
-- `loader.trading_halts`: the trading-halt messages (event type 7).
+- `loader.trading_halts`: the trading-halt messages (event type 7). A
+  `halt_code` column holds LOBSTER's code: -1 a halt starts, 0 quoting, 1
+  trading resumes. The trading-halts plot pairs each start with its end.
 - `loader.cross_trades`: the cross-trade messages (event type 6), which
   LOBSTER uses for auction trades such as the opening and closing cross.
   They are not in the events frame, so the trades frame leaves them out too.

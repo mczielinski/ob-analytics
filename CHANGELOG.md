@@ -1700,6 +1700,13 @@ against an earlier commit of this release.
 
 ### Fixed
 
+- **Trading-halt bands cover the real halt** (#595). `LobsterLoader.trading_halts`
+  gains a `halt_code` column with LOBSTER's own code (-1 start, 0 quoting, 1
+  trading resumes). The trading-halts plot pairs each start with its end. A
+  start with no end runs to the end of the plot. A halts table with no
+  `halt_code` is still drawn as 30 seconds each side of every row.
+- **`prepare.depth_bands` no longer returns `legend_names`** (#595). Read
+  `legend_entries`, which holds the same labels with their colours.
 - **A Databento file with two book records in one fill slot raises
   `ConfigError`** (#595). The loader used to drop the second record without a
   message.

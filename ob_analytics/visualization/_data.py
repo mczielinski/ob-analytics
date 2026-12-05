@@ -2909,7 +2909,6 @@ def prepare_depth_bands_data(
     legend_entries = [(f"+{bps_levels[i]:0{pad}d}bps", ask_pal[i]) for i in rep_idx] + [
         (f"-{bps_levels[i]:0{pad}d}bps", bid_pal[i]) for i in rep_idx
     ]
-    legend_names = [label for label, _ in legend_entries]
 
     return {
         "asks_cumsum": asks_cumsum,
@@ -2919,7 +2918,6 @@ def prepare_depth_bands_data(
         "all_cols": all_cols,
         "colors_dict": colors_dict,
         "legend_entries": legend_entries,
-        "legend_names": legend_names,
         "max_ask": max_ask,
         "max_bid": max_bid,
         "perc_line": perc_line,
@@ -3517,6 +3515,40 @@ def prepare_hidden_executions_data(
     }
 
 
+def _halt_periods(
+    halts: pd.DataFrame, start_time: pd.Timestamp, end_time: pd.Timestamp
+) -> list[tuple[pd.Timestamp, pd.Timestamp]]:
+    """Return the halt periods that overlap ``start_time`` to ``end_time``, cut to it.
+
+    A halts table with a ``halt_code`` column has LOBSTER's codes: ``-1``
+    starts a halt, ``0`` is a quoting period that is still part of it, and
+    ``1`` ends it.  Each start is paired with the next end.  A start with no
+    end runs to ``end_time``, and an end with no start covers the time from
+    ``start_time``.  Without the column the rows carry no start or end, so
+    each row is drawn as a band of 30 seconds each side.
+    """
+    ordered = halts.sort_values("timestamp")
+    periods: list[tuple[pd.Timestamp, pd.Timestamp]] = []
+    if "halt_code" not in ordered.columns:
+        half = pd.Timedelta(seconds=30)
+        periods = [(ts - half, ts + half) for ts in ordered["timestamp"]]
+    else:
+        opened: pd.Timestamp | None = None
+        for ts, code in zip(ordered["timestamp"], ordered["halt_code"], strict=True):
+            if code < 0:
+                opened = ts if opened is None else opened
+            elif code > 0:
+                periods.append((start_time if opened is None else opened, ts))
+                opened = None
+        if opened is not None:
+            periods.append((opened, end_time))
+    return [
+        (max(a, start_time), min(b, end_time))
+        for a, b in periods
+        if b >= start_time and a <= end_time
+    ]
+
+
 def prepare_trading_halts_data(
     trades: pd.DataFrame,
     halts: pd.DataFrame | None = None,
@@ -3554,13 +3586,7 @@ def prepare_trading_halts_data(
     halt_periods: list[tuple[pd.Timestamp, pd.Timestamp]] = []
     if has_halts:
         assert halts is not None
-        halts_f = halts[
-            (halts["timestamp"] >= start_time) & (halts["timestamp"] <= end_time)
-        ].sort_values("timestamp")
-        for _, row in halts_f.iterrows():
-            ts = row["timestamp"]
-            half = pd.Timedelta(seconds=30)
-            halt_periods.append((ts - half, ts + half))
+        halt_periods = _halt_periods(halts, start_time, end_time)
 
     return {
         "trades": trades_f,
