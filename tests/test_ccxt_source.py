@@ -23,12 +23,16 @@ from ob_analytics.protocols import FeedType, Level
 _CCXT_INSTALLED = importlib.util.find_spec("ccxt") is not None
 
 
+def _end_feed() -> None:
+    raise asyncio.CancelledError
+
+
 class _FakeCcxtExchange:
     """Duck-typed stand-in for a ccxt.pro exchange.
 
-    ``watch_*`` / ``fetch_*`` return scripted payloads and raise
-    ``StopAsyncIteration`` once exhausted (the capturer treats that as a
-    closed feed; real feeds block instead).
+    ``watch_*`` / ``fetch_*`` return scripted payloads.  Once a script is
+    used up, the call ends its producer task by cancelling it, which is how
+    the capturer sees a feed that has finished.  A real feed blocks instead.
     """
 
     id = "fake"
@@ -61,22 +65,22 @@ class _FakeCcxtExchange:
             self._snapshot_served = True
             return self._snapshot
         if not self._books:
-            raise StopAsyncIteration
+            _end_feed()
         return self._books.pop(0)
 
     async def watch_order_book(self, symbol, limit=None):
         if not self._books:
-            raise StopAsyncIteration
+            _end_feed()
         return self._books.pop(0)
 
     async def watch_trades(self, symbol):
         if not self._trades:
-            raise StopAsyncIteration
+            _end_feed()
         return self._trades.pop(0)
 
     async def fetch_trades(self, symbol, since=None):
         if not self._trades:
-            raise StopAsyncIteration
+            _end_feed()
         return self._trades.pop(0)
 
     async def close(self):
@@ -1075,7 +1079,8 @@ class TestBookLoopYield:
             await real_sleep(delay, *args, **kwargs)
 
         monkeypatch.setattr(ccxt_source.asyncio, "sleep", counting_sleep)
-        asyncio.run(cap._book_loop(queue, stop, deadline=float("inf")))
+        with pytest.raises(asyncio.CancelledError):
+            asyncio.run(cap._book_loop(queue, stop, deadline=float("inf")))
         assert queue.qsize() == 600
         # 600 rows with a yield every 256: after rows 256 and 512.
         assert yields == [0, 0]

@@ -270,7 +270,9 @@ class LobsterLoader:
         raw["raw_event_type"] = raw["event_type"]
         raw["direction"] = raw["direction"].map(_DIRECTION_MAP)
 
-        halts = raw[raw["event_type"] == 7].copy()
+        is_halt = (raw["event_type"] == 7).to_numpy()
+        halts = raw[is_halt].copy()
+        halts["halt_code"] = np.asarray(raw_price)[is_halt].round().astype("int64")
         cross = raw[raw["event_type"] == 6].copy()
         self.trading_halts = halts if not halts.empty else None
         self.cross_trades = cross if not cross.empty else None

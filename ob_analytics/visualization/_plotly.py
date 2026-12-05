@@ -36,6 +36,8 @@ L2, L3 = Level.L2, Level.L3
 
 _Fn = TypeVar("_Fn", bound=Callable[..., Any])
 
+FINISHED_RENDERERS: set[Callable[..., Any]] = set()
+
 
 def renders(concept: str, level: Level | None) -> Callable[[_Fn], _Fn]:
     """Register the decorated function as this backend's renderer of a
@@ -50,14 +52,14 @@ def renders(concept: str, level: Level | None) -> Callable[[_Fn], _Fn]:
     register = _renderers.renders(concept, level, backend="plotly")
 
     def decorate(fn: _Fn) -> _Fn:
-        if getattr(fn, "_finished", False):
+        if fn in FINISHED_RENDERERS:
             return register(fn)
 
         @wraps(fn)
         def finished(*args: Any, **kwargs: Any) -> Any:
             return _clear_legend(_format_axes(fn(*args, **kwargs)))
 
-        finished.__dict__["_finished"] = True
+        FINISHED_RENDERERS.add(finished)
         return register(cast(_Fn, finished))
 
     return decorate

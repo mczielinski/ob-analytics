@@ -564,7 +564,7 @@ class TestPrepareVolumePercentiles:
         assert "asks_cumsum" in data
         assert "bids_cumsum_neg" in data
         assert "colors_dict" in data
-        assert "legend_names" in data
+        assert "legend_entries" in data
         assert len(data["asks_cols"]) == 20
         assert len(data["bids_cols"]) == 20
 
@@ -609,8 +609,7 @@ class TestPrepareVolumePercentiles:
         # Legend collapsed to 3 representative depths per side
         # (touch / mid / far), ordered touch-first.
         assert len(data["legend_entries"]) == 6
-        assert len(data["legend_names"]) == 6
-        assert data["legend_names"][0] == "+0050bps"
+        assert data["legend_entries"][0][0] == "+0050bps"
 
     def test_ramp_is_dark_at_touch(self) -> None:
         # Importance ↦ salience: the near-touch band (index 0) is the
@@ -907,3 +906,54 @@ class TestPrepareTradeSize:
         data = prepare.trade_size(trades, min_trades=1)
         assert data["x_tick_labels"] == ["0.0001", "0.001", "0.01", "0.1", "1"]
         assert all("e" not in label for label in data["y_tick_labels"])
+
+
+class TestTradingHaltPeriods:
+    @staticmethod
+    def _trades() -> pd.DataFrame:
+        stamps = pd.date_range("2024-01-02 10:00", periods=3, freq="h", tz="UTC")
+        return pd.DataFrame({"timestamp": stamps, "price": [1, 2, 3]})
+
+    @staticmethod
+    def _halts(codes: list[int], minutes: list[int]) -> pd.DataFrame:
+        base = pd.Timestamp("2024-01-02 10:00", tz="UTC")
+        return pd.DataFrame(
+            {
+                "timestamp": [base + pd.Timedelta(minutes=m) for m in minutes],
+                "halt_code": codes,
+            }
+        )
+
+    def test_a_start_is_paired_with_its_end(self) -> None:
+        halts = self._halts([-1, 0, 1], [10, 15, 40])
+        data = prepare.trading_halts(self._trades(), halts)
+        base = pd.Timestamp("2024-01-02 10:00", tz="UTC")
+        assert data["halt_periods"] == [
+            (base + pd.Timedelta(minutes=10), base + pd.Timedelta(minutes=40))
+        ]
+
+    def test_a_start_with_no_end_runs_to_the_end_of_the_window(self) -> None:
+        trades = self._trades()
+        data = prepare.trading_halts(trades, self._halts([-1], [10]))
+        ((_start, end),) = data["halt_periods"]
+        assert end == trades["timestamp"].max()
+
+    def test_an_end_with_no_start_covers_the_window_from_its_start(self) -> None:
+        trades = self._trades()
+        data = prepare.trading_halts(trades, self._halts([1], [30]))
+        ((start, _),) = data["halt_periods"]
+        assert start == trades["timestamp"].min()
+
+    def test_rows_without_codes_keep_the_fixed_band(self) -> None:
+        halts = self._halts([1], [30]).drop(columns="halt_code")
+        data = prepare.trading_halts(self._trades(), halts)
+        ((start, end),) = data["halt_periods"]
+        assert end - start == pd.Timedelta(minutes=1)
+
+    def test_a_halt_is_cut_to_the_window(self) -> None:
+        trades = self._trades()
+        start = trades["timestamp"].iloc[0] + pd.Timedelta(minutes=20)
+        end = trades["timestamp"].iloc[0] + pd.Timedelta(minutes=30)
+        halts = self._halts([-1, 1], [10, 40])
+        data = prepare.trading_halts(trades, halts, start_time=start, end_time=end)
+        assert data["halt_periods"] == [(start, end)]

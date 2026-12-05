@@ -569,7 +569,7 @@ class CcxtSource:
         Book and trade feeds block independently, so each runs in its own task
         and pushes ``(kind, event, raw)`` onto a queue that this generator
         drains.  The run ends at ``config.minutes`` (production) or when both
-        producers finish (finite feeds, i.e. tests).
+        producers finish.
 
         When either producer fails -- a lost connection, most often -- the
         events it queued first are yielded and then its error is raised, so the
@@ -632,8 +632,6 @@ class CcxtSource:
                     book = await self._exchange.fetch_order_book(
                         self._symbol, self._depth_limit
                     )
-            except StopAsyncIteration:
-                return
             except Exception as exc:
                 if _lost_sync(exc) and self.book_resyncs < _MAX_BOOK_RESYNCS:
                     # ccxt found a missing update and dropped its book; the
@@ -687,8 +685,6 @@ class CcxtSource:
                     trades = await self._exchange.watch_trades(self._symbol)
                 else:
                     trades = await self._exchange.fetch_trades(self._symbol, since)
-            except StopAsyncIteration:
-                return
             except Exception as exc:
                 logger.warning("[ccxt] trades loop ended on error: {!r}", exc)
                 raise

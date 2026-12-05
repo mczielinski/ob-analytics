@@ -34,6 +34,8 @@ from ob_analytics.databento import (
     DatabentoSource,
     DatabentoTradeReader,
     DatabentoWriter,
+    _charge_fills_to_events,
+    _Reading,
     read_mbo_frame,
 )
 from ob_analytics.exceptions import ConfigError
@@ -1856,3 +1858,27 @@ class TestSetAsideCount:
             out = pipeline.run_windows(frame, cuts, tmp_path / "w")
 
         assert load_result(out).audit().set_aside_orders == 2
+
+
+class TestRepeatedFillSlots:
+    def test_two_book_records_in_one_slot_are_an_error(self):
+        events = pd.DataFrame(
+            {
+                "epoch": [0, 0],
+                "id": [7, 7],
+                "book_rank": [0, 0],
+                "source_pos": [1, 2],
+                "action": ["created", "created"],
+                "volume": [5, 5],
+                "outstanding": [5, 5],
+                "raw_event_type": ["A", "A"],
+                "original_number": [1, 2],
+                "price": [100, 100],
+            }
+        )
+        fills = pd.DataFrame(
+            {"epoch": [0], "id": [7], "book_rank": [-1], "size_lots": [5]}
+        )
+        work = pd.DataFrame({"epoch": [0, 0]})
+        with pytest.raises(ConfigError, match="share an epoch, order id"):
+            _charge_fills_to_events(events, fills, work, _Reading(), last=True)

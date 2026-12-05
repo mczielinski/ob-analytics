@@ -118,6 +118,7 @@ def test_an_axis_only_a_trace_names_is_formatted() -> None:
 
 
 def test_each_registered_plotly_renderer_finishes_its_figure() -> None:
+    from ob_analytics.visualization._plotly import FINISHED_RENDERERS
     from ob_analytics.visualization._renderers import RENDERERS
 
     plotly = [
@@ -126,7 +127,7 @@ def test_each_registered_plotly_renderer_finishes_its_figure() -> None:
         if backend == "plotly"
     ]
     assert plotly
-    assert all(getattr(fn, "_finished", False) for fn in plotly)
+    assert all(fn in FINISHED_RENDERERS for fn in plotly)
 
 
 def test_no_plotly_face_of_the_sample_has_an_si_axis(specs: dict) -> None:
