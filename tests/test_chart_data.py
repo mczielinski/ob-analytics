@@ -275,6 +275,7 @@ class TestPrepareOrderActivityL3:
             "price_ticks",
             "y_range",
             "shown_of",
+            "thinned",
             "show_markers",
             "iceberg_lines",
             "iceberg_chains",
@@ -322,26 +323,25 @@ class TestPrepareOrderActivityL3:
         assert forever["end_ts"] == end_time
         assert forever["end_ts"] > forever["start_ts"]
 
-    def test_density_degradation_keeps_fills_samples_flood(
+    def test_of_copies_on_the_same_spots_the_largest_is_kept(
         self, sample_order_lifecycle_events: pd.DataFrame
     ) -> None:
-        # Every fill survives; the cancelled/resting flood is sampled down to
-        # the remaining budget, with the ratio reported.  A wide price window
-        # disables the percentile clip so the counts are exact.
-        data = prepare.order_activity(
-            sample_order_lifecycle_events,
-            max_spans=5,
-            price_from=0.0,
-            price_to=1e9,
-            level="L3",
+        events = sample_order_lifecycle_events
+        copies = pd.concat(
+            [
+                events.assign(id=events["id"] + 1000 * k, volume=events["volume"] + k)
+                for k in range(5)
+            ],
+            ignore_index=True,
         )
-        assert data["shown_of"] is not None
-        shown, total = data["shown_of"]
-        assert total == 7  # 3 cancelled + 3 filled + 1 resting
-        assert len(data["filled"]) == 3  # fills never sampled away
-        # flood (cancelled + resting) sampled to fill the remaining budget (2)
-        assert len(data["cancelled"]) + len(data["resting"]) == 2
-        assert shown == 5
+        data = prepare.order_activity(
+            copies, time_bins=1, price_from=0.0, price_to=1e9, level="L3"
+        )
+        assert data["thinned"] is not None
+        assert data["shown_of"] == (7, 35)
+        assert "7 of 35 orders" in data["thinned"].note
+        for fate in ("filled", "cancelled", "resting"):
+            assert (data[fate]["id"] // 1000 == 4).all()
 
     def test_linewidth_encodes_size(
         self, sample_order_lifecycle_events: pd.DataFrame
@@ -470,6 +470,7 @@ class TestPrepareTradeTapeL3:
             "mid_line",
             "dense",
             "y_range",
+            "thinned",
         }
         for side in (data["buys"], data["sells"]):
             assert {"created_ts", "timestamp", "price", "marker_area", "mid"} <= set(
@@ -725,6 +726,7 @@ class TestPrepareTradeImbalanceByWindow:
             "band_alphas",
             "buy_bands",
             "sell_bands",
+            "thinned",
         }
         assert list(data["windows"]) == list(windows)
         assert data["trade_imbalance"].shape[0] == len(windows)

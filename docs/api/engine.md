@@ -62,6 +62,8 @@ engine compares and the label a frame carries cannot fall out of step.
 
 ::: ob_analytics.engine.order_book
 
+::: ob_analytics.engine.order_books
+
 ::: ob_analytics.engine.order_lifecycles
 
 ::: ob_analytics.engine.DEFAULT_FILL_TOLERANCE

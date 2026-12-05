@@ -292,7 +292,9 @@ class TestNeeds:
 
     def test_a_face_with_a_binder_and_no_needs_is_refused(self):
         with pytest.raises(ConfigError, match="needs"):
-            _concepts.Face(("matplotlib",), bind=lambda s: _concepts.Binding(dict, {}))
+            _concepts.Face(
+                ("matplotlib",), bind=lambda s: _concepts.Binding(dict, {}), points=1
+            )
 
     def test_an_unknown_table_is_refused(self):
         with pytest.raises(ConfigError, match="Unknown tables"):

@@ -239,7 +239,62 @@ def order_book(events: OrderEvents, *, at: int, uncross: bool = False) -> BookSi
         Both sides, best price first, each carrying the row that put every
         resting order in its current state.
     """
-    resting = _resting_rows(events, at)
+    return _book_sides(events, _resting_rows(events, at), uncross=uncross)
+
+
+def order_books(
+    events: OrderEvents, *, at: np.ndarray, uncross: bool = False
+) -> list[BookSides]:
+    """Reconstruct the order book at each of many instants, in one pass.
+
+    Gives the same books as calling :func:`order_book` once for each instant
+    of *at*, in the order *at* gives them.  :func:`order_book` reads the whole
+    stream up to its instant, so a replay of many frames reads the stream
+    once per frame.  This function reads it once: it walks the instants in
+    time order and adds to each book only the events since the one before.
+    Its L2 counterpart is :func:`ob_analytics.depth.price_level_snapshots`,
+    which also gives one book per instant, in the order given.
+
+    Parameters
+    ----------
+    events : OrderEvents
+        The event stream, in canonical order.
+    at : numpy.ndarray
+        The instants, in nanoseconds since the epoch (UTC).  They need not be
+        in order.
+    uncross : bool
+        As for :func:`order_book`.
+
+    Returns
+    -------
+    list of BookSides
+        One book per instant of *at*.
+    """
+    instants = np.asarray(at, dtype=np.int64)
+    by_time = np.argsort(instants, kind="stable")
+    ids, code = np.unique(events.order_id, return_inverse=True)
+    frame = np.searchsorted(instants[by_time], events.timestamp, side="left")
+    rows = np.argsort(frame, kind="stable")
+    bounds = np.searchsorted(frame[rows], np.arange(len(instants) + 1))
+    can_rest = (events.action != Action.DELETED) & (events.volume > 0)
+    is_created = events.action == Action.CREATED
+    latest = np.full(len(ids), -1, dtype=np.int64)
+    submitted = np.zeros(len(ids), dtype=bool)
+    books: list[BookSides | None] = [None] * len(instants)
+    for k, position in enumerate(by_time):
+        new = rows[bounds[k] : bounds[k + 1]]
+        np.maximum.at(latest, code[new], new)
+        submitted[code[new[is_created[new]]]] = True
+        candidates = latest[submitted]
+        resting = np.sort(candidates[can_rest[candidates]])
+        books[position] = _book_sides(events, resting, uncross=uncross)
+    return [book for book in books if book is not None]
+
+
+def _book_sides(
+    events: OrderEvents, resting: np.ndarray, *, uncross: bool
+) -> BookSides:
+    """Both sides of the book that holds the *resting* rows."""
     if uncross:
         resting = _uncross_rows(events, resting)
     return BookSides(
