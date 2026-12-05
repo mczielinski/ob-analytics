@@ -1328,7 +1328,8 @@ def mpl_spread(
         data["spread"],
         where="post",
         color=pal.price_line,
-        linewidth=1.2,
+        linewidth=2,
+        zorder=3,
         label=label,
     )
     format_time_axis(ax)
@@ -1700,6 +1701,7 @@ def mpl_order_outcome_per_order(
         "Distance from the touch at placement (bps); 0 joined it, above 0 improved it"
     )
     ax.set_ylabel("Orders that traded (%)")
+    ax.yaxis.set_major_formatter(mticker.PercentFormatter(xmax=100))
     _set_title(ax, title, data.get("notice"), pal)
     ax.legend(loc="upper left")
     if own_figure:

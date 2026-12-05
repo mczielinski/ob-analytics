@@ -1341,8 +1341,11 @@ def plotly_cancellations_per_order(
         )
 
     for col in (1, 2):
-        fig.update_xaxes(title_text="Age at cancel (s)", type="log", row=1, col=col)
-    fig.update_yaxes(title_text="Distance from touch (bps)", type="log", row=1, col=1)
+        fig.update_xaxes(
+            title_text="Age at cancel (s)", type="log", dtick="D2", row=1, col=col
+        )
+        fig.update_yaxes(type="log", dtick="D2", row=1, col=col)
+    fig.update_yaxes(title_text="Distance from touch (bps)", row=1, col=1)
     return fig
 
 
@@ -1898,7 +1901,7 @@ def plotly_spread(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
             x=x,
             y=data["spread"],
             mode="lines",
-            line={"color": pal.price_line, "width": 1.2, "shape": "hv"},
+            line={"color": pal.price_line, "width": 2, "shape": "hv"},
             name=label,
             hovertemplate="%{y:,.6~g}",
         )
@@ -2300,6 +2303,7 @@ def plotly_order_outcome_per_order(
     )
     fig.update_yaxes(
         title_text="Orders that traded (%)",
+        ticksuffix="%",
         range=[0, float(top) * 1.15 if top > 0 else 1.0],
     )
     fig.update_layout(barmode="stack", hovermode="closest")
