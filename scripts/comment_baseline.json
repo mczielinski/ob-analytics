@@ -132,7 +132,7 @@
   "tests/test_keyword_settings.py": 11,
   "tests/test_kraken.py": 14,
   "tests/test_l2_ingestion.py": 33,
-  "tests/test_layer_imports.py": 24,
+  "tests/test_layer_imports.py": 23,
   "tests/test_live_protocol.py": 50,
   "tests/test_loader_fill.py": 6,
   "tests/test_lobster.py": 68,

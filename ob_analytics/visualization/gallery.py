@@ -45,7 +45,7 @@ from ob_analytics.visualization import (
     _check_ax,
     _concepts,
     _data as _viz_data,
-    _resolve_level,
+    _levels,
     plot,
     save_figure,
 )
@@ -537,14 +537,14 @@ def plot_result(
 
     # A face registered at a level keeps its name, so a metric with the same
     # name cannot hide it.
-    is_face = any(lvl is not None for lvl, _ in _concepts.placements(concept))
+    is_face = any(lvl is not None for lvl, _ in _levels.placements(concept))
     metric = None if is_face or concept not in METRICS else METRICS.get(concept)
     if metric is not None and metric.needs.unmet(result) is None:
         # A registered metric is a level-less concept: it has no L2/L3
         # variants, and it measures the run's own frames, so it is drawn
         # without building the gallery model or converting the result.
-        resolved = _resolve_level(concept, level, backend)
-        _concepts.require(concept, resolved, backend)
+        resolved = _levels.pick_level(concept, level, backend)
+        _levels.require(concept, resolved, backend)
         data = _metric_payload(metric, result, **overrides)
         if theme is not None:
             data["theme"] = theme
@@ -556,7 +556,7 @@ def plot_result(
     pc = concept_map.get(concept)
     if pc is None:
         metric_names = sorted(spec.name for spec in model.analytics)
-        built_elsewhere = bool(_concepts.placements(concept)) or concept in METRICS
+        built_elsewhere = bool(_levels.placements(concept)) or concept in METRICS
         reason = None if metric is None else metric.needs.unmet(result)
         if reason is not None:
             hint = f"It is not built for this result: {reason}."
@@ -570,7 +570,7 @@ def plot_result(
             "concept", concept, sorted(concept_map) + metric_names, hint=hint
         )
 
-    resolved = _resolve_level(concept, level, backend, pc.variants)
+    resolved = _levels.pick_level(concept, level, backend, pc.variants)
     spec = None if resolved is None else pc.at(resolved)
     if spec is None:
         have = ", ".join(sorted(lvl.value for lvl in pc.variants))
@@ -583,7 +583,7 @@ def plot_result(
             (),
             hint=hint,
         )
-    _concepts.require(concept, resolved, backend)
+    _levels.require(concept, resolved, backend)
 
     data = spec.prepare(**{**spec.prep_kwargs, **overrides})
     if theme is not None:
@@ -983,7 +983,7 @@ def generate_gallery(
                     logger.warning("Gallery: {}", panel.reason)
                     logged.add(panel.reason)
                 continue
-            drawn_by = _concepts.backends(panel.concept, panel.level)
+            drawn_by = _levels.backends(panel.concept, panel.level)
             if drawn_by and panel.backend not in drawn_by:
                 # The registry says other backends draw this plot and this one
                 # does not (the book replay is Plotly only), so this backend is
@@ -1023,7 +1023,7 @@ def _misplaced(panel: _Panel, backends: frozenset[str]) -> str:
     not a mismatch, and neither is a plot none of them draws, so both return
     ``""``.
     """
-    levels = {lvl for lvl, b in _concepts.placements(panel.concept) if b in backends}
+    levels = {lvl for lvl, b in _levels.placements(panel.concept) if b in backends}
     if not levels:
         return ""
     registered = f"{panel.concept!r} is registered {_kind_text(levels)}"

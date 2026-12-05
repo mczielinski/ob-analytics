@@ -47,6 +47,7 @@ from ob_analytics.flow_toxicity import (
 from ob_analytics.protocols import Level
 from ob_analytics.schemas import depth_bin_name, depth_bins, validate_columns
 from ob_analytics.trade_sign import resolve_direction
+from ob_analytics.visualization import _levels
 from ob_analytics.visualization._palette import iceberg_opacity
 from ob_analytics.visualization._thinning import (
     SERIES_BINS,
@@ -490,12 +491,10 @@ def resolve_level(concept: str, level: Level | str | None) -> Level | None:
         If *level* was left out and *concept* is drawn at both L2 and L3, or
         *concept* is not drawn at *level*.
     """
-    from ob_analytics.visualization import _concepts, _resolve_level
-
-    levels = tuple(dict.fromkeys(lvl for lvl, _ in _concepts.placements(concept)))
+    levels = tuple(dict.fromkeys(lvl for lvl, _ in _levels.placements(concept)))
     if not levels:
         raise ConfigError(f"No backend draws plot concept {concept!r}.")
-    resolved = _resolve_level(concept, level, "", levels)
+    resolved = _levels.pick_level(concept, level, "", levels)
     if resolved not in levels:
         if levels == (None,):
             hint = "it is level-less, so leave level out"

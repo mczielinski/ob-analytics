@@ -24,6 +24,8 @@ from __future__ import annotations
 
 import ast
 import pathlib
+import subprocess
+import sys
 
 import pytest
 
@@ -125,8 +127,6 @@ ALLOWED_EXCEPTIONS: frozenset[tuple[str, str]] = frozenset(
         ("ob_analytics.databento", "ob_analytics._engine_frames"),
         # Loading a saved run builds the pipeline's result type.
         ("ob_analytics.data", "ob_analytics.pipeline"),
-        # Plot data resolves a level the way plot_result does.
-        ("ob_analytics.visualization._data", "ob_analytics.visualization"),
     }
 )
 
@@ -262,3 +262,14 @@ def test_function_level_imports_count(tmp_path: pathlib.Path) -> None:
     )
     found = _imported_modules(probe, importer="ob_analytics.visualization._probe")
     assert found == {"ob_analytics.pipeline", "ob_analytics.visualization._data"}
+
+
+@pytest.mark.parametrize("first", ["ob_analytics.pipeline", "ob_analytics.bitstamp"])
+def test_default_source_works_from_any_import_order(first):
+    code = (
+        f"import {first}\n"
+        "from ob_analytics.pipeline import Pipeline\n"
+        "from ob_analytics.bitstamp import BitstampSource\n"
+        "assert isinstance(Pipeline()._source, BitstampSource)\n"
+    )
+    subprocess.run([sys.executable, "-I", "-c", code], check=True)

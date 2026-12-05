@@ -9,6 +9,8 @@ gallery read it to know where a plot is drawn (audit #405).
 from __future__ import annotations
 
 import dataclasses
+import subprocess
+import sys
 
 import numpy as np
 import pandas as pd
@@ -21,6 +23,7 @@ from ob_analytics.visualization import (
     RENDERERS,
     FocusWindow,
     _concepts,
+    _levels,
     busiest_window,
     focus_window,
     plot,
@@ -57,6 +60,14 @@ class TestTable:
     def test_each_builtin_backend_is_a_known_module(self):
         assert set(_concepts.BUILTIN_BACKENDS) <= set(_BACKEND_MODULES)
 
+    def test_importing_the_package_declares_every_plot(self):
+        code = (
+            "from ob_analytics.visualization import _levels\n"
+            "assert _levels.backends('trade_tape', None) == () and "
+            "_levels.levels('trade_tape', 'matplotlib')\n"
+        )
+        subprocess.run([sys.executable, "-I", "-c", code], check=True)
+
     def test_a_concept_is_declared_once(self):
         keys = [c.key for c in _concepts.CONCEPTS]
         assert len(keys) == len(set(keys))
@@ -68,7 +79,7 @@ class TestTable:
 
     def test_the_book_replay_is_declared_plotly_only(self):
         for level in (Level.L2, Level.L3):
-            assert _concepts.backends("book_replay", level) == ("plotly",)
+            assert _levels.backends("book_replay", level) == ("plotly",)
 
     def test_every_gallery_card_has_a_title_and_a_note(self):
         for concept in _concepts.CONCEPTS:
@@ -80,8 +91,8 @@ class TestTable:
             return None
 
         RENDERERS.register(("trade_tape", Level.L2, "probe"), fn)
-        assert "probe" in _concepts.backends("trade_tape", Level.L2)
-        assert "matplotlib" in _concepts.backends("trade_tape", Level.L2)
+        assert "probe" in _levels.backends("trade_tape", Level.L2)
+        assert "matplotlib" in _levels.backends("trade_tape", Level.L2)
 
     def test_renders_registers_the_function_at_each_coordinate(
         self, restore_registries
@@ -129,7 +140,7 @@ class TestMissingBackend:
             plot("book_replays", backend="plotly")
 
     def test_require_passes_a_drawn_plot(self):
-        _concepts.require("trade_tape", Level.L3, "bokeh")
+        _levels.require("trade_tape", Level.L3, "bokeh")
 
 
 class TestBusiestWindow:
@@ -317,7 +328,7 @@ class TestNeeds:
                 assert not face.needs.classified and not face.needs.columns
 
     def test_time_series_is_level_less(self):
-        assert _concepts.placements("time_series") == (
+        assert _levels.placements("time_series") == (
             (None, "matplotlib"),
             (None, "plotly"),
         )

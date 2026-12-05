@@ -59,6 +59,7 @@ from ob_analytics.analytics import (
     order_aggressiveness,
     set_order_types,
 )
+from ob_analytics.bitstamp import BitstampSource
 from ob_analytics.capture_record import read_instrument, run_declarations
 from ob_analytics.config import PipelineConfig, instrument_fields
 from ob_analytics.depth import (
@@ -710,8 +711,6 @@ class Pipeline:
     ) -> None:
         self._ctx = ctx or RunContext()
         if source is None:
-            from ob_analytics.bitstamp import BitstampSource
-
             source = BitstampSource()
         if not isinstance(source, OfflineSource):
             _check_source_class(getattr(source, "name", "?"), type(source))

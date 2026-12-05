@@ -22,7 +22,12 @@ from ob_analytics.data import load_result, save_data
 from ob_analytics.exceptions import ConfigError
 from ob_analytics.pipeline import Pipeline, PipelineResult
 from ob_analytics.protocols import Level
-from ob_analytics.visualization import _concepts, available_concepts, gallery
+from ob_analytics.visualization import (
+    _concepts,
+    _levels,
+    available_concepts,
+    gallery,
+)
 
 
 class _Counter:
@@ -214,7 +219,7 @@ class TestSaveAndLoad:
         ]
         assert {"queue_position", "order_outcome", "cancellations"} <= set(l3_faces)
         for concept in l3_faces:
-            backend = _concepts.backends(concept, Level.L3)[0]
+            backend = _levels.backends(concept, Level.L3)[0]
             loaded.plot(concept, "L3", backend=backend)
         assert (lifecycles.calls, queue.calls) == (0, 0)
 
