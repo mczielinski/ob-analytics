@@ -441,6 +441,7 @@ ob_analytics/
 └── visualization/        # Plotting subsystem
     ├── __init__.py       # plot() dispatcher, PlotTheme, save_figure, public re-exports
     ├── _concepts.py      # every plot concept, declared once: its levels and the backends that draw it
+    ├── _levels.py        # where each plot is drawn, and the level a call means
     ├── _renderers.py     # RENDERERS registry and loading of backend modules
     ├── gallery.py        # plot_result, available_concepts, HTML gallery generation
     ├── prepare.py        # public data-preparation functions
