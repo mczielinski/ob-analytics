@@ -208,6 +208,15 @@ def test_order_outcome_axis_reads_in_percent(specs: dict) -> None:
     assert all(text.endswith("%") for text in labels)
 
 
+def test_bokeh_order_outcome_axis_reads_in_percent(specs: dict) -> None:
+    pytest.importorskip("bokeh")
+    fig = _draw(specs, "order_outcome", L3, "bokeh")
+    formatter = fig.yaxis[0].formatter
+    assert type(formatter).__name__ == "CustomJSTickFormatter"
+    assert "'%'" in formatter.code
+    assert fig.yaxis[0].axis_label == "Orders that traded (%)"
+
+
 def test_shared_axes_of_a_plotly_face_have_one_type(specs: dict) -> None:
     mismatched = []
     for key, level, backend in _concepts.PLOTS:
