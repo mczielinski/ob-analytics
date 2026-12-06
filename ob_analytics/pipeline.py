@@ -141,6 +141,12 @@ _SAVABLE_TABLES: dict[str, Hashable] = {
     "queue": _queue_key("touch"),
 }
 
+_BOOKS_KEPT = 8
+
+
+def _is_book_key(key: Hashable) -> bool:
+    return isinstance(key, tuple) and key[:1] == ("book",)
+
 
 @dataclass(frozen=True)
 class PipelineResult:
@@ -200,15 +206,25 @@ class PipelineResult:
         """Return what *build* returns, built once per *key* and kept.
 
         A key that cannot be hashed (a setting such as a list) is built each
-        time and not kept.
+        time and not kept.  Book snapshots, one for each instant asked for,
+        are kept only for the 8 most recently used keys; the oldest is
+        dropped and rebuilt if asked for again.
         """
         try:
-            return self._kept[key]
+            value = self._kept[key]
         except KeyError:
             pass
         except TypeError:
             return build()
+        else:
+            if _is_book_key(key):
+                self._kept[key] = self._kept.pop(key)
+            return value
         value = self._kept[key] = build()
+        if _is_book_key(key):
+            books = [k for k in self._kept if _is_book_key(k)]
+            for old in books[:-_BOOKS_KEPT]:
+                del self._kept[old]
         return value
 
     def tables(self) -> dict[str, pd.DataFrame]:
@@ -481,7 +497,8 @@ class PipelineResult:
         The snapshot :func:`~ob_analytics.book.order_book` returns for the
         same arguments.  One snapshot is kept for each set of arguments, so a
         second call for the same instant costs nothing.  A call for a new
-        instant rebuilds the book.
+        instant rebuilds the book.  Only the 8 most recently used snapshots
+        are kept.
 
         Parameters
         ----------

@@ -179,6 +179,11 @@ side of the book. Its width in basis points is
 [`PipelineConfig.depth_bps`](api/config.md#ob_analytics.config.PipelineConfig)
 and the number of bins is `depth_bins`.
 
+**Depth bands**
+: The size resting in each depth bin over time, one column per bin and side.
+Computed by `depth_bands`, and drawn by the `depth_bands` plot concept, which
+stacks one band per depth bin.
+
 **Micro-price**
 : The mid-price weighted by the size resting on the opposite side. Named
 `micro_price`.
@@ -383,6 +388,7 @@ with the regression DataFrame, a bootstrap confidence interval, and a
 (all sells) to `+1` (all buys). A short-horizon proxy for directional
 pressure. Computed by `trade_imbalance`, or by
 `trade_imbalance_by_window` for several trailing windows at once.
+On a bar it is `signed_volume / volume` for that bar.
 
 ## Bars
 
@@ -510,10 +516,6 @@ between two book snapshots.
 looks forward, so it is not a feature and the table does not hold one: build
 one with a negative shift.
 
-**Trade imbalance**
-: The signed share of a bar's volume, `signed_volume / volume`, from `-1`
-(every trade a sell) to `+1` (every trade a buy).
-
 **Realized volatility**
 : The standard deviation of returns over a trailing window. Per bar rather
 than annualized: only time bars span equal amounts of time, so there is no
@@ -606,6 +608,13 @@ segment.
 : The `meta.json` a capture writes beside each segment's files. It says which
 source made the capture, what that source declares, and the instrument's tick
 and lot size. Typed `CaptureRecord`, read with `read_record`.
+
+**Reading source**
+: The offline source that reads a capture's files back: `depth_csv` for an L2
+capture (ccxt, Kalshi, cryptofeed L2), `bitstamp` for an L3 one (Bitstamp,
+Kraken, cryptofeed L3). A live source declares it as
+`replay_source`, and the capture record keeps it, so `process` and `audit`
+need no `--source` for a capture.
 
 **Origin**
 : Which part of a capture wrote a row: `snapshot` (the opening book),

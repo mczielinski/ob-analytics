@@ -12,8 +12,8 @@ depth metrics, and visualize market microstructure. It reads Bitstamp CSV,
 [LOBSTER](https://lobsterdata.com/) message and orderbook files, Databento
 market-by-order (DBN) files, and price-level (L2) depth CSV. It can also
 capture live data from Bitstamp, from Kalshi's WebSocket feed (with your
-Kalshi API key), from any venue that [CCXT](https://github.com/ccxt/ccxt)
-supports, and from the venues of
+Kalshi API key), from Kraken's level 3 feed (with a Kraken API key), from any venue that
+[CCXT](https://github.com/ccxt/ccxt) supports, and from the venues of
 [cryptofeed](https://github.com/bmoscon/cryptofeed).
 
 > Ported from the R
@@ -46,7 +46,7 @@ Optional extras:
 pip install "ob-analytics[interactive]"   # Plotly figures
 pip install "ob-analytics[bokeh]"         # Bokeh figures (nine of the plots)
 pip install "ob-analytics[databento]"     # read Databento DBN files
-pip install "ob-analytics[live]"          # live Bitstamp capture (websockets)
+pip install "ob-analytics[live]"          # live Bitstamp and Kraken capture (websockets; Kraken needs a key)
 pip install "ob-analytics[kalshi]"        # live Kalshi capture from its WebSocket (needs a key)
 pip install "ob-analytics[ccxt]"          # live L2 capture from CCXT venues
 pip install "ob-analytics[cryptofeed]"    # live L2 or L3 capture through cryptofeed
@@ -156,7 +156,7 @@ records every gap in `manifest.json`:
 ob-analytics capture bitstamp --pair btcusd -o ./capture --minutes 30
 ```
 
-`ob-analytics capture --list` shows live-capable sources: `bitstamp`, `ccxt`
+`ob-analytics capture --list` shows live-capable sources: `bitstamp`, `kraken` (needs a key), `ccxt`
 (with `--venue`, for example `binance`, `coinbase`, `kalshi` or `polymarket`) and
 `cryptofeed`. `ob-analytics sources` lists every source, file or live. Add new ones by
 giving a `Source` the `LiveSource` capability and registering it with

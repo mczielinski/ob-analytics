@@ -571,7 +571,7 @@ CONCEPTS: tuple[Concept, ...] = (
         },
         "Cancellations",
         "Pulled orders: every cancellation as how-long-it-rested vs "
-        "how-far-from-the-touch-it-sat, sized by volume. A price level has no "
+        "how-far-from-the-touch-it-sat, counted per cell. A price level has no "
         "order identity, so this needs per-order events.",
     ),
     Concept(

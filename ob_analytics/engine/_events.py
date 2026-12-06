@@ -98,14 +98,14 @@ class OrderEvents:
         pre-tick frame also works — the engine only ever compares and subtracts
         prices.
     volume : numpy.ndarray
-        The order's outstanding size **after** the event (``float64``), per the
+        The order's outstanding size **after** the event (``int64`` lots), per the
         schema's volume contract.
     direction : numpy.ndarray
         :class:`Direction` codes.
     action : numpy.ndarray
         :class:`Action` codes.
     fill : numpy.ndarray or None
-        Quantity executed at this event (``float64``), 0 when nothing traded.
+        Quantity executed at this event (``int64`` lots), 0 when nothing traded.
         Required by :func:`~ob_analytics.engine.order_lifecycles`; ignored by
         the other reconstructions.
     is_market : numpy.ndarray or None
