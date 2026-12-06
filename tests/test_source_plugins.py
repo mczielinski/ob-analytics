@@ -34,7 +34,7 @@ class FakeSource:
     feed_type = FeedType.MATCHED_BOOK
     settings_class: ClassVar[type[SourceSettings]] = SourceSettings
 
-    def __init__(self, settings: SourceSettings | None = None) -> None:
+    def __init__(self, *, settings: SourceSettings | None = None) -> None:
         self.settings = SourceSettings.resolve(settings, source=self.name)
 
     def create_loader(self, config: PipelineConfig, ctx: RunContext):

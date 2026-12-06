@@ -44,7 +44,8 @@ documentation only.
 
 **Functions and classes**
 
-- Public functions take and return pandas DataFrames.
+- Public functions take pandas DataFrames and return a DataFrame, or a
+  result object whose tables are DataFrames.
   `PipelineResult.to_arrow()` and `PipelineResult.to_polars()` are a
   convenience over the same tables, not a second supported frame type.
 - `Pipeline`, `PipelineConfig` and `PipelineResult`, with their public
@@ -53,10 +54,18 @@ documentation only.
 - The analysis functions the package root exports, such as `order_book`,
   `vpin`, `kyle_lambda`, `trade_imbalance`, `bars`, `features` and
   `transaction_costs`, and the result types they return (`BookSnapshot`,
-  `VpinResult`, `KyleLambdaResult`, `CostSummary`).
+  `VpinResult`, `KyleLambdaResult`, `CostSummary`, `FeaturesResult`,
+  `IcebergResult`, `HiddenTradesResult`).
 - The rule for arguments: input tables are positional, and every setting
   after them is keyword-only. A parameter is named `quotes` when the function
   reads only the touch, and `depth_summary` when it reads the depth bins too.
+- The rule for side results: a value a function computes beside its table
+  (a count, an estimate, a list of what it left out) is a field of a result
+  object, with the table in its `table` field, and is never kept only in the
+  table's `attrs`, which pandas drops on a merge, a concat or a groupby. A
+  setting the table was built with, such as a bar rule, may be echoed there.
+  `detect_sequence_gaps` does not follow this rule yet: its counts are in
+  the table's `attrs`.
 - `display_result` and `PipelineResult.display()`.
 - `plot`, `plot_result`, `PipelineResult.plot` and `available_concepts`, the
   plot concept names, and the levels each concept is drawn at.
@@ -87,8 +96,9 @@ documentation only.
   `ob_analytics.writers`, `ob_analytics.metrics`, `ob_analytics.features`,
   `ob_analytics.bar_rules`, `ob_analytics.plot_backends`). A plug-in may need
   changes in a minor release.
-- **The gallery.** `generate_gallery`, `build_gallery_model`, `PlotSpec`,
-  `GalleryModel` and the `*_card` functions.
+- **The gallery.** `generate_gallery`, `PipelineResult.gallery()`,
+  `build_gallery_model`, `PlotSpec`, `GalleryModel` and the `*_card`
+  functions.
 - **The order-book engine** (`ob_analytics.engine`).
 - **Live capture** (`ob_analytics.live`): the source and settings classes and
   `run_capture`. The capture folder they write is promised (see above).

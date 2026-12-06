@@ -502,10 +502,12 @@ class TestPerOrderFunctionsRefuseL2:
             pytest.param(lambda r: queue_positions(r.events), id="queue"),
             pytest.param(lambda r: queue_age_grid(r.events), id="queue_age"),
             pytest.param(
-                lambda r: hidden_trades(r.events, r.trades, r.depth_summary),
+                lambda r: hidden_trades(r.events, r.trades, r.depth_summary).table,
                 id="hidden_trades",
             ),
-            pytest.param(lambda r: detect_icebergs(r.events, r.trades), id="icebergs"),
+            pytest.param(
+                lambda r: detect_icebergs(r.events, r.trades).table, id="icebergs"
+            ),
             pytest.param(
                 lambda r: iceberg_slices(r.events, r.trades), id="iceberg_slices"
             ),

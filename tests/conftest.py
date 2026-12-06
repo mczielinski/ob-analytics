@@ -1147,7 +1147,7 @@ def hidden_trade_rows() -> pd.DataFrame:
             "maker_event_id": [100, 200],
         }
     )
-    return hidden_trades(maker_events, trades, depth_summary)
+    return hidden_trades(maker_events, trades, depth_summary).table
 
 
 @pytest.fixture

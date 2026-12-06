@@ -42,7 +42,7 @@ class FakePluginSource:
     feed_type = FeedType.MATCHED_BOOK
     settings_class: ClassVar[type[SourceSettings]] = FakePluginSettings
 
-    def __init__(self, settings: FakePluginSettings | None = None) -> None:
+    def __init__(self, *, settings: FakePluginSettings | None = None) -> None:
         self.settings = FakePluginSettings.resolve(settings, source=self.name)
 
     async def snapshot(self, config: Any) -> AsyncIterator[dict[str, Any]]:
@@ -68,5 +68,5 @@ class ClashingSource(FakePluginSource):
     name = "clashing"
     settings_class: ClassVar[type[SourceSettings]] = ClashingSettings
 
-    def __init__(self, settings: ClashingSettings | None = None) -> None:
+    def __init__(self, *, settings: ClashingSettings | None = None) -> None:
         self.settings = ClashingSettings.resolve(settings, source=self.name)

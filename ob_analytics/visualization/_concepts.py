@@ -192,8 +192,8 @@ class Binding:
     kwargs: dict[str, Any]
 
 
-#: Binds a face's data from a scene that has what the face needs.
-Binder = Callable[[Scene], Binding]
+#: Binds a face's data, from a scene or, for a level-less face, the result.
+Binder = Callable[[Any], Binding]
 
 
 @dataclass(frozen=True)
@@ -207,9 +207,11 @@ class Face:
     needs : Needs or None
         The data the face reads from a run.  ``None`` exactly when *bind* is.
     bind : callable or None
-        How the gallery binds the face's data from a :class:`Scene` that has
-        what *needs* says.  ``None`` for a face the gallery does not build
-        itself: a metric (it has its own card) or a plot drawn only by
+        How the face's data is bound.  A face with a level binds it from a
+        :class:`Scene` that has what *needs* says, for the gallery.  A
+        level-less face binds it from the result, for
+        :func:`~ob_analytics.visualization.plot_result`.  ``None`` for a face
+        neither builds: a metric (it has its own card) or a plot drawn only by
         :func:`~ob_analytics.visualization.plot`.
     points : int
         The face's point budget: the most data points its figure holds.  A
@@ -501,6 +503,30 @@ def _hidden_executions(s: Scene) -> Binding:
     return _bound(
         _data.prepare_hidden_executions_data, events=s.events, trades=s.trades
     )
+
+
+def _bars(result: Any) -> Binding:
+    """Bind the bars face from a result's own :meth:`bars`, in display units.
+
+    A level-less face is bound from the result itself by
+    :func:`~ob_analytics.visualization.plot_result`, not from a scene, and
+    the gallery does not build it.  Each keyword :meth:`bars` takes goes to
+    it, and the others go to the prepare step.
+    """
+    import inspect
+
+    from ob_analytics.display import display_result
+
+    def prepare(**kwargs: Any) -> dict:
+        takes = inspect.signature(result.bars).parameters
+        settings = {k: v for k, v in kwargs.items() if k in takes}
+        rest = {k: v for k, v in kwargs.items() if k not in takes}
+        table = display_result(
+            result.bars(**settings), table="bars", config=result.config
+        )
+        return _data.prepare_bars_data(table, **rest)
+
+    return _bound(prepare)
 
 
 # How the depth heatmap picks its levels, said in its note.
@@ -795,7 +821,6 @@ CONCEPTS: tuple[Concept, ...] = (
             ("time_series", 10_000),
             ("l1_ticker", 40_000),
             ("book_signals", 100_000),
-            ("bars", 10_000),
             ("vpin", 5_000),
             ("trade_imbalance", 10_000),
             ("transaction_costs", 10_000),
@@ -805,6 +830,13 @@ CONCEPTS: tuple[Concept, ...] = (
             ("amihud", 5_000),
             ("roll_spread", 5_000),
         )
+    ),
+    Concept(
+        "bars",
+        {None: Face(_MPL_PLOTLY, Needs(("trades",)), _bars, points=10_000)},
+        "Bars",
+        "The trades resampled into bars: a candle per bar over a signed-volume "
+        "strip. plot_result draws it from result.bars().",
     ),
 )
 

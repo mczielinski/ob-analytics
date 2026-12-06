@@ -81,7 +81,7 @@ class TestDetectIcebergs:
         s.add(3, 9_000, "deleted", 100)  # cancelled: the chain ends
         events, trades = s.frames()
 
-        det = detect_icebergs(events, trades)
+        det = detect_icebergs(events, trades).table
         det_slices = iceberg_slices(events, trades)
 
         assert len(det) == 1
@@ -119,7 +119,7 @@ class TestDetectIcebergs:
         s.add(c, 9_000, "deleted", 100)
         events, trades = s.frames()
 
-        det = detect_icebergs(events, trades)
+        det = detect_icebergs(events, trades).table
         det_slices = iceberg_slices(events, trades)
 
         assert len(det) == 1
@@ -141,7 +141,7 @@ class TestDetectIcebergs:
         s.add(2, 1_100, "created", 100)
         events, trades = s.frames()
 
-        assert detect_icebergs(events, trades).empty
+        assert detect_icebergs(events, trades).table.empty
 
     def test_filled_aggressor_is_not_a_slice(self):
         # Order 1 crossed and was filled to zero as the taker, not the maker.
@@ -151,7 +151,7 @@ class TestDetectIcebergs:
         s.add(2, 100, "created", 50, side="bid")
         events, trades = s.frames()
 
-        assert detect_icebergs(events, trades).empty
+        assert detect_icebergs(events, trades).table.empty
 
     def test_refill_later_than_max_delay_is_ignored(self):
         s = _Stream()
@@ -160,7 +160,7 @@ class TestDetectIcebergs:
         s.add(2, 3_000, "created", 100)  # 2 ms later
         events, trades = s.frames()
 
-        assert detect_icebergs(events, trades).empty
+        assert detect_icebergs(events, trades).table.empty
         found_slices = iceberg_slices(events, trades, max_delay="5ms")
         assert found_slices["id"].tolist() == [1, 2]
 
@@ -172,7 +172,7 @@ class TestDetectIcebergs:
         s.add(3, 1_100, "created", 100, side="bid")
         events, trades = s.frames()
 
-        assert detect_icebergs(events, trades).empty
+        assert detect_icebergs(events, trades).table.empty
 
     def test_new_order_is_matched_to_the_peak_it_equals(self):
         # Two peaks filled by one sweep; only the 30-lot one refills.
@@ -184,7 +184,7 @@ class TestDetectIcebergs:
         s.add(3, 1_200, "created", 30)
         events, trades = s.frames()
 
-        det = detect_icebergs(events, trades)
+        det = detect_icebergs(events, trades).table
         det_slices = iceberg_slices(events, trades)
         assert det_slices["id"].tolist() == [2, 3]
         assert det["confidence"].tolist() == ["medium"]
@@ -196,7 +196,7 @@ class TestDetectIcebergs:
         s.add(2, 1_200, "created", 60)
         events, trades = s.frames()
 
-        det = detect_icebergs(events, trades)
+        det = detect_icebergs(events, trades).table
         assert det["confidence"].tolist() == ["low"]
         assert det["same_size_refills"].tolist() == [0]
 
@@ -210,7 +210,7 @@ class TestDetectIcebergs:
         s.add(2, 10_000, "created", 100)
         events, trades = s.frames()
 
-        found = detect_icebergs(events, trades, max_delay="1s")
+        found = detect_icebergs(events, trades, max_delay="1s").table
 
         assert found.empty
 
@@ -221,7 +221,7 @@ class TestDetectIcebergs:
         s.add(1, 1_000, "changed", 0, 100, maker=True)
         events, trades = s.frames()
 
-        found = detect_icebergs(events, trades)
+        found = detect_icebergs(events, trades).table
         found_slices = iceberg_slices(events, trades)
 
         assert found_slices["id"].tolist() == [1, 2]
@@ -234,7 +234,7 @@ class TestDetectIcebergs:
         s.add(2, 1_200, "created", 100)
         events, trades = s.frames()
 
-        found = detect_icebergs(events, trades)
+        found = detect_icebergs(events, trades).table
         found_slices = iceberg_slices(events, trades)
 
         assert found["peak"].isna().tolist() == [True]
@@ -251,7 +251,7 @@ class TestDetectIcebergs:
         s.add(2, 9_000, "deleted", 0.5)
         events, trades = s.frames()
 
-        found = detect_icebergs(events, trades)
+        found = detect_icebergs(events, trades).table
         found_slices = iceberg_slices(events, trades)
 
         assert found["peak"].tolist() == [0.5]
@@ -263,14 +263,14 @@ class TestDetectIcebergs:
         s.add(2, 1_200, "created", 100)
         events, trades = s.frames()
 
-        assert detect_icebergs(events, trades).empty
+        assert detect_icebergs(events, trades).table.empty
 
     def test_empty_result_keeps_its_columns(self):
         s = _Stream()
         s.add(1, 0, "created", 100)
         events, trades = s.frames()
 
-        det = detect_icebergs(events, trades)
+        det = detect_icebergs(events, trades).table
         det_slices = iceberg_slices(events, trades)
         assert "confidence" in det.columns
         assert "delay_s" in det_slices.columns
@@ -353,7 +353,7 @@ class TestOrderIdsDoNotMatter:
         def detect(orders_csv):
             events = BitstampLoader().load(orders_csv)
             linked = BitstampTradeReader().load(events, orders_csv)
-            return detect_icebergs(events, linked), iceberg_slices(events, linked)
+            return detect_icebergs(events, linked).table, iceberg_slices(events, linked)
 
         expected, expected_slices = detect(bitstamp_sample_dir / "orders.csv.gz")
         got, got_slices = detect(tmp_path / "orders.csv")
@@ -394,7 +394,7 @@ class TestHiddenTrades:
         summary = _summary([(0, 100, 104)])
         trades = _trade_frame([(10, 102), (20, 104), (30, 100)])
 
-        out = hidden_trades(UNNAMED_EVENTS, trades, summary)
+        out = hidden_trades(UNNAMED_EVENTS, trades, summary).table
 
         assert out.index.tolist() == [0]
         assert out["best_bid_price"].tolist() == [100]
@@ -405,13 +405,13 @@ class TestHiddenTrades:
         summary = _summary([(0, 100, 104), (10, 100, 106)])
         trades = _trade_frame([(10, 104)])
 
-        assert hidden_trades(UNNAMED_EVENTS, trades, summary).empty
+        assert hidden_trades(UNNAMED_EVENTS, trades, summary).table.empty
 
     def test_one_sided_or_crossed_book_flags_nothing(self):
         summary = _summary([(0, 0, 104), (10, 105, 104)])
         trades = _trade_frame([(5, 50), (15, 104)])
 
-        assert hidden_trades(UNNAMED_EVENTS, trades, summary).empty
+        assert hidden_trades(UNNAMED_EVENTS, trades, summary).table.empty
 
     def test_an_unreadable_spread_is_not_replaced_by_an_older_one(self):
         # The bid side emptied at t=5.  The spread at t=0 no longer stood, so
@@ -419,20 +419,20 @@ class TestHiddenTrades:
         summary = _summary([(0, 100, 104), (5, 0, 104)])
         trades = _trade_frame([(10, 102)])
 
-        assert hidden_trades(UNNAMED_EVENTS, trades, summary).empty
+        assert hidden_trades(UNNAMED_EVENTS, trades, summary).table.empty
 
     def test_trade_before_any_book_flags_nothing(self):
         summary = _summary([(10, 100, 104)])
         trades = _trade_frame([(5, 102)])
 
-        assert hidden_trades(UNNAMED_EVENTS, trades, summary).empty
+        assert hidden_trades(UNNAMED_EVENTS, trades, summary).table.empty
 
     def test_input_order_and_index_are_kept(self):
         summary = _summary([(0, 100, 104)])
         trades = _trade_frame([(30, 101), (10, 104), (20, 103)])
         trades.index = [7, 8, 7]
 
-        out = hidden_trades(UNNAMED_EVENTS, trades, summary)
+        out = hidden_trades(UNNAMED_EVENTS, trades, summary).table
 
         assert out["price"].tolist() == [101, 103]
         assert out.index.tolist() == [7, 7]
@@ -448,7 +448,7 @@ class TestHiddenTrades:
         summary.loc[0, ["best_bid_price", "best_ask_price"]] = [100.5, 104.5]
         trades = _trade_frame([(10, 102.75)])
 
-        out = hidden_trades(UNNAMED_EVENTS, trades, summary)
+        out = hidden_trades(UNNAMED_EVENTS, trades, summary).table
 
         assert out["best_bid_price"].dtype == np.float64
         assert out["best_ask_price"].dtype == np.float64
@@ -463,8 +463,8 @@ class TestHiddenTrades:
         trades = _trade_frame([(30, 104)])
         trades["maker_event_id"] = pd.array([5], dtype="Int64")
 
-        assert hidden_trades(events, trades, summary).empty
-        assert len(hidden_trades(UNNAMED_EVENTS, trades, summary)) == 1
+        assert hidden_trades(events, trades, summary).table.empty
+        assert len(hidden_trades(UNNAMED_EVENTS, trades, summary).table) == 1
 
     def test_book_is_read_just_before_the_maker_fill_at_one_instant(self):
         # At t=10 the maker was placed at 104 (event 4) and filled (event 5).
@@ -476,7 +476,7 @@ class TestHiddenTrades:
         trades = _trade_frame([(10, 104)])
         trades["maker_event_id"] = pd.array([5], dtype="Int64")
 
-        assert hidden_trades(events, trades, summary).empty
+        assert hidden_trades(events, trades, summary).table.empty
 
     def test_no_trades_returns_an_empty_frame(self):
         # Pipeline tables are tz-aware UTC nanoseconds; set both sides to it,
@@ -486,7 +486,7 @@ class TestHiddenTrades:
         trades = _trade_frame([])
         trades["timestamp"] = trades["timestamp"].astype("datetime64[ns, UTC]")
 
-        out = hidden_trades(UNNAMED_EVENTS, trades, summary)
+        out = hidden_trades(UNNAMED_EVENTS, trades, summary).table
 
         assert out.empty
         assert {"best_bid_price", "best_ask_price"} <= set(out.columns)
@@ -503,9 +503,9 @@ class TestHiddenTrades:
 @pytest.mark.parametrize(
     "call",
     [
-        pytest.param(lambda e, t, s: detect_icebergs(e, t), id="detect_icebergs"),
+        pytest.param(lambda e, t, s: detect_icebergs(e, t).table, id="detect_icebergs"),
         pytest.param(lambda e, t, s: iceberg_slices(e, t), id="iceberg_slices"),
-        pytest.param(lambda e, t, s: hidden_trades(e, t, s), id="hidden_trades"),
+        pytest.param(lambda e, t, s: hidden_trades(e, t, s).table, id="hidden_trades"),
         pytest.param(
             lambda e, t, s: detect_stale_orders(e, t), id="detect_stale_orders"
         ),
@@ -548,7 +548,7 @@ def test_hidden_trades_matches_lobster_type_5(tmp_path):
         source=LobsterSource(), ctx=RunContext(trading_date="2012-06-21")
     ).run(_write_lobster(tmp_path))
 
-    flagged = hidden_trades(result.events, result.trades, result.depth_summary)
+    flagged = hidden_trades(result.events, result.trades, result.depth_summary).table
 
     events = result.events
     hidden_eids = set(events.loc[events["raw_event_type"] == 5, "event_id"])

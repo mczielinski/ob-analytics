@@ -1225,7 +1225,7 @@ class BitstampSource:
     grid = InstrumentGrid()
     settings_class: ClassVar[type[SourceSettings]] = SourceSettings
 
-    def __init__(self, settings: SourceSettings | None = None) -> None:
+    def __init__(self, *, settings: SourceSettings | None = None) -> None:
         self.settings = SourceSettings.resolve(settings, source=self.name)
         # The live WebSocket engine, built on first live use so snapshot →
         # stream → shutdown share one connection and order-book state.

@@ -346,7 +346,9 @@ class TestSigning:
     def test_a_file_that_is_not_a_key_is_refused_without_quoting_it(self):
         text = "not a key but a secret-looking line"
         source = KalshiSource(
-            KalshiSettings(api_key_id=SecretStr(KEY_ID), private_key=SecretStr(text))
+            settings=KalshiSettings(
+                api_key_id=SecretStr(KEY_ID), private_key=SecretStr(text)
+            )
         )
         with pytest.raises(ConfigError, match="KALSHI_PRIVATE_KEY_PATH") as info:
             source.preflight()
@@ -420,7 +422,7 @@ class TestSubscribe:
             monkeypatch,
             [{"type": "error", "id": 1, "msg": {"code": 8, "msg": "Unknown market"}}],
         )
-        source = KalshiSource(settings)
+        source = KalshiSource(settings=settings)
 
         async def collect():
             return [
@@ -437,7 +439,7 @@ class TestSubscribe:
     def test_trades_before_the_opening_book_are_skipped(self, monkeypatch, settings):
         snapshot = next(f for f in _frames() if f["type"] == "orderbook_snapshot")
         _fake_venue(monkeypatch, [_trade(1), snapshot])
-        source = KalshiSource(settings)
+        source = KalshiSource(settings=settings)
 
         async def collect():
             return [
@@ -458,7 +460,7 @@ def capture(monkeypatch, tmp_path, ed_key, settings) -> tuple[Path, _FakeConnect
     connect = _fake_venue(monkeypatch, _frames())
     out = tmp_path / "cap"
     config = CaptureConfig(pair=TICKER, out_dir=out, minutes=0.02)
-    asyncio.run(run_capturer(KalshiSource(settings), config))
+    asyncio.run(run_capturer(KalshiSource(settings=settings), config))
     return out, connect
 
 

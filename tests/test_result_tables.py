@@ -14,6 +14,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -97,7 +98,17 @@ class TestAccessorsBuildOnce:
         first = fresh.features(rule="tick", threshold=5, include=["spread"])
         assert fresh.features(rule="tick", threshold=5, include=("spread",)) is first
         assert counter.calls == 1
-        assert list(first.attrs["features"]) == ["spread"]
+        assert first.features == ("spread",)
+
+    def test_display_features_are_in_display_units(self, fresh) -> None:
+        raw = fresh.features(rule="tick", threshold=5, include=["price"]).table
+        shown = fresh.display().features(rule="tick", threshold=5, include=["price"])
+        assert shown.features == ("price",)
+        assert shown.table["close"].dtype.kind == "f"
+        assert np.allclose(
+            shown.table["close"].to_numpy(dtype=float),
+            raw["close"].to_numpy(dtype=float) * fresh.config.tick_size,
+        )
 
     def test_tables_match_the_functions(self, fresh) -> None:
         from ob_analytics import order_book, order_lifecycles, queue_positions

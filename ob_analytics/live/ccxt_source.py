@@ -394,7 +394,7 @@ class CcxtSource:
     replay_source = "depth_csv"
     settings_class: ClassVar[type[SourceSettings]] = CcxtSettings
 
-    def __init__(self, settings: CcxtSettings | None = None) -> None:
+    def __init__(self, *, settings: CcxtSettings | None = None) -> None:
         self.settings = CcxtSettings.resolve(settings, source=self.name)
         self._exchange: Any = None
         self._symbol: str = ""

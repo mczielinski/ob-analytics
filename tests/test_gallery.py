@@ -330,6 +330,37 @@ class TestGenerateGallery:
         assert (tmp_path / "plotly" / "stub.L2.html").exists()
         assert (tmp_path / "matplotlib" / "stub.L2.png").exists()
 
+    def test_result_gallery_passes_its_settings_on(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from ob_analytics import PipelineConfig
+        from ob_analytics.pipeline import PipelineResult
+        from ob_analytics.visualization import gallery
+
+        calls: list[tuple] = []
+
+        def fake(result, output_dir, **settings):
+            calls.append((result, output_dir, settings))
+            return Path(output_dir) / "index.html"
+
+        monkeypatch.setattr(gallery, "generate_gallery", fake)
+        result = PipelineResult(
+            events=pd.DataFrame(),
+            trades=pd.DataFrame(),
+            depth=pd.DataFrame(),
+            depth_summary=pd.DataFrame(),
+            config=PipelineConfig(),
+        )
+        path = result.gallery(tmp_path, view="l3", backends=["matplotlib"])
+        assert path == tmp_path / "index.html"
+        ((got, out, settings),) = calls
+        assert got is result and out == tmp_path
+        assert settings == {
+            "view": "l3",
+            "backends": ["matplotlib"],
+            "title": "ob-analytics Plot Gallery",
+        }
+
     def test_default_backends_prefer_plotly(self, tmp_path: Path) -> None:
         path = generate_gallery(result=None, output_dir=tmp_path, model=self._model())
         body = path.read_text(encoding="utf-8").split("<body>", 1)[1]
@@ -940,7 +971,7 @@ class TestBuildGalleryModel:
         assert makers.notna().all() and (makers != HIDDEN_ORDER_ID).all()
         full_hidden = find_hidden_trades(
             result.events, result.trades, result.depth_summary
-        )
+        ).table
         assert full_hidden.empty
         overlay = _overlay(result)
         assert overlay["hidden_trades"].empty

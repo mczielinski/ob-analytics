@@ -40,6 +40,8 @@ worked example and a baseline model, and
 
 ::: ob_analytics.features.features
 
+::: ob_analytics.features.FeaturesResult
+
 ::: ob_analytics.features.register_feature
 
 ::: ob_analytics.features.list_features

@@ -30,6 +30,7 @@ precision.
 from __future__ import annotations
 
 from collections import deque
+from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
@@ -42,6 +43,8 @@ from ob_analytics.trade_sign import quote_before
 
 __all__ = [
     "ICEBERG_MAX_DELAY",
+    "HiddenTradesResult",
+    "IcebergResult",
     "detect_icebergs",
     "hidden_trades",
     "iceberg_slices",
@@ -79,12 +82,63 @@ _SLICE_COLUMNS = ["iceberg", "slice", "id", "timestamp", "volume", "fill", "dela
 _CONFIDENCE = pd.CategoricalDtype(["low", "medium", "high"], ordered=True)
 
 
+@dataclass(frozen=True)
+class IcebergResult:
+    """Result of :func:`detect_icebergs`: the icebergs and how many could be.
+
+    Attributes
+    ----------
+    table : pandas.DataFrame
+        One row per suspected iceberg.  :func:`detect_icebergs` lists the
+        columns.  ``table.attrs["max_delay"]`` is the wait used.
+    n_filled_out : int
+        How many visible orders were filled out, so how many could have been
+        refilled.
+
+    The table has no contract in :data:`~ob_analytics.schemas.TABLES`, so
+    :func:`~ob_analytics.display.display_result` does not convert it.  Its
+    prices and sizes are in the units of the input tables: pass the tables of
+    :meth:`~ob_analytics.pipeline.PipelineResult.display` to have them in the
+    quote currency and the instrument's units.
+    """
+
+    table: pd.DataFrame
+    n_filled_out: int
+
+
+@dataclass(frozen=True)
+class HiddenTradesResult:
+    """Result of :func:`hidden_trades`: the trades inside the spread, and of how many.
+
+    Attributes
+    ----------
+    table : pandas.DataFrame
+        The trades that printed inside the spread.  :func:`hidden_trades`
+        lists the columns.
+    n_trades : int
+        How many trades were read.
+    n_readable : int
+        How many of them had a readable spread to compare with, so
+        ``len(table) / n_readable`` is the share that printed inside it.
+
+    The table has no contract in :data:`~ob_analytics.schemas.TABLES`, so
+    :func:`~ob_analytics.display.display_result` does not convert it.  Its
+    prices and sizes are in the units of the input tables: pass the tables of
+    :meth:`~ob_analytics.pipeline.PipelineResult.display` to have them in the
+    quote currency and the instrument's units.
+    """
+
+    table: pd.DataFrame
+    n_trades: int
+    n_readable: int
+
+
 def detect_icebergs(
     events: pd.DataFrame,
     trades: pd.DataFrame,
     *,
     max_delay: str | pd.Timedelta = ICEBERG_MAX_DELAY,
-) -> pd.DataFrame:
+) -> IcebergResult:
     """Find suspected iceberg orders from the refills they leave behind.
 
     A slice is *filled out* when its last fill as a maker leaves it with
@@ -110,9 +164,9 @@ def detect_icebergs(
 
     Returns
     -------
-    pandas.DataFrame
-        One row per suspected iceberg, in order of ``timestamp_start``, empty
-        with its columns when none is found:
+    IcebergResult
+        Its ``table`` has one row per suspected iceberg, in order of
+        ``timestamp_start``, empty with its columns when none is found:
 
         - ``iceberg`` — number of the iceberg, from 1.
         - ``direction``, ``price`` — the side and price level it rested at.
@@ -133,9 +187,9 @@ def detect_icebergs(
           every one matches the displayed size, ``medium`` when at least one
           does, ``low`` otherwise.  An ordered categorical.
 
-        ``attrs`` holds the summary: ``max_delay`` (the wait used) and
-        ``n_filled_out`` (how many visible orders were filled out, so how many
-        could have been refilled).
+        The table's ``attrs`` holds ``max_delay``, the wait used.  The
+        result's ``n_filled_out`` says how many visible orders were filled
+        out, so how many could have been refilled.
 
     Raises
     ------
@@ -148,8 +202,7 @@ def detect_icebergs(
         events, trades, max_delay, "detect_icebergs"
     )
     icebergs.attrs["max_delay"] = delay
-    icebergs.attrs["n_filled_out"] = filled_out
-    return icebergs
+    return IcebergResult(icebergs, filled_out)
 
 
 def iceberg_slices(
@@ -413,8 +466,8 @@ def _empty_detection() -> tuple[pd.DataFrame, pd.DataFrame]:
 
 def hidden_trades(
     events: pd.DataFrame, trades: pd.DataFrame, quotes: pd.DataFrame
-) -> pd.DataFrame:
-    """Return the trades that printed strictly inside the visible spread.
+) -> HiddenTradesResult:
+    """Find the trades that printed strictly inside the visible spread.
 
     Each trade is compared with the spread its maker's fill arrived into: the
     last quote strictly before the maker event, in the canonical event order
@@ -448,14 +501,14 @@ def hidden_trades(
 
     Returns
     -------
-    pandas.DataFrame
-        The matching rows of *trades*, index kept, with the standing
-        ``best_bid_price`` and ``best_ask_price`` added, in the dtype of
-        *quotes* (integer ticks on the canonical schema).  ``attrs`` holds
-        the summary: ``n_trades`` (how many trades were read) and ``n_readable``
-        (how many of them had a readable spread to compare with), so
-        ``len(out) / out.attrs["n_readable"]`` is the share that printed inside
-        the spread.
+    HiddenTradesResult
+        Its ``table`` holds the matching rows of *trades*, index kept, with
+        the standing ``best_bid_price`` and ``best_ask_price`` added, in the
+        dtype of *quotes* (integer ticks on the canonical schema).  Its
+        ``n_trades`` says how many trades were read and ``n_readable`` how
+        many of them had a readable spread to compare with, so
+        ``len(result.table) / result.n_readable`` is the share that printed
+        inside the spread.
 
     Raises
     ------
@@ -509,6 +562,4 @@ def hidden_trades(
     out["best_bid_price"] = bid[inside]
     out["best_ask_price"] = ask[inside]
     out = out.astype(quotes[["best_bid_price", "best_ask_price"]].dtypes.to_dict())
-    out.attrs["n_trades"] = len(trades)
-    out.attrs["n_readable"] = int(found.sum())
-    return out
+    return HiddenTradesResult(out, len(trades), int(found.sum()))

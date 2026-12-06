@@ -125,7 +125,7 @@ class CoinbaseSource:
     # The empty base: this source has no settings of its own.
     settings_class: ClassVar[type[SourceSettings]] = SourceSettings
 
-    def __init__(self, settings: SourceSettings | None = None) -> None:
+    def __init__(self, *, settings: SourceSettings | None = None) -> None:
         self.settings = SourceSettings.resolve(settings, source=self.name)
 
     def create_loader(self, config: PipelineConfig, ctx: RunContext) -> CoinbaseLoader:
@@ -236,7 +236,7 @@ class CoinbaseSource:
     name = "coinbase"
     settings_class: ClassVar[type[SourceSettings]] = CoinbaseSettings
 
-    def __init__(self, settings: CoinbaseSettings | None = None) -> None:
+    def __init__(self, *, settings: CoinbaseSettings | None = None) -> None:
         self.settings = CoinbaseSettings.resolve(settings, source=self.name)
 
     # ... the members from the skeleton above
@@ -978,7 +978,7 @@ register_feature(CloseLocationFeature())
 ```
 
 ```python
-features(result.trades, result.depth_summary, rule="volume", threshold=0.5)["close_location"]
+features(result.trades, result.depth_summary, rule="volume", threshold=0.5).table["close_location"]
 ```
 
 It is measured with the built-in ten and its column lands after theirs. Name

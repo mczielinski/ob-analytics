@@ -89,6 +89,21 @@ not written by default, but they follow a fixed shape and you can save them with
 The features table (`features`) has no fixed shape: its columns follow the
 features you ask for.
 
+Other public functions also return tables, and these have no contract in
+`schemas.TABLES`. Their columns are given only in each function's docstring,
+and they can change between releases. They are the features table; the VPIN
+table (`vpin(...).table`), the Kyle lambda table (`kyle_lambda(...).table`),
+`trade_imbalance`, `trade_imbalance_by_window`, `cumulative_signed_volume`
+and `volume_buckets`; the hidden-liquidity tables `detect_icebergs`,
+`iceberg_slices` and `hidden_trades`; the quality tables
+`detect_stale_orders` and `detect_sequence_gaps`; the order analytics
+`cancelled_orders`, `maker_resting_times`, `order_aggressiveness`,
+`trade_impacts` and `fill_rate_by_distance`; the quote tables `get_spread`,
+`quoted_spread`, `book_signals`, `depth_bands` and `price_level_changes`;
+the cost tables `amihud`, `roll_spread` and `transaction_costs_by_window`;
+`volume_profile`, `bulk_volume_classification`, `queue_age_grid` and
+`aggregate_by_time`.
+
 The code holds the same contracts in
 [`ob_analytics.schemas.TABLES`](api/schemas.md): for each table, its columns in
 order, the pandas dtype of each, and whether the column is a price, a size or

@@ -333,7 +333,7 @@ def _hidden_liquidity_overlay(
         slices = iceberg_slices(raw_result.events, raw_result.trades)
         hidden = find_hidden_trades(
             raw_result.events, raw_result.trades, raw_result.depth_summary
-        )
+        ).table
         tick_size = getattr(raw_result.config, "tick_size", 1.0)
         decimals = getattr(raw_result.config, "price_decimals", None)
 
@@ -496,7 +496,8 @@ def plot_result(
         The name of a registered metric works too; a metric is level-less, so
         *level* does not apply to it.  A metric measures *result* as it is,
         not converted with :func:`~ob_analytics.display.display_result`, and
-        draws what ``result.metric(concept)`` returns.
+        draws what ``result.metric(concept)`` returns.  ``"bars"`` draws
+        ``result.bars()`` in display units.
     level : Level or str, optional
         ``"L2"`` / ``"L3"`` (or a :class:`Level`).  Leave it out when *result*
         has the concept at one level; it is required when *result* has the
@@ -513,7 +514,9 @@ def plot_result(
         Extra keyword arguments merged over the prepare call (e.g.
         ``col_bias=0.1`` for the depth heatmap).  For a metric, each goes to
         its ``compute`` when that names it and to its ``prepare`` otherwise,
-        e.g. ``bucket_volume=5.0, threshold=0.8`` for ``"vpin"``.
+        e.g. ``bucket_volume=5.0, threshold=0.8`` for ``"vpin"``.  For
+        ``"bars"``, each keyword ``result.bars()`` takes goes to it, e.g.
+        ``rule="volume", threshold=0.5``.
 
     Returns
     -------
@@ -550,6 +553,24 @@ def plot_result(
             data["theme"] = theme
         return plot(concept, resolved, backend=backend, ax=ax, **data)
 
+    entry = _concepts.concept(concept)
+    face = None if entry is None else entry.faces.get(None)
+    if face is not None and face.bind is not None and face.needs is not None:
+        if (reason := face.needs.unmet(result)) is not None:
+            raise UnknownNameError(
+                "concept",
+                concept,
+                (),
+                hint=f"It is not built for this result: {reason}.",
+            )
+        resolved = _levels.pick_level(concept, level, backend)
+        _levels.require(concept, resolved, backend)
+        binding = face.bind(result)
+        data = binding.prepare(**{**binding.kwargs, **overrides})
+        if theme is not None:
+            data["theme"] = theme
+        return plot(concept, resolved, backend=backend, ax=ax, **data)
+
     model = build_gallery_model(result)
     concept_map = {c.key: c for c in model.concepts if c.variants}
     unavailable = next((c.unavailable for c in model.concepts if c.key == concept), {})
@@ -562,6 +583,11 @@ def plot_result(
             hint = f"It is not built for this result: {reason}."
         elif unavailable:
             hint = f"It is not built for this result. {_needs_text(unavailable)}"
+        elif face is not None and metric is None:
+            hint = (
+                "A result does not draw it. Prepare it with "
+                f"prepare.{concept}(...) and draw it with plot({concept!r}, ...)."
+            )
         elif built_elsewhere:
             hint = "It is not built for this result."
         else:
@@ -610,6 +636,8 @@ def available_concepts(result: PipelineResult) -> dict[str, list[str]]:
 
     A registered metric is listed too, with an empty level list: a metric is
     level-less, so ``plot_result(result, "amihud")`` takes no ``level=``.
+    So is a level-less concept drawn from the result itself, such as
+    ``"bars"``.
     """
     from ob_analytics.metrics import applicable_metrics
 
@@ -624,6 +652,14 @@ def available_concepts(result: PipelineResult) -> dict[str, list[str]]:
         )
         if drawn:
             concepts[entry.key] = drawn
+        face = entry.faces.get(None)
+        if (
+            face is not None
+            and face.bind is not None
+            and face.needs is not None
+            and face.needs.unmet(result) is None
+        ):
+            concepts[entry.key] = []
     metrics = {m.name: [] for m in applicable_metrics(result) if m.name not in concepts}
     return {**concepts, **metrics}
 

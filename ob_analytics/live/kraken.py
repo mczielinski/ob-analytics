@@ -508,7 +508,7 @@ class KrakenSource:
     replay_source = "bitstamp"
     settings_class: ClassVar[type[SourceSettings]] = KrakenSettings
 
-    def __init__(self, settings: KrakenSettings | None = None) -> None:
+    def __init__(self, *, settings: KrakenSettings | None = None) -> None:
         self.settings = KrakenSettings.resolve(settings, source=self.name)
         self._symbol = ""
         self._depth = self.settings.depth

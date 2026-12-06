@@ -135,7 +135,7 @@ def _check_source_class(name: str, source_cls: Any) -> None:
     ):
         raise TypeError(
             f"{what} must take its settings as a keyword with a default, e.g. "
-            "'def __init__(self, settings: VenueSettings | None = None)'. "
+            "'def __init__(self, *, settings: VenueSettings | None = None)'. "
             'See "A new source" in the ob-analytics extending guide.'
         )
 

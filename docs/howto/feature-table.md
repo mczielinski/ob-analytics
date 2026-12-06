@@ -19,7 +19,7 @@ result = Pipeline().run(sample_csv_path())
 shown = display_result(result)
 trades, depth_summary = shown.trades, shown.depth_summary
 
-table = features(trades, depth_summary, rule="volume", threshold=0.05)
+table = features(trades, depth_summary, rule="volume", threshold=0.05).table
 print(table[["timestamp", "close", "spread_bps", "obi", "trade_imbalance", "vpin"]])
 ```
 
@@ -58,12 +58,13 @@ being independent and identically distributed. The
 [bars how-to](bars.md#activity-bars) explains the five rules.
 
 The cut is recorded, so a table built with a defaulted threshold still says
-what it was built on:
+what it was built on, and the result says which features it measured:
 
 ```python
 table.attrs["bar_rule"]        # 'volume'
 table.attrs["bar_threshold"]   # 0.05
-table.attrs["features"]        # the feature names measured
+features(trades, depth_summary, rule="volume", threshold=0.05).features
+# the feature names measured
 ```
 
 ## What each column measures
@@ -86,7 +87,7 @@ Each column comes from a **feature**. Ten ship with the package:
 Name the ones you want, in the order you want their columns:
 
 ```python
-features(trades, depth_summary, rule="volume", threshold=0.5, include=["spread", "imbalance"])
+features(trades, depth_summary, rule="volume", threshold=0.5, include=["spread", "imbalance"]).table
 # bar, timestamp_start, timestamp, spread, spread_bps, obi, obi_depth
 ```
 
@@ -95,9 +96,8 @@ measured. Without a depth summary the five book features are skipped and the
 table holds the trade features alone:
 
 ```python
-table = features(trades, None, rule="volume", threshold=0.5)
-table.attrs["features_skipped"]
-# ['spread', 'mid_price', 'micro_price', 'imbalance', 'depth']
+features(trades, None, rule="volume", threshold=0.5).skipped
+# ('spread', 'mid_price', 'micro_price', 'imbalance', 'depth')
 ```
 
 Naming a book feature without a depth summary raises instead: an explicit
@@ -192,7 +192,7 @@ model learn from the future:
 ```python
 import numpy as np
 
-table = features(trades, depth_summary, rule="volume", threshold=0.05)
+table = features(trades, depth_summary, rule="volume", threshold=0.05).table
 table["target"] = table["log_return"].shift(-1)
 
 columns = [

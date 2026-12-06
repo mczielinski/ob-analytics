@@ -2269,7 +2269,7 @@ class TestIndependentReserveKeepsChangedOrders:
         from ob_analytics.live import CryptofeedSettings, CryptofeedSource
 
         feed_cls = CryptofeedSource(
-            CryptofeedSettings(exchange="independent_reserve")
+            settings=CryptofeedSettings(exchange="independent_reserve")
         )._exchange_class()
         monkeypatch.setitem(
             Symbols.data,
@@ -2330,7 +2330,7 @@ class TestIndependentReserveKeepsChangedOrders:
 
         stock = EXCHANGE_MAP["INDEPENDENT_RESERVE"]
         feed_cls = CryptofeedSource(
-            CryptofeedSettings(exchange="independent_reserve")
+            settings=CryptofeedSettings(exchange="independent_reserve")
         )._exchange_class()
         assert feed_cls is not stock
         assert issubclass(feed_cls, stock)
@@ -2342,8 +2342,10 @@ class TestIndependentReserveKeepsChangedOrders:
         from ob_analytics.live import CryptofeedSettings, CryptofeedSource
 
         stock = EXCHANGE_MAP["INDEPENDENT_RESERVE"]
-        by_class = CryptofeedSource(CryptofeedSettings(exchange=stock))
-        by_name = CryptofeedSource(CryptofeedSettings(exchange="independent_reserve"))
+        by_class = CryptofeedSource(settings=CryptofeedSettings(exchange=stock))
+        by_name = CryptofeedSource(
+            settings=CryptofeedSettings(exchange="independent_reserve")
+        )
         assert by_class._exchange_class() is by_name._exchange_class()
 
     def test_cancel_after_a_partial_fill_deletes_the_order(self, monkeypatch):
