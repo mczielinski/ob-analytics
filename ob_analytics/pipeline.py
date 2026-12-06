@@ -106,6 +106,7 @@ if TYPE_CHECKING:
     from matplotlib.axes import Axes
 
     from ob_analytics.book import BookSnapshot
+    from ob_analytics.features import FeaturesResult
     from ob_analytics.flow_toxicity import KyleLambdaResult, VpinResult
     from ob_analytics.visualization import PlotTheme
 
@@ -342,12 +343,13 @@ class PipelineResult:
         DataQualitySummary
         """
         declared = self.declarations
+        in_ticks = pd.api.types.is_integer_dtype(self.events["price"])
         return data_quality_summary(
             self.events,
             self.trades,
             feed_type=declared.feed_type,
             depth=self.depth,
-            tick_size=self.config.tick_size,
+            tick_size=self.config.tick_size if in_ticks else 1.0,
             sequence_kind=declared.sequence_kind,
             sequence_restarts=declared.sequence_restarts,
             trade_attribution=declared.trade_attribution,
@@ -579,10 +581,10 @@ class PipelineResult:
         target_bars: int = 50,
         include: Sequence[str] | None = None,
         sign_method: str | None = None,
-    ) -> pd.DataFrame:
-        """Return the feature table of this run: one row per bar.
+    ) -> FeaturesResult:
+        """Return the features of this run: the table and the names measured.
 
-        The table :func:`~ob_analytics.features.features` builds from
+        The result :func:`~ob_analytics.features.features` builds from
         :attr:`trades`, with :attr:`depth_summary` as the book.  It is built
         on the first call for each set of arguments and kept.
 
@@ -593,9 +595,10 @@ class PipelineResult:
 
         Returns
         -------
-        pandas.DataFrame
-            One row per bar, with the columns
-            :func:`~ob_analytics.features.features` describes.
+        FeaturesResult
+            The table, one row per bar with the columns
+            :func:`~ob_analytics.features.features` describes, and the names
+            of the features measured and skipped.
         """
         from ob_analytics.features import features
 
@@ -650,6 +653,40 @@ class PipelineResult:
             ax=ax,
             theme=theme,
             **overrides,
+        )
+
+    def gallery(
+        self,
+        output_dir: str | Path,
+        *,
+        view: str = "both",
+        backends: list[str] | None = None,
+        title: str = "ob-analytics Plot Gallery",
+    ) -> Path:
+        """Write the plot gallery of this result as a standalone HTML page.
+
+        The method form of
+        :func:`ob_analytics.visualization.gallery.generate_gallery`, which
+        takes the same arguments but *model*, e.g.
+        ``result.gallery("out", view="l3")``.
+
+        Parameters
+        ----------
+        output_dir : str or Path
+            The directory the page and its files are written to.
+        view, backends, title
+            As :func:`~ob_analytics.visualization.gallery.generate_gallery`
+            takes them.
+
+        Returns
+        -------
+        Path
+            The path of the HTML page.
+        """
+        from ob_analytics.visualization.gallery import generate_gallery
+
+        return generate_gallery(
+            self, output_dir, view=view, backends=backends, title=title
         )
 
     def display(self) -> PipelineResult:

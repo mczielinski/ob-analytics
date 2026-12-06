@@ -138,6 +138,15 @@ def test_a_built_in_source_holds_settings_of_the_class_it_declares(name):
 
 
 @pytest.mark.parametrize("name", _BUILT_IN_SOURCES)
+def test_a_built_in_source_takes_its_settings_by_keyword_only(name):
+    from ob_analytics.sources import get_source
+
+    source_cls = get_source(name)
+    with pytest.raises(TypeError, match="positional"):
+        source_cls(source_cls.settings_class())  # ty: ignore[too-many-positional-arguments]
+
+
+@pytest.mark.parametrize("name", _BUILT_IN_SOURCES)
 def test_a_built_in_source_refuses_another_sources_settings(name):
     from ob_analytics.exceptions import ConfigError
     from ob_analytics.sources import get_source

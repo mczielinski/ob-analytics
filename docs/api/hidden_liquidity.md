@@ -16,6 +16,8 @@ and the measured recall and precision, and
 
 ::: ob_analytics.hidden_liquidity.detect_icebergs
 
+::: ob_analytics.hidden_liquidity.IcebergResult
+
 ::: ob_analytics.hidden_liquidity.iceberg_slices
 
 ::: ob_analytics.hidden_liquidity.ICEBERG_MAX_DELAY
@@ -23,3 +25,5 @@ and the measured recall and precision, and
 ## Trades against hidden orders
 
 ::: ob_analytics.hidden_liquidity.hidden_trades
+
+::: ob_analytics.hidden_liquidity.HiddenTradesResult

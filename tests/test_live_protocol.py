@@ -35,7 +35,7 @@ class _FakeCapturer:
     feed_type = FeedType.DIFF_FEED
     settings_class: ClassVar[type[SourceSettings]] = SourceSettings
 
-    def __init__(self, settings: SourceSettings | None = None) -> None:
+    def __init__(self, *, settings: SourceSettings | None = None) -> None:
         self.settings = SourceSettings.resolve(settings, source=self.name)
         self._open: dict[int, dict[str, Any]] = {}
 
@@ -991,7 +991,7 @@ class TestDeclaredBySource:
     def test_a_cryptofeed_capture_names_the_reader_of_its_level(self, level, reader):
         from ob_analytics.live import CryptofeedSettings, CryptofeedSource
 
-        source = CryptofeedSource(CryptofeedSettings(exchange="bitstamp"))
+        source = CryptofeedSource(settings=CryptofeedSettings(exchange="bitstamp"))
         source.level = level
         assert source.replay_source == reader
 

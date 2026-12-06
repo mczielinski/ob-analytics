@@ -78,6 +78,7 @@ POSITIONAL_INPUTS: dict[tuple[str, str], str] = {
     ("summarize_depth_file", "dest"): "the folder written",
     ("match_toy_orders", "orders"): "the toy orders matched",
     ("display_result", "result"): "the result converted",
+    ("PipelineResult.gallery", "output_dir"): "the folder written",
     # Which measure or picture: the subject of the call, as a registry name.
     # A plot is registered under (concept, level), so level is half of the
     # key that names the picture, not a setting of it.

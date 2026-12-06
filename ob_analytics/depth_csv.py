@@ -761,7 +761,7 @@ class DepthCsvSource:
     grid: InstrumentGrid = field(default=InstrumentGrid(), init=False, repr=False)
     settings_class: ClassVar[type[SourceSettings]] = DepthCsvSettings
 
-    def __init__(self, settings: DepthCsvSettings | None = None) -> None:
+    def __init__(self, *, settings: DepthCsvSettings | None = None) -> None:
         self.settings = DepthCsvSettings.resolve(settings, source=self.name)
 
     def create_loader(self, config: PipelineConfig, ctx: RunContext) -> DepthLoader:

@@ -233,7 +233,7 @@ class KalshiSource:
     replay_source = "depth_csv"
     settings_class: ClassVar[type[SourceSettings]] = KalshiSettings
 
-    def __init__(self, settings: KalshiSettings | None = None) -> None:
+    def __init__(self, *, settings: KalshiSettings | None = None) -> None:
         self.settings = KalshiSettings.resolve(settings, source=self.name)
         self._ticker = ""
         self._ws: Any = None

@@ -997,6 +997,34 @@ class TestStaleOrders:
         ).itertuples(index=False)
         assert stale.price == pytest.approx(1.01)
 
+    def test_integer_prices_read_the_tick_from_attrs(self):
+        events = _book_with_stale_ask()
+        events["price"] = events["price"].astype(np.int64)
+        events.attrs["tick_size"] = 0.01
+        (stale,) = detect_stale_orders(events, _through_trade()).itertuples(index=False)
+        assert stale.price == pytest.approx(1.01)
+
+    def test_an_explicit_tick_size_wins_over_attrs(self):
+        events = _book_with_stale_ask()
+        events["price"] = events["price"].astype(np.int64)
+        events.attrs["tick_size"] = 0.01
+        (stale,) = detect_stale_orders(
+            events, _through_trade(), tick_size=0.5
+        ).itertuples(index=False)
+        assert stale.price == pytest.approx(50.5)
+
+    def test_integer_prices_with_no_tick_stay_in_ticks(self):
+        events = _book_with_stale_ask()
+        events["price"] = events["price"].astype(np.int64)
+        (stale,) = detect_stale_orders(events, _through_trade()).itertuples(index=False)
+        assert stale.price == 101.0
+
+    def test_float_prices_ignore_a_tick_in_attrs(self):
+        events = _book_with_stale_ask()
+        events.attrs["tick_size"] = 0.01
+        (stale,) = detect_stale_orders(events, _through_trade()).itertuples(index=False)
+        assert stale.price == 101.0
+
     def test_toy_feed_has_none(self):
         assert detect_stale_orders(_classified_toy(), toy_trades()).empty
 
@@ -1363,6 +1391,37 @@ class TestStaleOrdersInSummary:
             detect_stale_orders(shown.events, shown.trades),
             got.stale_orders,
         )
+
+    def test_raw_tables_report_quote_prices_with_no_tick_on_the_bitstamp_sample(
+        self, bitstamp_sample_result
+    ):
+        """#606: the pipeline's own tables carry their tick in ``attrs``, so
+        neither function needs ``tick_size`` to report quote prices."""
+        result = bitstamp_sample_result
+        expected = data_quality_summary(
+            result.events,
+            result.trades,
+            feed_type=FeedType.DIFF_FEED,
+            tick_size=result.config.tick_size,
+        )
+        got = data_quality_summary(
+            result.events, result.trades, feed_type=FeedType.DIFF_FEED
+        )
+        pd.testing.assert_frame_equal(got.stale_orders, expected.stale_orders)
+        pd.testing.assert_frame_equal(
+            detect_stale_orders(result.events, result.trades),
+            expected.stale_orders,
+        )
+        assert expected.stale_orders.iloc[0].price == pytest.approx(78333.0)
+
+    def test_a_displayed_result_audits_to_the_same_prices_on_the_bitstamp_sample(
+        self, bitstamp_sample_result
+    ):
+        """The audit of display tables does not apply the tick a second time."""
+        raw = bitstamp_sample_result.audit().stale_orders
+        shown = bitstamp_sample_result.display().audit().stale_orders
+        assert raw["price"].tolist() == pytest.approx(shown["price"].tolist())
+        assert raw.iloc[0].price == pytest.approx(78333.0)
 
 
 class TestPrepareDrawsTheGivenBook:

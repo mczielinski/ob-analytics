@@ -229,7 +229,7 @@ _GALLERY_FACES = [
     pytest.param(concept.key, level, face, id=f"{concept.key}.{level}")
     for concept in _concepts.CONCEPTS
     for level, face in concept.faces.items()
-    if face.bind is not None
+    if level is not None and face.bind is not None
 ]
 
 

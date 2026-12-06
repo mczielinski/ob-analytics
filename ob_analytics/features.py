@@ -31,7 +31,7 @@ Usage::
     result = Pipeline().run(sample_csv_path())
     table = features(
         result.trades, result.depth_summary, rule="volume", threshold=0.5
-    )
+    ).table
 
 Without a depth summary the book features drop out and the table holds the
 trade features alone.
@@ -65,6 +65,7 @@ from ob_analytics.schemas import depth_bins, validate_columns
 
 __all__ = [
     "DepthFeature",
+    "FeaturesResult",
     "FlowFeature",
     "ImbalanceFeature",
     "KyleLambdaFeature",
@@ -574,6 +575,35 @@ for _feature in (
     register_feature(_feature)
 
 
+@dataclass(frozen=True)
+class FeaturesResult:
+    """Result of :func:`features`: the table and which features it holds.
+
+    Attributes
+    ----------
+    table : pandas.DataFrame
+        One row per bar.  :func:`features` lists the columns.  Its ``attrs``
+        carry ``bar_rule`` and ``bar_threshold``, the cut the rows were made
+        on.
+    features : tuple of str
+        The names of the features measured, in the order their columns are
+        written.
+    skipped : tuple of str
+        The names of the default features left out because the inputs do not
+        carry what they read.
+
+    The table has no contract in :data:`~ob_analytics.schemas.TABLES`, so
+    :func:`~ob_analytics.display.display_result` does not convert it.  Its
+    prices and sizes are in the units of the input tables: pass the tables of
+    :meth:`~ob_analytics.pipeline.PipelineResult.display` to have them in the
+    quote currency and the instrument's units.
+    """
+
+    table: pd.DataFrame
+    features: tuple[str, ...]
+    skipped: tuple[str, ...]
+
+
 def features(
     trades: pd.DataFrame,
     depth_summary: pd.DataFrame | None = None,
@@ -583,7 +613,7 @@ def features(
     target_bars: int = 50,
     include: Sequence[str] | None = None,
     sign_method: str | None = None,
-) -> pd.DataFrame:
+) -> FeaturesResult:
     """Build a feature table from *trades* and the book in *depth_summary*.
 
     The trades are cut into bars by *rule* and *threshold* — the same cut
@@ -633,8 +663,9 @@ def features(
 
     Returns
     -------
-    pandas.DataFrame
-        One row per bar, in time order.  The first three columns are
+    FeaturesResult
+        Its ``table`` has one row per bar, in time order.  The first three
+        columns are
         :data:`INDEX_COLUMNS` — ``bar``, ``timestamp_start`` and
         ``timestamp`` — and the rest are the features' own, in the order they
         were measured.
@@ -652,9 +683,10 @@ def features(
         face value — an empty side, and a crossed one.  See
         :func:`~ob_analytics.depth.readable_quotes`.
 
-        The frame's ``attrs`` carry ``bar_rule`` and ``bar_threshold``, the
-        cut the rows were made on; ``features``, the names measured; and
-        ``features_skipped``, the names left out for want of their inputs.
+        The table's ``attrs`` carry ``bar_rule`` and ``bar_threshold``, the
+        cut the rows were made on.  The result's ``features`` names the
+        features measured, and ``skipped`` the ones left out for want of
+        their inputs.
 
     Raises
     ------
@@ -692,7 +724,7 @@ def features(
     >>> result = Pipeline().run(sample_csv_path())  # doctest: +SKIP
     >>> table = features(  # doctest: +SKIP
     ...     result.trades, result.depth_summary, rule="volume", threshold=0.5
-    ... )
+    ... ).table
     >>> table[["timestamp", "close", "spread_bps", "obi", "vpin"]]  # doctest: +SKIP
     """
     # Read the names before building any bars: a mistake in them is cheap to
@@ -744,9 +776,7 @@ def features(
 
     table.attrs["bar_rule"] = bar_table.attrs["bar_rule"]
     table.attrs["bar_threshold"] = bar_table.attrs["bar_threshold"]
-    table.attrs["features"] = measured
-    table.attrs["features_skipped"] = skipped
-    return table
+    return FeaturesResult(table, tuple(measured), tuple(skipped))
 
 
 def _selected_names(include: Sequence[str] | None) -> list[str]:

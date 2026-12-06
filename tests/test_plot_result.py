@@ -252,3 +252,70 @@ class TestSizesInInstrumentUnits:
             top_n=None,
         )
         assert _bar_ends(fig, backend).max() == pytest.approx(levels["volume"].max())
+
+
+class TestLevelLessFacesFromTheResult:
+    """#606: a level-less face with a binder draws from the result itself."""
+
+    def test_bars_draws_from_the_result(self, result: PipelineResult) -> None:
+        assert drawn(result.plot("bars"))
+
+    def test_bars_draws_on_plotly(self, result: PipelineResult) -> None:
+        pytest.importorskip("plotly.graph_objects")
+        assert drawn(result.plot("bars", backend="plotly"))
+
+    def test_bar_settings_go_to_result_bars(
+        self, result: PipelineResult, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import functools
+
+        calls: list[dict] = []
+        original = PipelineResult.bars
+
+        @functools.wraps(original)
+        def spy(self, **settings):
+            calls.append(settings)
+            return original(self, **settings)
+
+        monkeypatch.setattr(PipelineResult, "bars", spy)
+        assert drawn(result.plot("bars", rule="tick", threshold=5, label="cut"))
+        assert calls == [{"rule": "tick", "threshold": 5}]
+
+    def test_bars_are_drawn_in_display_units(self, result: PipelineResult) -> None:
+        data = prepare_bars_from(result)
+        shown = display_result(result.bars(), table="bars", config=result.config)
+        assert np.allclose(
+            data["bars"]["close"].to_numpy(dtype=float),
+            shown["close"].to_numpy(dtype=float),
+        )
+        assert data["bars"]["close"].dtype.kind == "f"
+
+    def test_available_concepts_lists_bars_as_level_less(
+        self, result: PipelineResult
+    ) -> None:
+        assert available_concepts(result)["bars"] == []
+
+    def test_listed_and_drawn_agree_with_no_trades(
+        self, result: PipelineResult
+    ) -> None:
+        import dataclasses
+
+        no_trades = dataclasses.replace(result, trades=result.trades.iloc[:0])
+        assert "bars" not in available_concepts(no_trades)
+        with pytest.raises(UnknownNameError, match="not built for this result"):
+            plot_result(no_trades, "bars")
+
+    @pytest.mark.parametrize("concept", ["time_series", "trading_halts"])
+    def test_a_concept_a_result_cannot_draw_names_the_call(
+        self, result: PipelineResult, concept: str
+    ) -> None:
+        with pytest.raises(UnknownNameError, match=rf"prepare\.{concept}\(") as info:
+            result.plot(concept)
+        assert f"plot({concept!r}" in str(info.value)
+
+
+def prepare_bars_from(result: PipelineResult) -> dict:
+    from ob_analytics.visualization import _concepts
+
+    binding = _concepts._bars(result)
+    return binding.prepare(**binding.kwargs)

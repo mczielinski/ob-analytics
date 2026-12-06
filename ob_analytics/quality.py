@@ -604,13 +604,28 @@ def _stale_orders(
     return out.reset_index(drop=True)
 
 
+def _tick_size_of(events: pd.DataFrame, tick_size: float | None) -> float:
+    """*tick_size*, or the tick of *events* when it is ``None``.
+
+    Integer prices are ticks, and the frame's ``attrs["tick_size"]`` says how
+    large one is.  Float prices are already in the quote currency, so their
+    step is ``1.0``, and so is the step of integer prices with no tick in
+    ``attrs``.
+    """
+    if tick_size is not None:
+        return tick_size
+    if "price" in events.columns and pd.api.types.is_integer_dtype(events["price"]):
+        return float(events.attrs.get("tick_size", 1.0))
+    return 1.0
+
+
 def detect_stale_orders(
     events: pd.DataFrame,
     trades: pd.DataFrame,
     *,
     grace: pd.Timedelta = STALE_GRACE,
     depth: pd.DataFrame | None = None,
-    tick_size: float = 1.0,
+    tick_size: float | None = None,
     trade_order: TradeOrder = TradeOrder.RECEIVE,
 ) -> pd.DataFrame:
     """Find resting orders a trade printed through that the venue left in place.
@@ -627,10 +642,9 @@ def detect_stale_orders(
     the feed said *after* the trade, which a live capture cannot know in time.
 
     The tables can be the pipeline's own (prices in integer ticks, sizes in
-    integer lots; pass ``tick_size``) or the tables
-    :func:`~ob_analytics.display.display_result` converts for display
-    (prices in the quote currency, sizes in the base asset; leave
-    ``tick_size`` at ``1.0``).  Both give the same orders and the same times.
+    integer lots) or the tables :func:`~ob_analytics.display.display_result`
+    converts for display (prices in the quote currency, sizes in the base
+    asset).  Both give the same orders, the same times and the same prices.
 
     The test puts trades and order events in order by ``timestamp``, the
     receive time.  That is right when both come in one stream.  When the
@@ -658,9 +672,10 @@ def detect_stale_orders(
         order is found.
     tick_size : float, optional
         Quote-currency size of one price tick, so the reported prices read in
-        the quote currency.  Leave at ``1.0`` to report them in the units of
-        ``events["price"]``: ticks for the pipeline's tables, the quote
-        currency for display tables.
+        the quote currency.  When ``None``, integer prices are read with
+        ``events.attrs["tick_size"]``, as the pipeline's tables carry it, and
+        float prices are taken as they are.  Integer prices with no
+        ``tick_size`` in ``attrs`` are reported in ticks.
     trade_order : TradeOrder, optional
         Which clock puts trades in order with the order events.
         :attr:`~ob_analytics.protocols.TradeOrder.RECEIVE` (the default)
@@ -719,7 +734,7 @@ def detect_stale_orders(
         events,
         trades,
         grace=grace,
-        tick_size=tick_size,
+        tick_size=_tick_size_of(events, tick_size),
         depth=depth,
         best=None,
         venue_clock=venue_clock,
@@ -1728,7 +1743,7 @@ def data_quality_summary(
     *,
     feed_type: FeedType = FeedType.UNKNOWN,
     depth: pd.DataFrame | None = None,
-    tick_size: float = 1.0,
+    tick_size: float | None = None,
     sequence_kind: SequenceKind = SequenceKind.CONTIGUOUS,
     sequence_restarts: int = 0,
     trade_attribution: TradeAttribution = TradeAttribution.BOTH,
@@ -1783,9 +1798,9 @@ def data_quality_summary(
         ``depth_summary`` — that is already uncrossed and would report ~0%.
     tick_size : float, optional
         Quote-currency size of one price tick (``PipelineResult.config.tick_size``),
-        so the prices in ``stale_orders`` read in the quote currency.  Leave at
-        ``1.0`` to report them in the units of ``events["price"]``: ticks for
-        the pipeline's tables, the quote currency for display tables.
+        so the prices in ``stale_orders`` read in the quote currency.  When
+        ``None``, it is read as :func:`detect_stale_orders` reads it: from
+        ``events.attrs["tick_size"]`` for integer prices.
     sequence_kind : SequenceKind, optional
         What the venue ``sequence`` promises, passed to
         :func:`detect_sequence_gaps`.  A capture records it in ``meta.json``
@@ -1854,6 +1869,7 @@ def data_quality_summary(
         {"maker_event_id", "taker_event_id"},
         "data_quality_summary(trades)",
     )
+    tick_size = _tick_size_of(events, tick_size)
 
     # A price-level (L2) run has no per-order events: ``events`` is empty (but
     # schema-valid, see :func:`~ob_analytics._utils.empty_events`).  The

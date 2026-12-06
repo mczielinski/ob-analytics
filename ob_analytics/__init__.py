@@ -116,6 +116,7 @@ from ob_analytics.depth_csv import DepthCsvSettings, DepthCsvSource
 from ob_analytics.display import display_result
 from ob_analytics.exceptions import ConfigError, ObAnalyticsError, UnknownNameError
 from ob_analytics.features import (
+    FeaturesResult,
     features,
     get_feature,
     list_features,
@@ -133,6 +134,8 @@ from ob_analytics.flow_toxicity import (
     vpin_bucket_volume,
 )
 from ob_analytics.hidden_liquidity import (
+    HiddenTradesResult,
+    IcebergResult,
     detect_icebergs,
     hidden_trades,
     iceberg_slices,
@@ -261,9 +264,12 @@ __all__ = [
     "DepthLoader",
     "EventLoader",
     "Feature",
+    "FeaturesResult",
     "FeedDeclarations",
     "FeedType",
     "HftbacktestWriter",
+    "HiddenTradesResult",
+    "IcebergResult",
     "InstrumentGrid",
     "KyleLambdaResult",
     "Level",

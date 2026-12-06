@@ -2222,7 +2222,7 @@ class DatabentoSource:
     grid: InstrumentGrid = field(default=DATABENTO_GRID, init=False, repr=False)
     settings_class: ClassVar[type[SourceSettings]] = DatabentoSettings
 
-    def __init__(self, settings: DatabentoSettings | None = None) -> None:
+    def __init__(self, *, settings: DatabentoSettings | None = None) -> None:
         self.settings = DatabentoSettings.resolve(settings, source=self.name)
 
     def create_loader(self, config: PipelineConfig, ctx: RunContext) -> EventLoader:

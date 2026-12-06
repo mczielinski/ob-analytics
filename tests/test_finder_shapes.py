@@ -31,10 +31,12 @@ def toy():
 
 def test_detect_icebergs(toy) -> None:
     events, trades, _ = toy
-    found = detect_icebergs(events, trades)
+    result = detect_icebergs(events, trades)
+    found = result.table
     assert isinstance(found, pd.DataFrame)
     assert {"timestamp_start", "timestamp_end", "confidence"} <= set(found.columns)
-    assert set(found.attrs) >= {"max_delay", "n_filled_out"}
+    assert "max_delay" in found.attrs
+    assert isinstance(result.n_filled_out, int)
 
 
 def test_iceberg_slices(toy) -> None:
@@ -49,10 +51,10 @@ def test_iceberg_slices(toy) -> None:
 
 def test_hidden_trades(toy) -> None:
     events, trades, summary = toy
-    inside = hidden_trades(events, trades, summary)
-    assert isinstance(inside, pd.DataFrame)
-    assert inside.attrs["n_trades"] == len(trades)
-    assert 0 <= inside.attrs["n_readable"] <= len(trades)
+    result = hidden_trades(events, trades, summary)
+    assert isinstance(result.table, pd.DataFrame)
+    assert result.n_trades == len(trades)
+    assert 0 <= result.n_readable <= len(trades)
 
 
 def test_detect_stale_orders(toy) -> None:

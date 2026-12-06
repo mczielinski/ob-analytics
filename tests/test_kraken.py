@@ -156,7 +156,7 @@ BOOK: Book = {
 
 def _seeded(book: Book = BOOK, **fields: Any) -> tuple[KrakenSource, list[dict]]:
     """A source holding *book* as its opening book, and the rows it wrote."""
-    src = KrakenSource(_settings(**fields))
+    src = KrakenSource(settings=_settings(**fields))
     src._symbol = SYMBOL
     rows = src._apply_snapshot(_snapshot(book)["data"][0])
     return src, rows
@@ -187,7 +187,7 @@ class TestSigning:
 
     def test_a_secret_that_is_not_base64_is_refused_without_quoting_it(self):
         src = KrakenSource(
-            KrakenSettings(
+            settings=KrakenSettings(
                 api_key=SecretStr(API_KEY), api_secret=SecretStr("not base64 !!")
             )
         )
@@ -262,7 +262,7 @@ class TestSigning:
 class TestChecksum:
     def test_the_opening_book_of_krakens_example_matches_its_checksum(self):
         entry = json.loads(FIXTURE.read_text())["data"][0]
-        src = KrakenSource(_settings())
+        src = KrakenSource(settings=_settings())
         src._symbol = SYMBOL
         rows = src._apply_snapshot(entry)
         assert src._book.checksum() == entry["checksum"] == 1063832831
@@ -275,7 +275,7 @@ class TestChecksum:
         the frame must be read with its digits kept."""
         entry = json.loads(FIXTURE.read_text())["data"][0]
         entry["bids"][2]["order_qty"] = "0.1"
-        src = KrakenSource(_settings())
+        src = KrakenSource(settings=_settings())
         src._symbol = SYMBOL
         with pytest.raises(UnmappedMessageError, match="checksum"):
             src._apply_snapshot(entry)
@@ -329,7 +329,7 @@ class TestOpeningBook:
         assert rows[0]["exchange_timestamp"] == pd.Timestamp(T0)
 
     def test_an_unparseable_order_ends_the_snapshot(self):
-        src = KrakenSource(_settings())
+        src = KrakenSource(settings=_settings())
         src._symbol = SYMBOL
         entry = _snapshot(BOOK)["data"][0]
         entry["bids"][0]["limit_price"] = "NaN"
@@ -868,7 +868,7 @@ def _run_capture(
 
     monkeypatch.setattr(live_kraken, "_fetch_token", fetch_token)
     config = CaptureConfig(pair=SYMBOL, out_dir=out, minutes=0.01)
-    return venue, asyncio.run(run_capturer(KrakenSource(_settings()), config))
+    return venue, asyncio.run(run_capturer(KrakenSource(settings=_settings()), config))
 
 
 def _orphans(out: Path) -> set[str]:

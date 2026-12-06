@@ -61,7 +61,7 @@ class _LeakySource:
 
     settings_class: ClassVar[type[SourceSettings]] = _KeyedSettings
 
-    def __init__(self, settings: _KeyedSettings | None = None) -> None:
+    def __init__(self, *, settings: _KeyedSettings | None = None) -> None:
         self.settings = _KeyedSettings.resolve(settings, source=self.name)
 
     def _secrets(self) -> tuple[str, str]:

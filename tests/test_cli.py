@@ -1463,7 +1463,9 @@ class TestSourceAgainstTheRecord:
         from ob_analytics.capture_record import source_declarations
         from ob_analytics.live.ccxt_source import CcxtSettings, CcxtSource
 
-        declared = source_declarations(CcxtSource(CcxtSettings(exchange="kraken")))
+        declared = source_declarations(
+            CcxtSource(settings=CcxtSettings(exchange="kraken"))
+        )
         return _ccxt_capture(folder, declarations={**declared, "replay_source": reader})
 
     @pytest.mark.parametrize("command", ["process", "audit"])

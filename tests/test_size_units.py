@@ -184,7 +184,7 @@ def test_a_default_bar_threshold_is_reported_in_instrument_units(
 def test_features_pass_the_threshold_through_in_btc(sample, shown) -> None:
     raw = features(
         sample.trades, None, rule="volume", threshold=0.5, include=["returns"]
-    )
+    ).table
 
     assert len(raw) == len(bars(shown.trades, rule="volume", threshold=0.5))
     assert raw.attrs["bar_threshold"] == 0.5

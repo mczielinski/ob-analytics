@@ -57,7 +57,11 @@ the analytics `vpin`, `trade_imbalance`,
 `kyle_lambda`, `trade_imbalance_by_window`, `l1_ticker`, `book_signals`,
 `transaction_costs`, `amihud`, `roll_spread`, `bars`, `trading_halts`. All
 but the last two are also registered [metrics](metrics.md), so
-`result.plot("vpin")` computes and draws them.
+`result.plot("vpin")` computes and draws them. `result.plot("bars")` draws
+`result.bars()` in display units, and takes the settings `bars()` takes,
+such as `rule="volume", threshold=0.5`. A result does not draw
+`trading_halts` or `time_series`: prepare them with `prepare` and draw them
+with `plot`.
 
 The level says what data a face needs. An L2 face needs only aggregated data:
 the depth table, the depth summary and the trades. So every L2 face draws on

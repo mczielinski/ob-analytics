@@ -45,7 +45,8 @@ result = Pipeline(
     ctx=RunContext(trading_date="2012-06-21"),
 ).run("AAPL_2012-06-21_10")
 
-found = detect_icebergs(result.events, result.trades)  # one row per iceberg
+icebergs = detect_icebergs(result.events, result.trades)
+found = icebergs.table  # one row per iceberg
 slices = iceberg_slices(result.events, result.trades)  # one row per slice
 ```
 
@@ -59,8 +60,9 @@ number of `slices` and `refills`, the displayed `peak`, the size `executed`
 across all slices, and the median delay from a filled-out slice to its refill.
 The `confidence` column is `high` when there are at least two refills and every
 one has the same displayed size as the slice it replaced, `medium` when at least
-one does, and `low` otherwise. `found.attrs` holds the delay used and how
-many visible orders were filled out, so how many could have been refilled.
+one does, and `low` otherwise. `found.attrs` holds the delay used, and
+`icebergs.n_filled_out` says how many visible orders were filled out, so how
+many could have been refilled.
 
 ```python
 found[found["confidence"] == "high"]
@@ -101,10 +103,11 @@ from ob_analytics import hidden_trades
 inside = hidden_trades(result.events, result.trades, result.depth_summary)
 ```
 
-This returns the trades that printed strictly inside the visible spread, with
-that spread's `best_bid_price` and `best_ask_price` added. `inside.attrs` holds
-how many trades were read (`n_trades`) and how many had a readable spread
-(`n_readable`).
+Its `table` holds the trades that printed strictly inside the visible spread,
+with that spread's `best_bid_price` and `best_ask_price` added. `inside.n_trades`
+says how many trades were read and `inside.n_readable` how many had a readable
+spread, so `len(inside.table) / inside.n_readable` is the share that printed
+inside it.
 
 The spread is the one standing just before the maker's fill, not the one at
 the trade's own timestamp. Some feeds report the fill on the order stream before
@@ -128,7 +131,7 @@ slice of every iceberg it places, in `session.icebergs`:
 from ob_analytics.synth import generate_session
 
 session = generate_session(seed=3, duration=600, iceberg_fraction=0.1)
-found = detect_icebergs(session.events, session.trades)
+found = detect_icebergs(session.events, session.trades).table
 ```
 
 Over five seeds with Poisson arrivals, the detector finds every refill, and

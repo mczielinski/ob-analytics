@@ -447,7 +447,7 @@ class CryptofeedSource:
     sequence_kind = SequenceKind.MONOTONIC
     settings_class: ClassVar[type[SourceSettings]] = CryptofeedSettings
 
-    def __init__(self, settings: CryptofeedSettings | None = None) -> None:
+    def __init__(self, *, settings: CryptofeedSettings | None = None) -> None:
         self.settings = CryptofeedSettings.resolve(settings, source=self.name)
         self._exchange: Any = self.settings.exchange
         self._level: Level | None = None
