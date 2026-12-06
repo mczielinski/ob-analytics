@@ -472,7 +472,8 @@ def report(
 
     lines.append("")
     lines.append(f"episodes by size (largest {min(show, len(runs))} of {len(runs)}):")
-    for _, run in runs.sort_values("records", ascending=False).head(show).iterrows():
+    largest = runs.sort_values("records", ascending=False).head(show)
+    for run in largest.to_dict("records"):
         row = rows.iloc[run["first"]]
         lines.append("")
         lines.append(
