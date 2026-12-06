@@ -186,6 +186,46 @@ def test_cancellations_colour_is_log(specs: dict) -> None:
     assert fig.layout.coloraxis.cmin == 0
 
 
+def test_both_cancellation_panels_have_a_log_distance_axis(specs: dict) -> None:
+    fig = _draw(specs, "cancellations", L3, "plotly")
+    assert fig.layout.yaxis.type == "log"
+    assert fig.layout.yaxis2.type == "log"
+    assert fig.layout.yaxis2.title.text is None
+
+
+def test_order_outcome_axis_reads_in_percent(specs: dict) -> None:
+    fig = _draw(specs, "order_outcome", L3, "plotly")
+    assert fig.layout.yaxis.title.text == "Orders that traded (%)"
+    assert fig.layout.yaxis.ticksuffix == "%"
+    bins = specs["order_outcome", L3].prepare(**specs["order_outcome", L3].prep_kwargs)[
+        "bins"
+    ]
+    np.testing.assert_allclose(fig.data[0].y, bins["filled_pct"])
+    axes = _draw(specs, "order_outcome", L3, "matplotlib").axes[0]
+    axes.figure.canvas.draw()
+    labels = [t.get_text() for t in axes.get_yticklabels() if t.get_text()]
+    assert labels
+    assert all(text.endswith("%") for text in labels)
+
+
+def test_shared_axes_of_a_plotly_face_have_one_type(specs: dict) -> None:
+    mismatched = []
+    for key, level, backend in _concepts.PLOTS:
+        if backend != "plotly" or (key, level) not in specs:
+            continue
+        fig = _draw(specs, key, level, "plotly")
+        for name in fig.layout:
+            if not name[1:].startswith("axis"):
+                continue
+            axis = fig.layout[name]
+            if axis.matches is None:
+                continue
+            other = fig.layout[axis.matches[0] + "axis" + axis.matches[1:]]
+            if (axis.type or "-") != (other.type or "-"):
+                mismatched.append(f"{key} {level} {name}")
+    assert not mismatched
+
+
 @pytest.mark.parametrize("key", ["depth_chart", "book_snapshot"])
 def test_l3_book_faces_leave_out_the_crossed_asks(specs: dict, key: str) -> None:
     # On the sample two asks from the start of the capture rest under the best
