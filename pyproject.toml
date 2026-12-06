@@ -189,6 +189,9 @@ testpaths = ["tests"]
 python_files = ["test_*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
+markers = [
+    "long_day: draws every plot face on a generated day of about 500,000 trades; uses about 5 GB and two minutes",
+]
 # Coverage is intentionally NOT in addopts: instrumenting the pipeline's hot
 # Python loops slows local runs severely; CI passes --cov explicitly.
 

@@ -244,8 +244,8 @@ def bokeh_trade_tape_per_order(data: dict, *, theme: PlotTheme = DEFAULT_THEME) 
 
     Same signed lollipops as the L2 tape (stem mid -> price, marker sized by
     volume, coloured by aggressor side), plus the L3 differentiator: a faint
-    span from each consumed maker order's creation to its fill.  Above the
-    density threshold the lollipops are per-second VWAPs.
+    span from each consumed maker order's creation to its fill.  The spans
+    are fainter when the tape was thinned.
     """
     pal = theme.palette
     bpl = _import_bokeh()
@@ -274,10 +274,9 @@ def bokeh_trade_tape_per_order(data: dict, *, theme: PlotTheme = DEFAULT_THEME) 
 
     _bokeh_mid_line(fig, data.get("mid_line"), pal)
 
-    suffix = ", per-s VWAP" if dense else ""
     for side, color, label in (
-        (data["lolli_buys"], pal.buy, f"buy (lifts ask){suffix}"),
-        (data["lolli_sells"], pal.sell, f"sell (hits bid){suffix}"),
+        (data["lolli_buys"], pal.buy, "buy (lifts ask)"),
+        (data["lolli_sells"], pal.sell, "sell (hits bid)"),
     ):
         if side.empty:
             continue

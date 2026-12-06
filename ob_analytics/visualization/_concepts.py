@@ -211,16 +211,27 @@ class Face:
         what *needs* says.  ``None`` for a face the gallery does not build
         itself: a metric (it has its own card) or a plot drawn only by
         :func:`~ob_analytics.visualization.plot`.
+    points : int
+        The face's point budget: the most data points its figure holds.  A
+        face whose data grows with the run thins it in its prepare step,
+        and its card says so when it did.  A test draws every face on a
+        generated day of about 500,000 trades and checks that the Plotly
+        figure holds no more than this, and that its page stays small.
     """
 
     backends: tuple[str, ...]
     needs: Needs | None = None
     bind: Binder | None = None
+    points: int = field(kw_only=True)
 
     def __post_init__(self) -> None:
         if (self.needs is None) != (self.bind is None):
             raise ConfigError(
                 "A face declares needs without a binder, or a binder without needs."
+            )
+        if self.points < 1:
+            raise ConfigError(
+                f"A face needs a point budget of 1 or more, got {self.points}."
             )
 
 
@@ -508,11 +519,12 @@ CONCEPTS: tuple[Concept, ...] = (
     Concept(
         "trade_tape",
         {
-            L2: Face(_ALL, Needs(("trades",)), _trade_tape_l2),
+            L2: Face(_ALL, Needs(("trades",)), _trade_tape_l2, points=40_000),
             L3: Face(
                 _ALL,
                 Needs(("events", "trades")),
                 _trade_tape_l3,
+                points=100_000,
             ),
         },
         "Trade Tape",
@@ -527,6 +539,7 @@ CONCEPTS: tuple[Concept, ...] = (
                 _ALL,
                 Needs(("depth",), uses=("trades",)),
                 _depth_heatmap,
+                points=20_000,
             )
         },
         "Depth Heatmap",
@@ -545,11 +558,13 @@ CONCEPTS: tuple[Concept, ...] = (
                 _MPL_PLOTLY,
                 Needs(("depth",)),
                 _order_activity_l2,
+                points=60_000,
             ),
             L3: Face(
                 _MPL_PLOTLY,
                 Needs(("events",), classified=True),
                 _order_activity_l3,
+                points=250_000,
             ),
         },
         "Order Activity",
@@ -567,6 +582,7 @@ CONCEPTS: tuple[Concept, ...] = (
                 _MPL_PLOTLY,
                 Needs(("events",), classified=True, columns=("aggressiveness_bps",)),
                 _cancellations_l3,
+                points=5_000,
             )
         },
         "Cancellations",
@@ -577,8 +593,8 @@ CONCEPTS: tuple[Concept, ...] = (
     Concept(
         "book_snapshot",
         {
-            L2: Face(_ALL, _BOOK_L2, _book(L2)),
-            L3: Face(_ALL, _BOOK_L3, _book(L3)),
+            L2: Face(_ALL, _BOOK_L2, _book(L2), points=5_000),
+            L3: Face(_ALL, _BOOK_L3, _book(L3), points=5_000),
         },
         "Book Snapshot ({snapshot})",
         "The resting book at one instant. L2: total size per price level, "
@@ -589,8 +605,8 @@ CONCEPTS: tuple[Concept, ...] = (
     Concept(
         "depth_chart",
         {
-            L2: Face(_ALL, _BOOK_L2, _book(L2)),
-            L3: Face(_ALL, _BOOK_L3, _book(L3)),
+            L2: Face(_ALL, _BOOK_L2, _book(L2), points=5_000),
+            L3: Face(_ALL, _BOOK_L3, _book(L3), points=5_000),
         },
         "Depth Chart ({snapshot})",
         "Cumulative size from the touch outwards: how far the price moves to "
@@ -604,11 +620,13 @@ CONCEPTS: tuple[Concept, ...] = (
                 _PLOTLY,
                 Needs(("depth",), uses=("trades",)),
                 _book_replay(L2),
+                points=250_000,
             ),
             L3: Face(
                 _PLOTLY,
                 Needs(("events",), uses=("trades",), classified=True),
                 _book_replay(L3),
+                points=600_000,
             ),
         },
         "Book Replay",
@@ -626,6 +644,7 @@ CONCEPTS: tuple[Concept, ...] = (
                 _ALL,
                 Needs(("events",), columns=("aggressiveness_bps",)),
                 _order_outcome,
+                points=1_000,
             )
         },
         "Order Outcome",
@@ -644,6 +663,7 @@ CONCEPTS: tuple[Concept, ...] = (
                 _MPL_PLOTLY,
                 Needs(("events",), classified=True),
                 _queue_position,
+                points=250_000,
             )
         },
         "Queue Position",
@@ -658,11 +678,13 @@ CONCEPTS: tuple[Concept, ...] = (
                 _MPL_PLOTLY,
                 Needs(("depth_summary",), uses=("events",)),
                 _liquidity_at_touch_l2,
+                points=40_000,
             ),
             L3: Face(
                 _MPL_PLOTLY,
                 Needs(("events",), classified=True),
                 _liquidity_at_touch_l3,
+                points=100_000,
             ),
         },
         "Liquidity at the Touch",
@@ -680,6 +702,7 @@ CONCEPTS: tuple[Concept, ...] = (
                 _MPL_PLOTLY,
                 Needs(("depth_summary",)),
                 _depth_bands,
+                points=60_000,
             )
         },
         "Depth Bands",
@@ -689,7 +712,7 @@ CONCEPTS: tuple[Concept, ...] = (
     ),
     Concept(
         "spread",
-        {L2: Face(_ALL, Needs(("depth_summary",)), _spread)},
+        {L2: Face(_ALL, Needs(("depth_summary",)), _spread, points=10_000)},
         "Spread",
         "The quoted spread through time: best ask minus best bid, in the quote "
         "currency. Quotes with an empty side or a crossed book are skipped. On "
@@ -704,6 +727,7 @@ CONCEPTS: tuple[Concept, ...] = (
                 _MPL_PLOTLY,
                 Needs(("depth_summary",), uses=("trades",)),
                 _price_view,
+                points=40_000,
             )
         },
         "Price View",
@@ -714,14 +738,14 @@ CONCEPTS: tuple[Concept, ...] = (
     ),
     Concept(
         "events_histogram",
-        {L2: Face(_MPL_PLOTLY, Needs(("depth",)), _events_histogram)},
+        {L2: Face(_MPL_PLOTLY, Needs(("depth",)), _events_histogram, points=1_000)},
         "Events Histogram (price)",
         "Where the book changed: the number of price-level changes in the "
         "depth table, binned by price within the focus window, split by side.",
     ),
     Concept(
         "trade_size",
-        {L2: Face(_ALL, Needs(("trades",)), _trade_size)},
+        {L2: Face(_ALL, Needs(("trades",)), _trade_size, points=1_000)},
         "Trade Size",
         "How big trades are: the number of trades in each size range, buys "
         "above the line and sells below it. Trade size is heavy-tailed, so the "
@@ -731,7 +755,7 @@ CONCEPTS: tuple[Concept, ...] = (
     ),
     Concept(
         "volume_profile",
-        {L2: Face(_ALL, Needs(("trades",)), _volume_profile)},
+        {L2: Face(_ALL, Needs(("trades",)), _volume_profile, points=1_000)},
         "Volume Profile",
         "Where the volume traded: the size traded in each price range, buys "
         "and sells stacked. Long bars mark the prices where most business was "
@@ -740,7 +764,7 @@ CONCEPTS: tuple[Concept, ...] = (
     ),
     Concept(
         "cumulative_signed_volume",
-        {L2: Face(_ALL, Needs(("trades",)), _cumulative_signed_volume)},
+        {L2: Face(_ALL, Needs(("trades",)), _cumulative_signed_volume, points=30_000)},
         "Cumulative Signed Volume",
         "Who took liquidity over the run: the running sum of buy volume minus "
         "sell volume, from zero at the first trade. It rises while buyers "
@@ -754,6 +778,7 @@ CONCEPTS: tuple[Concept, ...] = (
                 _MPL_PLOTLY,
                 Needs(("events",), uses=("trades",), columns=("raw_event_type",)),
                 _hidden_executions,
+                points=40_000,
             )
         },
         "Hidden Executions",
@@ -765,20 +790,20 @@ CONCEPTS: tuple[Concept, ...] = (
     # gallery draws a metric from its own card and the others from the
     # *_card helpers, so none binds from a scene.
     *(
-        Concept(key, {None: Face(_MPL_PLOTLY)})
-        for key in (
-            "time_series",
-            "l1_ticker",
-            "book_signals",
-            "bars",
-            "vpin",
-            "trade_imbalance",
-            "transaction_costs",
-            "trade_imbalance_by_window",
-            "kyle_lambda",
-            "trading_halts",
-            "amihud",
-            "roll_spread",
+        Concept(key, {None: Face(_MPL_PLOTLY, points=points)})
+        for key, points in (
+            ("time_series", 10_000),
+            ("l1_ticker", 40_000),
+            ("book_signals", 100_000),
+            ("bars", 10_000),
+            ("vpin", 5_000),
+            ("trade_imbalance", 10_000),
+            ("transaction_costs", 10_000),
+            ("trade_imbalance_by_window", 40_000),
+            ("kyle_lambda", 10_000),
+            ("trading_halts", 10_000),
+            ("amihud", 5_000),
+            ("roll_spread", 5_000),
         )
     ),
 )

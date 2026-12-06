@@ -8,8 +8,8 @@ last, lowest and highest values, or its largest marker.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Any
+from dataclasses import dataclass, replace
+from typing import Any, Literal
 
 import numpy as np
 import pandas as pd
@@ -21,39 +21,67 @@ SERIES_BINS = 1000
 
 @dataclass(frozen=True)
 class Thinned:
-    """A payload whose series were thinned: *shown* of *total* rows kept.
+    """A payload whose data was thinned: *shown* of *total* rows kept.
 
-    The rows were kept by :func:`thin_positions` over *bins* time bins, by
-    :func:`thin_points` when *points* is true, or by :func:`thin_order_lines`
-    when *orders* is true.
+    *kind* says which rule kept them: ``"lines"`` for :func:`thin_positions`
+    over *bins* time bins, ``"points"`` for :func:`thin_points`,
+    ``"orders"`` for :func:`thin_order_lines`, ``"ranks"`` for a queue grid
+    cut to the ranks nearest the front, and ``"steps"`` for a grid whose time
+    steps were joined in groups, each showing its value furthest from zero.
+    *what* names the rows in the
+    note, such as ``"trades"``.  *also* holds the other parts of the payload
+    that were thinned (see :func:`join_thinned`).
     """
 
     shown: int
     total: int
     bins: int
-    points: bool = False
-    orders: bool = False
+    kind: Literal["lines", "points", "orders", "ranks", "steps"] = "lines"
+    what: str = "rows"
+    also: tuple[Thinned, ...] = ()
 
     @property
     def note(self) -> str:
-        """One sentence for the card under the plot."""
-        if self.points:
+        """The sentences for the card under the plot, one part after another."""
+        return " ".join([self._own_note(), *(part.note for part in self.also)])
+
+    def _own_note(self) -> str:
+        shown = f"The plot shows {self.shown:,} of {self.total:,} {self.what}."
+        if self.kind == "points":
             return (
-                f"The plot shows {self.shown:,} of {self.total:,} events. "
-                "Where several events fall on the same spot of the screen, "
-                "it shows the largest one."
+                f"{shown} Where several {self.what} fall on the same spot of "
+                "the screen, it shows the largest one."
             )
-        if self.orders:
+        if self.kind == "orders":
             return (
-                f"The lines show {self.shown:,} of {self.total:,} rows. "
-                f"In each of {self.bins:,} time steps, each order keeps its "
-                "lowest, highest and last rank."
+                f"{shown} In each of {self.bins:,} time steps, each order keeps "
+                "its lowest, highest and last rank. Of the orders that stay on "
+                "one spot of the screen, one per spot is kept."
+            )
+        if self.kind == "ranks":
+            return f"{shown} The ranks further from the front are left out."
+        if self.kind == "steps":
+            return (
+                f"{shown} Each one shows the value furthest from zero among the "
+                "steps it stands for, so every spike is still drawn."
             )
         return (
-            f"The lines show {self.shown:,} of {self.total:,} rows. "
-            f"Each of {self.bins:,} time steps keeps its first, last, lowest "
-            "and highest value, so every spike is still drawn."
+            f"{shown} Each of {self.bins:,} time steps keeps its first, last, "
+            "lowest and highest value, so every spike is still drawn."
         )
+
+
+def join_thinned(*parts: Thinned | None) -> Thinned | None:
+    """One :class:`Thinned` for a payload that thinned several parts.
+
+    The first part that was thinned gives the counts, and the card's note
+    says every part.  ``None`` when no part was thinned.
+    """
+    thinned = [part for part in parts if part is not None]
+    if not thinned:
+        return None
+    first, *rest = thinned
+    return replace(first, also=(*first.also, *rest))
 
 
 def thin_positions(
@@ -142,17 +170,23 @@ def thin_payload(payload: dict[str, Any], bins: int | None) -> dict[str, Any]:
 
 
 def thin_frame(
-    df: pd.DataFrame, time_col: str, columns: list[str], bins: int | None
+    df: pd.DataFrame,
+    time_col: str,
+    columns: list[str],
+    bins: int | None,
+    *,
+    what: str = "rows",
 ) -> tuple[pd.DataFrame, Thinned | None]:
     """Thin the rows of *df* by :func:`thin_positions` over *columns*.
 
-    Columns of *columns* that *df* does not have are skipped.
+    Columns of *columns* that *df* does not have are skipped.  *what* names
+    the rows in the note.
     """
     present = [c for c in columns if c in df.columns]
     keep = thin_positions(df[time_col], *(df[c] for c in present), bins=bins)
     if keep is None or bins is None:
         return df, None
-    return df.iloc[keep], Thinned(len(keep), len(df), bins)
+    return df.iloc[keep], Thinned(len(keep), len(df), bins, what=what)
 
 
 def thin_points(
@@ -164,7 +198,9 @@ def thin_points(
     bins: int | None = SERIES_BINS,
     rows: int = 300,
     x: str = "timestamp",
+    x_end: str | None = None,
     log_y: bool = False,
+    what: str = "events",
 ) -> tuple[pd.DataFrame, Thinned | None]:
     """Keep one point of *df* per spot of the screen: the one with the largest *size*.
 
@@ -175,29 +211,43 @@ def thin_points(
     group of *by*, only the row with the largest *size* is kept, so the
     largest marker still shows.  Returns *df* unchanged and ``None`` when
     there are no more rows than *bins*, or *bins* is ``None``.
+
+    With *x_end*, each row is a span from *x* to *x_end* at *y*.  A span's
+    cell is then its row and the columns where it starts and ends, so of the
+    spans that cover the same spots of the screen only the one with the
+    largest *size* is kept.  *what* names the rows in the note.
     """
     if bins is None or len(df) <= bins:
         return df, None
-    if pd.api.types.is_datetime64_any_dtype(df[x]):
-        u = pd.DatetimeIndex(df[x]).asi8.astype(float)
-    else:
-        u = df[x].to_numpy(dtype=float)
+    ends = [x] if x_end is None else [x, x_end]
+    times = np.column_stack([_axis_values(df[c]) for c in ends])
+    columns = _screen_cells(times.ravel(), bins).reshape(times.shape)
     v = df[y].to_numpy(dtype=float)
     if log_y:
         with np.errstate(divide="ignore", invalid="ignore"):
             v = np.where(v > 0, np.log10(v), np.nan)
 
+    cell_columns = [f"_col{i}" for i in range(len(ends))]
     cells = df.reset_index(drop=True).assign(
-        _col=_screen_cells(u, bins), _row=_screen_cells(v, rows)
+        **dict(zip(cell_columns, columns.T, strict=True)),
+        _row=_screen_cells(v, rows),
     )
     keep = np.sort(
         cells.sort_values(size, ascending=False, kind="stable")
-        .drop_duplicates([*by, "_col", "_row"])
+        .drop_duplicates([*by, *cell_columns, "_row"])
         .index.to_numpy()
     )
     if len(keep) == len(df):
         return df, None
-    return df.iloc[keep], Thinned(len(keep), len(df), bins, points=True)
+    return df.iloc[keep], Thinned(len(keep), len(df), bins, kind="points", what=what)
+
+
+def _axis_values(values: pd.Series) -> np.ndarray:
+    """*values* as floats along a plot axis: nanoseconds for times, ``NaN`` where missing."""
+    if pd.api.types.is_datetime64_any_dtype(values):
+        ns = pd.DatetimeIndex(values).asi8.astype(float)
+        return np.where(values.isna().to_numpy(), np.nan, ns)
+    return values.to_numpy(dtype=float)
 
 
 def _screen_cells(values: np.ndarray, count: int) -> np.ndarray:
@@ -224,6 +274,7 @@ def thin_order_lines(
     *,
     y: str,
     order: str = "id",
+    by: tuple[str, ...] = (),
     bins: int | None = SERIES_BINS,
 ) -> tuple[pd.DataFrame, Thinned | None]:
     """Thin the rows of *df* that draw one line per *order* along ``timestamp``.
@@ -235,6 +286,10 @@ def thin_order_lines(
     latest is kept.  Each order also keeps its last row in each column, so
     its line leaves the column at the right *y* and ends where it ends.
     The rows stay in their order.
+
+    An order whose rows all sit in one column at one *y* draws a single
+    spot.  Of the orders of one group of *by* that draw the same spot, only
+    the first is kept.
 
     Returns *df* unchanged and ``None`` when there are no more rows than
     *bins*, *bins* is ``None``, or no row can be dropped.
@@ -251,10 +306,32 @@ def thin_order_lines(
         o = np.lexsort((-pos, key, col, code))
         c, k = code[o], col[o]
         keep[o[np.r_[True, (c[1:] != c[:-1]) | (k[1:] != k[:-1])]]] = True
+    keep &= ~np.isin(code, _repeated_spots(df, code, col, v, list(by)))
     if keep.all():
         return df, None
     kept = np.flatnonzero(keep)
-    return df.iloc[kept], Thinned(len(kept), n, bins, orders=True)
+    return df.iloc[kept], Thinned(len(kept), n, bins, kind="orders", what="queue rows")
+
+
+def _repeated_spots(
+    df: pd.DataFrame, code: np.ndarray, col: np.ndarray, v: np.ndarray, by: list[str]
+) -> np.ndarray:
+    """The codes of the orders that draw only a spot an earlier order of their group drew."""
+    rows = pd.DataFrame({"code": code, "col": col, "v": v})
+    for name in by:
+        rows[name] = df[name].to_numpy()
+    per_order = rows.groupby("code", sort=False).agg(
+        col=("col", "min"),
+        col_max=("col", "max"),
+        v=("v", "min"),
+        v_max=("v", "max"),
+        **{name: (name, "first") for name in by},
+    )
+    spots = per_order[
+        (per_order["col"] == per_order["col_max"])
+        & (per_order["v"] == per_order["v_max"])
+    ]
+    return spots.index[spots.duplicated([*by, "col", "v"])].to_numpy()
 
 
 STRIP_COLUMNS = 4000

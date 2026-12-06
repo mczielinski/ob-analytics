@@ -2317,8 +2317,8 @@ def plotly_trade_tape_per_order(data: dict, *, theme: PlotTheme = DEFAULT_THEME)
     Same signed lollipops as the L2 tape (stem mid -> price, marker sized by
     volume, coloured by aggressor side), plus the L3 differentiator: a faint
     span from each consumed maker order's creation to its fill.  Trade prices
-    are never clipped; above the density threshold the lollipops are per-second
-    VWAPs.  All clouds use ``Scattergl`` (WebGL) so they scale.
+    are never clipped; the spans are fainter when the tape was thinned.  All
+    clouds use ``Scattergl`` (WebGL) so they scale.
     """
     pal = theme.palette
     go = _import_plotly()
@@ -2361,10 +2361,9 @@ def plotly_trade_tape_per_order(data: dict, *, theme: PlotTheme = DEFAULT_THEME)
             )
         )
 
-    suffix = ", per-s VWAP" if dense else ""
     for side, color, label in (
-        (data["lolli_buys"], pal.buy, f"buy (lifts ask){suffix}"),
-        (data["lolli_sells"], pal.sell, f"sell (hits bid){suffix}"),
+        (data["lolli_buys"], pal.buy, "buy (lifts ask)"),
+        (data["lolli_sells"], pal.sell, "sell (hits bid)"),
     ):
         if side.empty:
             continue
