@@ -70,7 +70,7 @@ class BookSide:
         it traded at.
     liquidity : numpy.ndarray
         Cumulative outstanding volume from the touch down to and including this
-        order (``float64``).
+        order, in the dtype of the sizes (``float64`` for an empty side).
     bps : numpy.ndarray
         Distance from this side's own touch, in basis points (``float64``).
         Zero at the touch, rising away from it on both sides.

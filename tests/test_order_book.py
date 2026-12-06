@@ -405,3 +405,16 @@ class TestOrderBooksInOnePass:
         first, last = events["timestamp"].min(), events["timestamp"].max()
         times = pd.date_range(first, last, periods=20)
         _assert_same_books(events, pd.DatetimeIndex(times.append(times[:3])), uncross)
+
+    def test_large_integer_sizes_stay_exact(self):
+        from ob_analytics.synth import generate_session
+
+        events = generate_session(seed=7, duration=30).events
+        events = events.assign(
+            volume=events["volume"] * 2**45 + 1, fill=events["fill"] * 2**45
+        )
+        first, last = events["timestamp"].min(), events["timestamp"].max()
+        times = pd.DatetimeIndex(
+            [first - pd.Timedelta("1s"), first + pd.Timedelta("5s"), last]
+        )
+        _assert_same_books(events, times, uncross=False)

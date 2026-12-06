@@ -355,7 +355,9 @@ def _order_books(
         price=pd.array(np.concatenate([side.price for side in sides])).astype(
             events["price"].dtype
         ),
-        liquidity=np.concatenate([side.liquidity for side in sides]),
+        liquidity=np.concatenate(
+            [side.liquidity for side in sides if len(side)] or [sides[0].liquidity]
+        ),
         bps=np.concatenate([side.bps for side in sides]),
     )
     bounds = np.cumsum([0, *(len(side) for side in sides)])
@@ -377,8 +379,9 @@ def _with_liquidity_dtype(frame: pd.DataFrame, side: engine.BookSide) -> pd.Data
     """*frame* with the ``liquidity`` dtype the engine gave *side*.
 
     The engine gives an empty side float liquidity, and a full side the
-    dtype of the sizes.  Joining the sides of many books makes one dtype,
-    so each book's frame gets its own back, as :func:`order_book` gives it.
+    dtype of the sizes.  Only the full sides are joined, so their liquidity
+    stays exact, and an empty side's frame, which has no rows, gets its
+    float dtype back, as :func:`order_book` gives it.
     """
     if frame["liquidity"].dtype == side.liquidity.dtype:
         return frame
