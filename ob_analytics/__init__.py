@@ -64,6 +64,7 @@ from pathlib import Path
 
 from loguru import logger
 
+from ob_analytics.analytics import mid_response
 from ob_analytics.bars import (
     bars,
     get_bar_rule,
@@ -338,6 +339,7 @@ __all__ = [
     "load_source_plugins",
     "load_writer_plugins",
     "match_toy_orders",
+    "mid_response",
     "order_book",
     "order_lifecycles",
     "outcomes_by_lifetime",

@@ -1553,6 +1553,41 @@ def mpl_cumulative_signed_volume(
     return fig
 
 
+@renders("mid_response", L2)
+@_themed
+def mpl_mid_response(
+    data: dict, ax: Axes | None = None, *, theme: PlotTheme = DEFAULT_THEME
+) -> Figure:
+    """Mid response: the mean mid move after buys and after sells, by wait."""
+    pal = theme.palette
+    own_figure = ax is None
+    fig, ax = _create_axes(ax, figsize=(11, 5))
+    title = "Mid response"
+    if data["too_few"]:
+        _too_few(ax, title, data["too_few"], pal)
+        return fig
+    x = data["x"]
+    for side in data["sides"]:
+        color = getattr(pal, side["side"])
+        ax.fill_between(
+            x, side["low"], side["high"], color=color, alpha=0.2, linewidth=0
+        )
+        ax.plot(
+            x, side["mean"], color=color, marker="o", linewidth=1.8, label=side["label"]
+        )
+    ax.axhline(0, color=pal.rule, linewidth=0.8)
+    ax.set_xticks(x, data["x_labels"])
+    ax.set_xlim(x[0] - 0.3, x[-1] + 0.3)
+    ax.set_ylim(*data["y_range"])
+    ax.set_xlabel("Wait after the trade (evenly spaced, not to scale)")
+    ax.set_ylabel("Mean mid move (bps)")
+    _set_title(ax, title, data.get("notice"), pal)
+    ax.legend(loc="best")
+    if own_figure:
+        fig.tight_layout()
+    return fig
+
+
 @renders("event_rate", L2)
 @renders("event_rate", L3)
 @_themed

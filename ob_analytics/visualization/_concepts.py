@@ -404,6 +404,14 @@ def _order_lifetime(s: Scene) -> Binding:
     )
 
 
+def _mid_response(s: Scene) -> Binding:
+    return _bound(
+        _data.prepare_mid_response_data,
+        trades=s.trades,
+        depth_summary=s.depth_summary,
+    )
+
+
 def _queue_position(s: Scene) -> Binding:
     return _bound(
         _with_scene_tables(_data.prepare_queue_position_data, s, "queue", "lifecycles"),
@@ -843,6 +851,24 @@ CONCEPTS: tuple[Concept, ...] = (
         "sell volume, from zero at the first trade. It rises while buyers "
         "take liquidity and falls while sellers do. A trade with no aggressor "
         "side has one inferred by the tick rule.",
+    ),
+    Concept(
+        "mid_response",
+        {
+            L2: Face(
+                _ALL,
+                Needs(("trades", "depth_summary")),
+                _mid_response,
+                points=1_000,
+            )
+        },
+        "Mid Response",
+        "How the mid price moved after a trade: the mean move, in bps of the "
+        "mid the trade arrived into, at a few fixed waits after it. One line "
+        "is after buys and one after sells; each band is a 95% interval for the "
+        "mean. The waits are evenly spaced, not to scale. On a per-order run "
+        "the fills of one taker order count once. A trade with no aggressor "
+        "side has one inferred by Lee-Ready.",
     ),
     Concept(
         "hidden_executions",

@@ -9,6 +9,7 @@ in :mod:`ob_analytics.quality`.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -18,24 +19,33 @@ from loguru import logger
 
 from ob_analytics._utils import (
     fixed_window,
+    has_takers,
     price_scale,
     require_per_order_events,
     size_scale,
+    taker_codes,
     validate_non_empty,
     window_start,
 )
 from ob_analytics._warnings import warn_at_caller
 from ob_analytics.book import order_lifecycles
+from ob_analytics.exceptions import ConfigError
 from ob_analytics.schemas import (
     ORDER_TYPE_DTYPE,
     validate_columns,
 )
-from ob_analytics.trade_sign import quote_before
+from ob_analytics.trade_sign import (
+    mid_before,
+    prevailing_mid,
+    quote_before,
+    resolve_direction,
+)
 
 __all__ = [
     "cancelled_orders",
     "event_rate",
     "maker_resting_times",
+    "mid_response",
     "order_aggressiveness",
     "set_order_types",
     "trade_impacts",
@@ -223,6 +233,152 @@ def trade_impacts(trades: pd.DataFrame) -> pd.DataFrame:
         "direction",
     ]
     return impacts[cols]
+
+
+_MID_RESPONSE_HORIZONS: tuple[str, ...] = ("100ms", "1s", "5s", "30s", "1min")
+"""The default waits after a trade at which :func:`mid_response` reads the mid."""
+
+
+def mid_response(
+    trades: pd.DataFrame,
+    quotes: pd.DataFrame,
+    *,
+    horizons: str | pd.Timedelta | Sequence[str | pd.Timedelta] = (
+        _MID_RESPONSE_HORIZONS
+    ),
+) -> pd.DataFrame:
+    """Measure how far the mid price moved after buys and after sells, on average.
+
+    For each trade, the move is the mid one horizon after the trade minus
+    the mid of the quote the trade arrived into.  The moves are averaged
+    over the buys and over the sells apart, at each horizon.  The move is
+    not signed by side: on most markets it is up after a buy and down after
+    a sell.
+
+    When the trades name their taker orders (a ``taker`` column, as on a
+    per-order run), the fills of one taker order count as one, at its first
+    fill: they are grouped by :func:`trade_impacts`.  So an order that swept
+    several price levels is not counted once per level.  A trade whose taker
+    is not known counts as an order of its own.  When no trade names its
+    taker, each trade counts on its own.  A trade with no aggressor side has one
+    inferred, as :func:`~ob_analytics.cost.transaction_costs` does: by
+    Lee-Ready against *quotes*.
+
+    The mids are read as :func:`~ob_analytics.cost.transaction_costs` reads
+    them.  The mid before is that of the last readable quote strictly before
+    the trade (:func:`~ob_analytics.trade_sign.mid_before`).  The mid after
+    is the one standing at the trade's time plus the horizon, that instant
+    included (:func:`~ob_analytics.trade_sign.prevailing_mid`).  A trade
+    with no quote before it, or whose horizon runs past the last quote, is
+    left out at that horizon.
+
+    Parameters
+    ----------
+    trades : pandas.DataFrame
+        Trades with ``timestamp`` and ``price``, and ``direction`` (the
+        taker side, ``"buy"`` or ``"sell"``) when the feed gives it.  Trades
+        that name their taker orders also need ``volume``, which
+        :func:`trade_impacts` reads.
+    quotes : pandas.DataFrame
+        Quote frame with ``timestamp`` and a mid or a best bid and ask, such
+        as a pipeline ``depth_summary``.
+    horizons : str, pandas.Timedelta or a sequence of them, optional
+        The waits after each trade, each a fixed positive duration.  Default
+        100 ms, 1 s, 5 s, 30 s and 1 min.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per horizon and side, horizons in increasing order and buys
+        before sells: ``horizon`` (a timedelta), ``direction`` (``"buy"`` or
+        ``"sell"``), ``n_trades`` (the trades measured), ``n_takers`` (the
+        taker orders measured, only when the trades name them),
+        ``mid_move`` (the mean move, in the quote currency),
+        ``mid_move_bps`` (the mean move in basis points of the mid before)
+        and ``mid_move_bps_sem`` (the standard error of that mean).  A side
+        with nothing measured at a horizon has counts of 0 and ``NaN``
+        means.  The means are over taker orders when there is ``n_takers``,
+        and over trades otherwise.
+
+    Raises
+    ------
+    ConfigError
+        If a required column is missing, *trades* is empty, a horizon is not
+        a positive fixed duration, or the prices are integers and the frame
+        carries no ``tick_size``.
+
+    Examples
+    --------
+    >>> from ob_analytics import Pipeline, mid_response, sample_csv_path
+    >>> result = Pipeline().run(sample_csv_path())
+    >>> moves = mid_response(result.trades, result.depth_summary)
+    >>> moves.columns.tolist()
+    ['horizon', 'direction', 'n_trades', 'n_takers', 'mid_move', 'mid_move_bps', 'mid_move_bps_sem']
+    """
+    from ob_analytics.cost import _quote_price_scale
+
+    validate_columns(trades, {"timestamp", "price"}, "mid_response")
+    validate_non_empty(trades, "mid_response")
+    validate_columns(quotes, {"timestamp"}, "mid_response(quotes)")
+    if isinstance(horizons, str) or not isinstance(horizons, Sequence):
+        horizons = (horizons,)
+    steps = sorted({fixed_window(h, "mid_response: horizon") for h in horizons})
+    if not steps:
+        raise ConfigError("mid_response: horizons must name at least one wait.")
+    signed = resolve_direction(
+        trades, sign_method=None, quotes=quotes, context="mid_response"
+    )
+    per_taker = has_takers(signed)
+    if per_taker:
+        validate_columns(signed, {"volume"}, "mid_response")
+        impacts = trade_impacts(signed.assign(taker=taker_codes(signed["taker"])))
+        when = impacts["timestamp_start"]
+        side = impacts["direction"].astype(str)
+        fills = impacts["n_trades"].to_numpy(dtype=np.int64)
+    else:
+        when = signed["timestamp"]
+        side = signed["direction"].astype(str)
+        fills = np.ones(len(signed), dtype=np.int64)
+    order = np.argsort(when.to_numpy(), kind="stable")
+    when = when.iloc[order].reset_index(drop=True)
+    side = side.iloc[order].to_numpy()
+    fills = fills[order]
+    scale = _quote_price_scale(quotes, None, "mid_response(quotes)")
+    before = mid_before(
+        pd.DataFrame({"timestamp": when}), quotes, context="mid_response"
+    )
+    before = before / scale
+    rows = []
+    for step in steps:
+        after = prevailing_mid(
+            (when + step).to_numpy(),
+            quotes,
+            context="mid_response",
+            require_covered=True,
+        )
+        move = after / scale - before
+        with np.errstate(invalid="ignore", divide="ignore"):
+            bps = np.where(before > 0, 10_000.0 * move / before, np.nan)
+        for direction in ("buy", "sell"):
+            keep = (side == direction) & np.isfinite(bps)
+            n = int(keep.sum())
+            sem = float(np.std(bps[keep], ddof=1) / np.sqrt(n)) if n > 1 else np.nan
+            counts = {"n_trades": int(fills[keep].sum())}
+            if per_taker:
+                counts["n_takers"] = n
+            rows.append(
+                {
+                    "horizon": step,
+                    "direction": direction,
+                    **counts,
+                    "mid_move": float(move[keep].mean()) if n else np.nan,
+                    "mid_move_bps": float(bps[keep].mean()) if n else np.nan,
+                    "mid_move_bps_sem": sem,
+                }
+            )
+    out = pd.DataFrame(rows)
+    out["horizon"] = pd.to_timedelta(out["horizon"])
+    return out
 
 
 def maker_resting_times(events: pd.DataFrame, trades: pd.DataFrame) -> pd.DataFrame:

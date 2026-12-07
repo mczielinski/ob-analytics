@@ -2235,6 +2235,58 @@ def plotly_cumulative_signed_volume(
     return fig
 
 
+@renders("mid_response", L2)
+def plotly_mid_response(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
+    """Mid response: the mean mid move after buys and after sells, by wait."""
+    pal = theme.palette
+    go = _import_plotly()
+    title = "Mid response"
+    if data["too_few"]:
+        return _too_few_figure(go, theme, title, data["too_few"])
+    fig = _base_figure(go, theme, title=title, notice=data.get("notice"))
+    x = data["x"]
+    for side in data["sides"]:
+        color = getattr(pal, side["side"])
+        band_x, band_y = _band_polygons(x, side["high"], side["low"])
+        fig.add_trace(
+            go.Scatter(
+                x=band_x,
+                y=band_y,
+                mode="lines",
+                fill="toself",
+                fillcolor=_rgba(color, 0.2),
+                line={"width": 0},
+                showlegend=False,
+                hoverinfo="skip",
+            )
+        )
+        fig.add_trace(
+            go.Scatter(
+                x=x,
+                y=side["mean"],
+                mode="lines+markers",
+                line={"color": color, "width": 2},
+                name=side["label"],
+                text=data["x_labels"],
+                customdata=np.column_stack([side["low"], side["high"]]),
+                hovertemplate=(
+                    "%{text} after: %{y:.2f} bps "
+                    "(95%: %{customdata[0]:.2f} to %{customdata[1]:.2f})"
+                    "<extra></extra>"
+                ),
+            )
+        )
+    fig.add_hline(y=0, line_color=pal.rule, line_width=1)
+    fig.update_xaxes(
+        title_text="Wait after the trade (evenly spaced, not to scale)",
+        tickvals=list(x),
+        ticktext=data["x_labels"],
+        range=[x[0] - 0.3, x[-1] + 0.3],
+    )
+    fig.update_yaxes(title_text="Mean mid move (bps)", range=list(data["y_range"]))
+    return fig
+
+
 @renders("event_rate", L2)
 @renders("event_rate", L3)
 def plotly_event_rate(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:

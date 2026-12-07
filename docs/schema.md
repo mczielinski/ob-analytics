@@ -98,7 +98,7 @@ and `volume_buckets`; the hidden-liquidity tables `detect_icebergs`,
 `iceberg_slices` and `hidden_trades`; the quality tables
 `detect_stale_orders` and `detect_sequence_gaps`; the order analytics
 `cancelled_orders`, `maker_resting_times`, `order_aggressiveness`,
-`trade_impacts`, `event_rate`, `fill_rate_by_distance`,
+`trade_impacts`, `mid_response`, `event_rate`, `fill_rate_by_distance`,
 `outcomes_by_lifetime` and `queue_waits`; the quote tables `get_spread`,
 `quoted_spread`, `book_signals`, `depth_bands` and `price_level_changes`;
 the cost tables `amihud`, `roll_spread` and `transaction_costs_by_window`;
