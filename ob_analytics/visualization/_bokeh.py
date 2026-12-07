@@ -9,8 +9,8 @@ it in a frame on the gallery page.
 
 The backend draws ``trade_tape``, ``depth_heatmap``, ``book_snapshot``,
 ``depth_chart``, ``order_outcome``, ``trade_size``, ``volume_profile``,
-``cumulative_signed_volume``, ``spread``, ``event_rate`` and
-``order_lifetime``, at each level the other backends draw them.  Every other concept is drawn by the Matplotlib default or the
+``cumulative_signed_volume``, ``spread``, ``cost_to_trade``, ``event_rate``
+and ``order_lifetime``, at each level the other backends draw them.  Every other concept is drawn by the Matplotlib default or the
 Plotly backend.
 
 Install via ``pip install ob-analytics[bokeh]``.
@@ -553,6 +553,38 @@ def bokeh_spread(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     _plain_axis(fig.yaxis)
     _maybe_legend(fig)
     fig.legend.location = "top_right"
+    return fig
+
+
+@renders("cost_to_trade", L2)
+def bokeh_cost_to_trade(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
+    """Cost to trade: the cost of buying and of selling one size, through time."""
+    pal = theme.palette
+    bpl = _import_bokeh()
+    from bokeh.models import Range1d
+
+    title = "Cost to trade"
+    if data["too_few"]:
+        return _too_few_figure(bpl, theme, title, data["too_few"])
+    fig = _base_figure(
+        bpl,
+        theme,
+        title=title,
+        notice=data.get("notice"),
+        x_axis_label="Time",
+        y_axis_label="Cost (bps of the mid)",
+        y_range=Range1d(start=data["y_range"][0], end=data["y_range"][1]),
+    )
+    x = np.asarray(data["timestamp"], dtype="datetime64[ns]")
+    size = data["size"]
+    for values, color, label in (
+        (data["buy_bps"], pal.buy, f"buy {size:g}"),
+        (data["sell_bps"], pal.sell, f"sell {size:g}"),
+    ):
+        fig.line(x=x, y=values, line_color=color, line_width=1.2, legend_label=label)
+    _plain_axis(fig.yaxis)
+    _maybe_legend(fig)
+    fig.legend.location = "top_left"
     return fig
 
 

@@ -10,7 +10,7 @@ wrapper around the engine), :func:`get_spread`, :func:`readable_quotes`, and
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from datetime import datetime
 from typing import NamedTuple
 
@@ -872,20 +872,7 @@ def price_level_snapshots(
         depth, {"timestamp", "price", "volume", "direction"}, "price_level_snapshots"
     )
     instants = [_engine_frames.instant_ns(t, like=depth["timestamp"]) for t in times]
-
-    # The same playback order as DepthSummaryEngine.compute: the canonical
-    # event order, so the book at the end of an instant is the one the depth
-    # summary ends that instant on.
-    ordered = depth.sort_values(by=time_order_keys(depth), kind="stable")
-    stamps = epoch_ns(ordered["timestamp"])
-    price_values = ordered["price"].to_numpy()
-    volume_values = ordered["volume"].to_numpy()
-    volume_dtype = volume_values.dtype
-    is_float = np.issubdtype(price_values.dtype, np.floating)
-    book = PriceLevelBook(price_dtype=np.float64 if is_float else np.int64)
-    prices = price_values.tolist()
-    volumes = volume_values.tolist()
-    sides = (ordered["direction"].to_numpy() != "bid").astype(int).tolist()
+    volume_dtype = depth["volume"].to_numpy().dtype
 
     def side_frame(side_prices: np.ndarray, side_volumes: np.ndarray) -> pd.DataFrame:
         return pd.DataFrame(
@@ -897,15 +884,10 @@ def price_level_snapshots(
         )
 
     snapshots: list[BookSnapshot | None] = [None] * len(instants)
-    row = 0
-    for k in np.argsort(instants, kind="stable"):
-        stop = int(np.searchsorted(stamps, instants[k], side="right"))
-        for i in range(row, stop):
-            book.update(prices[i], volumes[i], sides[i])
-        row = max(row, stop)
+    for k, (bid_prices, bid_volumes), (ask_prices, ask_volumes) in _quoted_books(
+        depth, instants
+    ):
         # Both sides best first; a slice of None keeps every level.
-        bid_prices, bid_volumes = book.quoted_bids()
-        ask_prices, ask_volumes = book.quoted_asks()
         bids = side_frame(bid_prices[::-1][:max_levels], bid_volumes[::-1][:max_levels])
         asks = side_frame(ask_prices[:max_levels], ask_volumes[:max_levels])
         snapshots[k] = BookSnapshot(
@@ -917,6 +899,38 @@ def price_level_snapshots(
             asks=asks.iloc[::-1].reset_index(drop=True),
         )
     return [s for s in snapshots if s is not None]
+
+
+def _quoted_books(
+    depth: pd.DataFrame, instants: list[int]
+) -> Iterator[tuple[int, tuple[np.ndarray, np.ndarray], tuple[np.ndarray, np.ndarray]]]:
+    """Replay *depth* and give its quoted levels at each of *instants*.
+
+    The replay of :func:`price_level_snapshots`, without the frames: it
+    yields ``(k, bids, asks)`` for each instant, in time order, where ``k``
+    is the instant's position in *instants* and each side is a pair of
+    price and volume arrays, ascending by price.  The arrays are views of
+    the book, which the next step changes, so read them before asking for
+    the next instant.
+    """
+    # The same playback order as DepthSummaryEngine.compute: the canonical
+    # event order, so the book at the end of an instant is the one the depth
+    # summary ends that instant on.
+    ordered = depth.sort_values(by=time_order_keys(depth), kind="stable")
+    stamps = epoch_ns(ordered["timestamp"])
+    price_values = ordered["price"].to_numpy()
+    is_float = np.issubdtype(price_values.dtype, np.floating)
+    book = PriceLevelBook(price_dtype=np.float64 if is_float else np.int64)
+    prices = price_values.tolist()
+    volumes = ordered["volume"].to_numpy().tolist()
+    sides = (ordered["direction"].to_numpy() != "bid").astype(int).tolist()
+    row = 0
+    for k in np.argsort(instants, kind="stable"):
+        stop = int(np.searchsorted(stamps, instants[k], side="right"))
+        for i in range(row, stop):
+            book.update(prices[i], volumes[i], sides[i])
+        row = max(row, stop)
+        yield int(k), book.quoted_bids(), book.quoted_asks()
 
 
 def get_spread(quotes: pd.DataFrame) -> pd.DataFrame:

@@ -113,6 +113,15 @@ def spread(result):
     return plot("spread", level="L2", **prepare.spread(result.depth_summary))
 
 
+def cost_to_trade(result):
+    """The cost of buying and of selling one large trade at once, through the session."""
+    return plot(
+        "cost_to_trade",
+        level="L2",
+        **prepare.cost_to_trade(result.depth, trades=result.trades),
+    )
+
+
 def depth_bands(result):
     """Cumulative resting volume in basis-point bands around the mid."""
     start, end = busiest_window(result.trades)
@@ -276,6 +285,13 @@ GALLERY: list[Example] = [
         "Liquidity",
         "The quoted spread over time, with its range in each window.",
         spread,
+    ),
+    Example(
+        "cost_to_trade",
+        "Cost to trade",
+        "Liquidity",
+        "The cost of buying and of selling one large trade at once, over time.",
+        cost_to_trade,
     ),
     Example(
         "order_outcome",

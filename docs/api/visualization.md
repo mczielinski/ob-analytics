@@ -33,10 +33,11 @@ fig = plot("trade_tape", level="L2", **prepare.trade_tape(result.trades, level="
 `backend="matplotlib"` (default) returns a Matplotlib figure;
 `backend="plotly"` returns an interactive Plotly figure (requires
 `pip install ob-analytics[interactive]`); `backend="bokeh"` returns a Bokeh
-figure (requires `pip install ob-analytics[bokeh]`) for eleven concepts:
+figure (requires `pip install ob-analytics[bokeh]`) for twelve concepts:
 `trade_tape`, `depth_heatmap`, `book_snapshot`, `depth_chart`,
 `order_outcome`, `trade_size`, `volume_profile`,
-`cumulative_signed_volume`, `spread`, `event_rate` and `order_lifetime`. A
+`cumulative_signed_volume`, `spread`, `cost_to_trade`, `event_rate` and
+`order_lifetime`. A
 Bokeh figure is drawn once and does not update as new data arrives. Renderers never call `plt.show()`.
 
 Every concept declares a resolution **level** — `Level.L2` (Market-By-Price
@@ -51,7 +52,7 @@ Concepts with both L2 and L3 faces: `trade_tape`, `order_activity`,
 `book_snapshot`, `depth_chart`, `book_replay`, `liquidity_at_touch`,
 `event_rate`. L2-only:
 `depth_heatmap`, `depth_bands`, `events_histogram`, `price_view`, `spread`,
-`trade_size`, `volume_profile`, `cumulative_signed_volume`. L3-only:
+`cost_to_trade`, `trade_size`, `volume_profile`, `cumulative_signed_volume`. L3-only:
 `cancellations`, `order_outcome`, `order_lifetime`, `queue_position`,
 `hidden_executions`.
 Level-less: `time_series`, which only `plot` draws, and
@@ -152,6 +153,8 @@ tables into the keyword arguments `plot()` takes for that concept.
 ::: ob_analytics.visualization.prepare.book_snapshot
 
 ::: ob_analytics.visualization.prepare.cancellations
+
+::: ob_analytics.visualization.prepare.cost_to_trade
 
 ::: ob_analytics.visualization.prepare.cumulative_signed_volume
 
