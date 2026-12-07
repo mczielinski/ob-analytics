@@ -29,6 +29,8 @@ after every event, as integer arrays.
 
 ::: ob_analytics.depth.depth_bands
 
+::: ob_analytics.depth.book_shape
+
 ::: ob_analytics.depth.price_level_volume
 
 ::: ob_analytics.depth.price_level_changes

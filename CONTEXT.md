@@ -380,10 +380,10 @@ _Avoid_: liquidity, book state, ladder
 
 **Depth summary**:
 One row per event holding the touch and the size resting in each depth bin
-out from the mid-price. Named `depth_summary`, and made by `summarize_depth`.
-A parameter is named `depth_summary` when the function reads the depth bins
-as well as the touch (`book_imbalance`, `book_signals`, `depth_bands`,
-`features`).
+out from the best price on each side. Named `depth_summary`, and made by
+`summarize_depth`. A parameter is named `depth_summary` when the function
+reads the depth bins as well as the touch (`book_imbalance`, `book_shape`,
+`book_signals`, `depth_bands`, `features`).
 _Avoid_: metrics, stats, aggregates
 
 **Quotes**:
@@ -398,15 +398,20 @@ reads the depth bins too. So `vpin`, `bars`,
 _Avoid_: book, bbo, top of book
 
 **Depth bin**:
-One range of distances from the mid-price in the depth summary, on each side
-of the book. Its width in basis points is `depth_bps` and their
-count is `depth_bins`.
+One range of distances from the best price on its side of the book, in the
+depth summary. The first bin holds the best price. Its width in basis points
+is `depth_bps` and their count is `depth_bins`.
 _Avoid_: bucket, ring; say band only for a depth bin as `depth_bands` draws it
 
 **Depth bands**:
 The size resting in each depth bin over time, one column per bin and side.
 Computed by `depth_bands`, and drawn by the `depth_bands` plot concept, which
 stacks one band per depth bin.
+
+**Book shape**:
+The size resting in each depth bin, averaged over the run and weighted by
+how long each state of the book held. Computed by `book_shape`, and drawn by
+the `book_shape` plot concept, bids to the left and asks to the right.
 
 **Micro-price**:
 The mid-price weighted by the size resting on the opposite side. Named
