@@ -21,3 +21,5 @@ them, so a second call costs nothing (see
 ::: ob_analytics.book.order_lifecycles
 
 ::: ob_analytics.book.fill_rate_by_distance
+
+::: ob_analytics.book.outcomes_by_lifetime

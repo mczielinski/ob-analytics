@@ -765,6 +765,7 @@ class TestBuildGalleryModel:
             "order_activity",
             "liquidity_at_touch",
             "trade_tape",
+            "event_rate",
         }
         # The hidden-execution face needs LOBSTER's raw event type, so a
         # Bitstamp run keeps its card with that reason and no face.
@@ -1183,9 +1184,21 @@ class TestCardBuilders:
             display_result(result).trades, windows=("5s", "15s")
         )
         assert card.title == "Trade Imbalance by Window"
-        fig = _draw(card)
+        from ob_analytics.visualization import plot
+
+        fig = plot(card.plot_name, **card.prepare(**card.prep_kwargs, min_trades=1))
         assert {t.get_text().strip() for t in fig.axes[0].texts} >= {"5s", "15s"}
         assert drawn(fig)["fillbetweenpolycollection"] > 0
+
+    def test_trade_imbalance_by_window_card_says_when_every_window_is_thin(
+        self, result
+    ) -> None:
+        card = trade_imbalance_by_window_card(
+            display_result(result).trades, windows=("5s",)
+        )
+        fig = _draw(card)
+        assert not drawn(fig)
+        assert "Too few" in " ".join(t.get_text() for t in fig.axes[0].texts)
 
     def test_kyle_lambda_card_names_lambda_in_its_title(
         self, bundled_sample_result
@@ -1193,11 +1206,29 @@ class TestCardBuilders:
         from ob_analytics.flow_toxicity import kyle_lambda
 
         shown = display_result(bundled_sample_result)
-        fit = kyle_lambda(shown.trades, quotes=shown.depth_summary)
+        fit = kyle_lambda(shown.trades, quotes=shown.depth_summary, window="30s")
+        assert fit.n_windows >= 30
         card = kyle_lambda_card(fit)
         assert card.title == f"Kyle's Lambda (lambda={fit.lambda_:.4f})"
         # A point for each window in the regression.
-        assert drawn(_draw(card))["pathcollection"] == len(fit.table)
+        fig = _draw(card)
+        assert drawn(fig)["pathcollection"] == len(fit.table)
+        assert fig.axes[0].get_legend() is not None
+
+    def test_kyle_lambda_card_with_too_few_windows_has_no_fit_line(
+        self, bundled_sample_result
+    ) -> None:
+        from ob_analytics.flow_toxicity import KYLE_MIN_WINDOWS, kyle_lambda
+
+        shown = display_result(bundled_sample_result)
+        fit = kyle_lambda(shown.trades, quotes=shown.depth_summary)
+        assert fit.n_windows < KYLE_MIN_WINDOWS
+        card = kyle_lambda_card(fit)
+        assert card.title == "Kyle's Lambda"
+        fig = _draw(card)
+        assert drawn(fig)["pathcollection"] == len(fit.table)
+        assert not fig.axes[0].get_legend()
+        assert "No fit line" in " ".join(t.get_text() for t in fig.axes[0].texts)
 
     def test_trading_halts_card_shades_each_halt(self, result) -> None:
         trades = display_result(result).trades

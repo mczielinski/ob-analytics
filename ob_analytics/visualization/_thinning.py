@@ -25,7 +25,7 @@ class Thinned:
 
     *kind* says which rule kept them: ``"lines"`` for :func:`thin_positions`
     over *bins* time bins, ``"points"`` for :func:`thin_points`,
-    ``"orders"`` for :func:`thin_order_lines`, ``"ranks"`` for a queue grid
+    ``"ranks"`` for a queue grid
     cut to the ranks nearest the front, and ``"steps"`` for a grid whose time
     steps were joined in groups, each showing its value furthest from zero.
     *what* names the rows in the
@@ -36,7 +36,7 @@ class Thinned:
     shown: int
     total: int
     bins: int
-    kind: Literal["lines", "points", "orders", "ranks", "steps"] = "lines"
+    kind: Literal["lines", "points", "ranks", "steps"] = "lines"
     what: str = "rows"
     also: tuple[Thinned, ...] = ()
 
@@ -51,12 +51,6 @@ class Thinned:
             return (
                 f"{shown} Where several {self.what} fall on the same spot of "
                 "the screen, it shows the largest one."
-            )
-        if self.kind == "orders":
-            return (
-                f"{shown} In each of {self.bins:,} time steps, each order keeps "
-                "its lowest, highest and last rank. Of the orders that stay on "
-                "one spot of the screen, one per spot is kept."
             )
         if self.kind == "ranks":
             return f"{shown} The ranks further from the front are left out."
@@ -267,71 +261,6 @@ def _screen_cells(values: np.ndarray, count: int) -> np.ndarray:
     else:
         cells[present] = 0
     return cells
-
-
-def thin_order_lines(
-    df: pd.DataFrame,
-    *,
-    y: str,
-    order: str = "id",
-    by: tuple[str, ...] = (),
-    bins: int | None = SERIES_BINS,
-) -> tuple[pd.DataFrame, Thinned | None]:
-    """Thin the rows of *df* that draw one line per *order* along ``timestamp``.
-
-    The time span of *df* is split into *bins* columns.  In each column,
-    each order keeps the row with its lowest and the row with its highest
-    *y*: a line through the kept rows covers the same span of *y* in every
-    column as a line through all the rows.  Of rows with the same *y*, the
-    latest is kept.  Each order also keeps its last row in each column, so
-    its line leaves the column at the right *y* and ends where it ends.
-    The rows stay in their order.
-
-    An order whose rows all sit in one column at one *y* draws a single
-    spot.  Of the orders of one group of *by* that draw the same spot, only
-    the first is kept.
-
-    Returns *df* unchanged and ``None`` when there are no more rows than
-    *bins*, *bins* is ``None``, or no row can be dropped.
-    """
-    n = len(df)
-    if bins is None or n <= bins:
-        return df, None
-    col = _screen_cells(pd.DatetimeIndex(df["timestamp"]).asi8.astype(float), bins)
-    code = pd.factorize(df[order])[0]
-    v = df[y].to_numpy(dtype=float)
-    pos = np.arange(n)
-    keep = np.zeros(n, dtype=bool)
-    for key in (v, -v, np.zeros(n)):
-        o = np.lexsort((-pos, key, col, code))
-        c, k = code[o], col[o]
-        keep[o[np.r_[True, (c[1:] != c[:-1]) | (k[1:] != k[:-1])]]] = True
-    keep &= ~np.isin(code, _repeated_spots(df, code, col, v, list(by)))
-    if keep.all():
-        return df, None
-    kept = np.flatnonzero(keep)
-    return df.iloc[kept], Thinned(len(kept), n, bins, kind="orders", what="queue rows")
-
-
-def _repeated_spots(
-    df: pd.DataFrame, code: np.ndarray, col: np.ndarray, v: np.ndarray, by: list[str]
-) -> np.ndarray:
-    """The codes of the orders that draw only a spot an earlier order of their group drew."""
-    rows = pd.DataFrame({"code": code, "col": col, "v": v})
-    for name in by:
-        rows[name] = df[name].to_numpy()
-    per_order = rows.groupby("code", sort=False).agg(
-        col=("col", "min"),
-        col_max=("col", "max"),
-        v=("v", "min"),
-        v_max=("v", "max"),
-        **{name: (name, "first") for name in by},
-    )
-    spots = per_order[
-        (per_order["col"] == per_order["col_max"])
-        & (per_order["v"] == per_order["v_max"])
-    ]
-    return spots.index[spots.duplicated([*by, "col", "v"])].to_numpy()
 
 
 STRIP_COLUMNS = 4000

@@ -33,6 +33,7 @@ from ob_analytics.schemas import QUEUE, time_order_keys, validate_columns
 __all__ = [
     "queue_age_grid",
     "queue_positions",
+    "queue_waits",
 ]
 
 QUEUE_COLUMNS: tuple[str, ...] = QUEUE.names
@@ -115,6 +116,69 @@ def queue_positions(
         _engine_frames.to_order_events(ev, market=True), touch_only=levels == "touch"
     )
     return _engine_frames.queue_frame(ev, positions)
+
+
+def queue_waits(queue: pd.DataFrame, lifecycles: pd.DataFrame) -> pd.DataFrame:
+    """Measure how long each queued order waited, by the rank it joined at.
+
+    An order joins the queue at its first row in *queue*: that row's
+    ``rank`` is its starting rank, and its ``timestamp`` is when it joined.
+    The wait runs from then to the end of the order's life, when it filled
+    or was cancelled (``end_ts`` in *lifecycles*).  Orders that are still
+    resting, or that have no lifecycle row, are left out, because their
+    wait has not ended.
+
+    Parameters
+    ----------
+    queue : pandas.DataFrame
+        A :func:`queue_positions` frame, such as the touch queue of
+        :meth:`~ob_analytics.pipeline.PipelineResult.queue`.  Only
+        ``timestamp``, ``id``, ``direction`` and ``rank`` are read.
+    lifecycles : pandas.DataFrame
+        One row per order, as :func:`~ob_analytics.book.order_lifecycles`
+        returns it.  Only ``id``, ``end_ts`` and ``outcome`` are read.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per order whose wait ended, in the order the orders joined:
+
+        * ``id`` and ``direction`` -- the order and its side.
+        * ``joined`` -- when the order joined the queue.
+        * ``start_rank`` -- its rank when it joined (1 = front).
+        * ``wait_s`` -- seconds from joining to the end of its life.
+        * ``outcome`` -- ``filled``, ``partial`` or ``cancelled``.
+
+    Raises
+    ------
+    ConfigError
+        If a required column is missing.
+    """
+    validate_columns(queue, {"timestamp", "id", "direction", "rank"}, "queue_waits")
+    validate_columns(lifecycles, {"id", "end_ts", "outcome"}, "queue_waits")
+    first = (
+        queue.sort_values("timestamp", kind="stable")
+        .drop_duplicates("id")
+        .loc[:, ["id", "direction", "timestamp", "rank"]]
+    )
+    ended = lifecycles.loc[
+        lifecycles["outcome"].isin(("filled", "partial", "cancelled"))
+        & lifecycles["end_ts"].notna(),
+        ["id", "end_ts", "outcome"],
+    ]
+    waits = first.merge(ended, on="id", how="inner")
+    return pd.DataFrame(
+        {
+            "id": waits["id"].to_numpy(),
+            "direction": waits["direction"].to_numpy(),
+            "joined": waits["timestamp"].to_numpy(),
+            "start_rank": waits["rank"].to_numpy(dtype=np.int64),
+            "wait_s": (waits["end_ts"] - waits["timestamp"])
+            .dt.total_seconds()
+            .to_numpy(),
+            "outcome": waits["outcome"].astype(str).to_numpy(),
+        }
+    )
 
 
 def _age_table(ages: np.ndarray, times: pd.DatetimeIndex) -> pd.DataFrame:

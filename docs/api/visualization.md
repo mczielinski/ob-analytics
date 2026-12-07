@@ -33,11 +33,11 @@ fig = plot("trade_tape", level="L2", **prepare.trade_tape(result.trades, level="
 `backend="matplotlib"` (default) returns a Matplotlib figure;
 `backend="plotly"` returns an interactive Plotly figure (requires
 `pip install ob-analytics[interactive]`); `backend="bokeh"` returns a Bokeh
-figure (requires `pip install ob-analytics[bokeh]`) for nine concepts:
+figure (requires `pip install ob-analytics[bokeh]`) for eleven concepts:
 `trade_tape`, `depth_heatmap`, `book_snapshot`, `depth_chart`,
 `order_outcome`, `trade_size`, `volume_profile`,
-`cumulative_signed_volume` and `spread`. A Bokeh figure is drawn once and
-does not update as new data arrives. Renderers never call `plt.show()`.
+`cumulative_signed_volume`, `spread`, `event_rate` and `order_lifetime`. A
+Bokeh figure is drawn once and does not update as new data arrives. Renderers never call `plt.show()`.
 
 Every concept declares a resolution **level** — `Level.L2` (Market-By-Price
 aggregate) or `Level.L3` (Market-By-Order, per order). A concept registered at
@@ -48,10 +48,12 @@ a single level resolves it automatically, so you pass only the concept name;
 needs `level="L2"` or `level="L3"`, with the arguments of that face.
 
 Concepts with both L2 and L3 faces: `trade_tape`, `order_activity`,
-`book_snapshot`, `depth_chart`, `book_replay`, `liquidity_at_touch`. L2-only:
+`book_snapshot`, `depth_chart`, `book_replay`, `liquidity_at_touch`,
+`event_rate`. L2-only:
 `depth_heatmap`, `depth_bands`, `events_histogram`, `price_view`, `spread`,
 `trade_size`, `volume_profile`, `cumulative_signed_volume`. L3-only:
-`cancellations`, `order_outcome`, `queue_position`, `hidden_executions`.
+`cancellations`, `order_outcome`, `order_lifetime`, `queue_position`,
+`hidden_executions`.
 Level-less: `time_series`, which only `plot` draws, and
 the analytics `vpin`, `trade_imbalance`,
 `kyle_lambda`, `trade_imbalance_by_window`, `l1_ticker`, `book_signals`,
@@ -159,6 +161,8 @@ tables into the keyword arguments `plot()` takes for that concept.
 
 ::: ob_analytics.visualization.prepare.depth_heatmap
 
+::: ob_analytics.visualization.prepare.event_rate
+
 ::: ob_analytics.visualization.prepare.events_histogram
 
 ::: ob_analytics.visualization.prepare.hidden_executions
@@ -172,6 +176,8 @@ tables into the keyword arguments `plot()` takes for that concept.
 ::: ob_analytics.visualization.prepare.liquidity_at_touch
 
 ::: ob_analytics.visualization.prepare.order_activity
+
+::: ob_analytics.visualization.prepare.order_lifetime
 
 ::: ob_analytics.visualization.prepare.order_outcome
 

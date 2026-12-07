@@ -22,7 +22,6 @@ from ob_analytics.visualization._data import (
 from ob_analytics.visualization._thinning import (
     Thinned,
     join_thinned,
-    thin_order_lines,
     thin_payload,
     thin_points,
     thin_positions,
@@ -205,64 +204,6 @@ class TestThinPoints:
         assert thinned.note.startswith("The plot shows 10 of 2,000 trades.")
 
 
-class TestThinOrderLines:
-    def test_each_order_keeps_its_extremes_in_every_bin(self) -> None:
-        n, bins = 20_000, 50
-        rng = np.random.default_rng(2)
-        df = pd.DataFrame(
-            {
-                "timestamp": _times(n),
-                "id": rng.integers(0, 40, n),
-                "rank": rng.integers(1, 30, n),
-            }
-        )
-        out, thinned = thin_order_lines(df, y="rank", bins=bins)
-        assert thinned is not None and thinned.kind == "orders"
-        assert len(out) == thinned.shown < n
-        assert out.index.is_monotonic_increasing  # still in time order
-        cols = pd.Series(_bins(df["timestamp"], bins), index=df.index)
-        _assert_same_extremes(df, out, cols)
-
-    def test_a_point_drawn_twice_keeps_one_row(self) -> None:
-        # Each order has two rows on the same spot of the screen, as most
-        # short-lived orders at the touch do.
-        n = 4_000
-        df = pd.DataFrame(
-            {
-                "timestamp": np.repeat(_times(n // 2).to_numpy(), 2),
-                "id": np.arange(n) // 2,
-                "rank": np.arange(n) // 2,
-            }
-        )
-        out, thinned = thin_order_lines(df, y="rank", bins=10)
-        assert thinned is not None
-        assert len(out) == n // 2
-        np.testing.assert_array_equal(out.index, np.arange(1, n, 2))  # the later
-
-    def test_a_short_frame_is_not_thinned(self) -> None:
-        df = pd.DataFrame({"timestamp": _times(50), "id": 1, "rank": 1})
-        assert thin_order_lines(df, y="rank", bins=100) == (df, None)
-        assert thin_order_lines(df, y="rank", bins=None) == (df, None)
-
-    def test_orders_on_one_spot_keep_one_per_group(self) -> None:
-        n = 4_000
-        df = pd.DataFrame(
-            {
-                "timestamp": np.r_[_times(n - 2).to_numpy(), _times(2).to_numpy()],
-                "id": np.r_[np.arange(n - 2) % 2_000, [5_000, 5_000]],
-                "rank": np.r_[np.full(n - 2, 3), [1, 9]],
-                "fate": np.r_[
-                    np.where(np.arange(n - 2) % 2_000 < 1_000, "a", "b"), ["a", "a"]
-                ],
-            }
-        ).sort_values("timestamp", kind="stable")
-        out, thinned = thin_order_lines(df, y="rank", by=("fate",), bins=1)
-        assert thinned is not None
-        assert "one per spot is kept" in thinned.note
-        assert sorted(out.groupby("fate")["id"].nunique()) == [1, 2]
-        assert set(out.loc[out["id"] == 5_000, "rank"]) == {1, 9}
-
-
 def _axis_ns(times: pd.Series) -> np.ndarray:
     return pd.DatetimeIndex(times).asi8.astype(float)
 
@@ -272,39 +213,14 @@ def _cells(values: np.ndarray, count: int) -> np.ndarray:
     return np.minimum(((values - lo) / (hi - lo) * count).astype(int), count - 1)
 
 
-def _assert_same_extremes(full: pd.DataFrame, thin: pd.DataFrame, cols) -> None:
-    """*thin* has each order's lowest, highest and last rank in every bin."""
-    for frame in (full, thin):
-        assert frame.index.is_unique
-    pd.testing.assert_frame_equal(
-        thin.groupby(["id", cols.loc[thin.index]])["rank"].agg(["min", "max"]),
-        full.groupby(["id", cols])["rank"].agg(["min", "max"]),
-    )
-    # The last row of each bin, where the line leaves it: the row itself.
-    pd.testing.assert_frame_equal(
-        thin.groupby(["id", cols.loc[thin.index]]).tail(1).sort_index(),
-        full.groupby(["id", cols]).tail(1).sort_index(),
-    )
-
-
 class TestFacesKeepTheLargestPoints:
-    """Each face keeps the largest point, or each order's extremes, in every cell."""
+    """Each face keeps the largest point in every cell, or draws a fixed number of marks."""
 
     def test_order_activity_l2(self, bundled_sample_result) -> None:
-        depth = bundled_sample_result.depth
-        full = prepare_order_activity_l2_data(depth, time_bins=None)
-        thin = prepare_order_activity_l2_data(depth)
-        assert full["thinned"] is None
-        assert isinstance(thin["thinned"], Thinned) and thin["thinned"].kind == "points"
-        e = full["events"]
-        assert thin["thinned"].total == len(e) > len(thin["events"])
-        cols = _cells(pd.DatetimeIndex(e["timestamp"]).asi8.astype(float), 1000)
-        rows = _cells(e["price"].to_numpy(dtype=float), 300)
-        expected = e.groupby(["action", "direction", cols, rows])["volume"].max()
-        np.testing.assert_array_equal(
-            np.sort(thin["events"]["volume"].to_numpy(dtype=float)),
-            np.sort(expected.to_numpy(dtype=float)),
-        )
+        """The sample's 300,000 changes make one count per cell of a fixed grid."""
+        data = prepare_order_activity_l2_data(bundled_sample_result.depth)
+        assert data["counts"].shape == (80, 240)
+        assert np.nansum(data["counts"]) == data["n_changes"] > 100_000
 
     def test_order_outcome(self, bundled_sample_result) -> None:
         # The face draws one bar per distance bin, however many orders: the
@@ -315,44 +231,10 @@ class TestFacesKeepTheLargestPoints:
         assert bins["n_orders"].sum() > 100_000
 
     def test_queue_position(self, bundled_sample_result) -> None:
-        events = bundled_sample_result.events
-        full = prepare_queue_position_data(events, time_bins=None)
-        thin = prepare_queue_position_data(events)
-        assert full["thinned"] is None
-        assert isinstance(thin["thinned"], Thinned) and thin["thinned"].kind == "orders"
-        assert (thin["max_rank"], thin["show_markers"]) == (
-            full["max_rank"],
-            full["show_markers"],
-        )
-        # The kept rows keep their index labels, so they line up with the full
-        # rows.  One order has one fate, so its rows stay in time order.
-        fates = ("filled", "cancelled", "resting")
-        f = pd.concat([full[k] for k in fates])
-        t = pd.concat([thin[k] for k in fates])
-        assert thin["thinned"].total == len(f) > len(t)
-        cols = pd.Series(
-            _cells(pd.DatetimeIndex(f["timestamp"]).asi8.astype(float), 1000),
-            index=f.index,
-        )
-        kept = f["id"].isin(t["id"])
-        _assert_same_extremes(f[kept], t, cols[kept])
-        spots = (
-            f.assign(col=cols)
-            .groupby("id")
-            .agg(
-                fate=("fate", "first"),
-                col=("col", "min"),
-                col_max=("col", "max"),
-                rank=("rank", "min"),
-                rank_max=("rank", "max"),
-            )
-        )
-        dropped = spots.loc[~spots.index.isin(t["id"])]
-        assert (dropped["col"] == dropped["col_max"]).all()
-        assert (dropped["rank"] == dropped["rank_max"]).all()
-        drawn = spots.loc[spots.index.isin(t["id"]), ["fate", "col", "rank"]]
-        on_drawn = dropped[["fate", "col", "rank"]].merge(drawn.drop_duplicates())
-        assert len(on_drawn) == len(dropped)
+        """The sample's 80,000 queued orders make at most twenty boxes."""
+        data = prepare_queue_position_data(bundled_sample_result.events)
+        assert len(data["boxes"]) <= 20
+        assert data["boxes"]["n_orders"].sum() + len(data["dots"]) > 50_000
 
 
 class TestDepthRaster:
@@ -422,11 +304,9 @@ class TestGalleryPageSizes:
 
     def test_cards_say_when_a_face_shows_thinned_data(self, gallery: Path) -> None:
         html = gallery.read_text(encoding="utf-8")
-        # book signals, price view, liquidity, L1 lines, heatmap quote line
-        # and the event map
+        # book signals, price view, liquidity, L1 lines and heatmap quote line
         assert html.count("time steps keeps its first, last, lowest") >= 5
         assert "it shows the largest one." in html
-        assert "each order keeps its lowest, highest and last rank." in html
 
 
 class TestJoinThinned:

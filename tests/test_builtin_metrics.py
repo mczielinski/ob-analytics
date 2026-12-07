@@ -78,6 +78,7 @@ def test_built_in_metrics_apply_to_an_l2_run(result) -> None:
 PLOT_SETTINGS = {
     "vpin": {"bucket_volume": 0.5, "n_buckets": 2, "min_trades": 1},
     "trade_imbalance": {"min_trades": 1},
+    "trade_imbalance_by_window": {"min_trades": 1},
 }
 
 

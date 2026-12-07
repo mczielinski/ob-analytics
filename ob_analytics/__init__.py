@@ -78,6 +78,7 @@ from ob_analytics.book import (
     fill_rate_by_distance,
     order_book,
     order_lifecycles,
+    outcomes_by_lifetime,
 )
 from ob_analytics.config import (
     Credential,
@@ -188,7 +189,7 @@ from ob_analytics.quality import (
     detect_sequence_gaps,
     detect_stale_orders,
 )
-from ob_analytics.queue import queue_positions
+from ob_analytics.queue import queue_positions, queue_waits
 from ob_analytics.schemas import (
     SYMBOL_COLUMN,
     VENUE_COLUMN,
@@ -339,7 +340,9 @@ __all__ = [
     "match_toy_orders",
     "order_book",
     "order_lifecycles",
+    "outcomes_by_lifetime",
     "queue_positions",
+    "queue_waits",
     "register_bar_rule",
     "register_feature",
     "register_metric",

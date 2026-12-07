@@ -144,12 +144,19 @@ def order_outcome(result):
 
 
 def queue_position(result):
-    """Each order's FIFO rank at the touch over time, coloured by outcome."""
-    start, end = busiest_window(result.trades)
+    """How long orders at the touch waited, by the rank they joined the queue at."""
+    return plot("queue_position", level="L3", **prepare.queue_position(result.events))
+
+
+def order_lifetime(result):
+    """How long orders lived, for those that filled and those cancelled."""
+    return plot("order_lifetime", level="L3", **prepare.order_lifetime(result.events))
+
+
+def event_rate(result):
+    """How many order events arrived each second, by kind."""
     return plot(
-        "queue_position",
-        level="L3",
-        **prepare.queue_position(result.events, start_time=start, end_time=end),
+        "event_rate", level="L3", **prepare.event_rate(result.events, level="L3")
     )
 
 
@@ -281,8 +288,22 @@ GALLERY: list[Example] = [
         "queue_position",
         "Queue position (L3)",
         "Order lifecycles",
-        "Each order's FIFO rank at the touch over time.",
+        "How long orders at the touch waited, by the rank they joined at.",
         queue_position,
+    ),
+    Example(
+        "order_lifetime",
+        "Order lifetime (L3)",
+        "Order lifecycles",
+        "How long orders lived, for those that filled and those cancelled.",
+        order_lifetime,
+    ),
+    Example(
+        "event_rate",
+        "Event rate (L3)",
+        "Order lifecycles",
+        "How many order events arrived each second, by kind.",
+        event_rate,
     ),
     Example(
         "cancellations",

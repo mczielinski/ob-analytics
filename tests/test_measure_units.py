@@ -73,7 +73,7 @@ BARE: dict[str, Callable[[PipelineResult], pd.DataFrame]] = {
     "kyle_lambda": _kyle,
     "trade_imbalance": _imbalance,
     "trade_imbalance_by_window": lambda run: trade_imbalance_by_window(
-        run.trades, quotes=run.depth_summary
+        run.trades, quotes=run.depth_summary, min_trades=10
     ),
     "transaction_costs": lambda run: transaction_costs(run.trades, run.depth_summary),
     "amihud": lambda run: amihud(run.trades),

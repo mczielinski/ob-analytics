@@ -712,10 +712,20 @@ def trade_imbalance_by_window_card(
 
 
 def kyle_lambda_card(kyle_result: Any) -> PlotSpec:
-    """Build a Kyle's lambda card for :attr:`GalleryModel.analytics`."""
+    """Build a Kyle's lambda card for :attr:`GalleryModel.analytics`.
+
+    The title gives lambda only when the card draws its fit line: when the
+    fit has at least :data:`~ob_analytics.flow_toxicity.KYLE_MIN_WINDOWS`
+    windows.
+    """
+    from ob_analytics.flow_toxicity import KYLE_MIN_WINDOWS
+
+    title = "Kyle's Lambda"
+    if kyle_result.n_windows >= KYLE_MIN_WINDOWS:
+        title = f"Kyle's Lambda (lambda={kyle_result.lambda_:.4f})"
     return PlotSpec(
         "kyle_lambda",
-        f"Kyle's Lambda (lambda={kyle_result.lambda_:.4f})",
+        title,
         "kyle_lambda",
         _viz_data.prepare_kyle_lambda_data,
         {"kyle_result": kyle_result},

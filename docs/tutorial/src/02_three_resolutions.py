@@ -115,9 +115,9 @@ fig.tight_layout()
 # ## Why L3 exists: the queue
 #
 # Chapter 1 showed the 99-bid queue as stacked bars. The package's queue
-# engine turns that into a quantitative face: each resting order's **FIFO
-# rank at the touch** over time — rank 1 is the front of the line —
-# coloured by its outcome.
+# engine (`queue_positions`) turns that into numbers: each resting order's
+# **FIFO rank at the touch** over time — rank 1 is the front of the line.
+# Below, each order is one line, coloured by its outcome.
 # Every trajectory below is labeled with its owner, and the book
 # ladders underneath show the decisive instants:
 
@@ -142,7 +142,7 @@ fig = plot_queue_story(events, toy_trades(), at_s=[6, 45, 56, 57])
 # - **Eve** (yellow ○) jumps straight to rank 1 at a brand-new best
 #   price of 100 — front of a queue of one. The t=45 ladder catches
 #   her mid-flash; 800 ms later she cancels.
-# - **Dana and Chen never appear at all.** This face tracks the queue
+# - **Dana and Chen never appear at all.** This figure tracks the queue
 #   *at the touch*; their bids at 98 sat one level below it the whole
 #   session. A general point about reading any plot: know what it excludes.
 #
@@ -196,31 +196,21 @@ available_concepts(result)
 # Some have no resolution at all: the metrics, such as `vpin` and
 # `l1_ticker`, are measured from the finished run, so their level list
 # is empty.
-# Here is the queue face again — same code as the toy — on 314,000
-# real events:
+# On 314,000 real events, one line per order is far too many lines to
+# read. The `queue_position` face sums them up instead. For each rank an
+# order joined the touch queue at, it draws a box of how long the orders
+# waited before they filled or were cancelled: Ivy's fifty seconds is one
+# such wait.
 
 # %%
-t_start = result.events["timestamp"].min()
-payload = prepare.queue_position(
-    result.events,
-    start_time=t_start,
-    end_time=t_start + pd.Timedelta(minutes=10),
-)
-# Show the front of the queue only: trajectories that ever reached the
-# top five ranks. The full plot has hundreds of lanes; the story —
-# marching to rank 1 — happens here.
-for fate in ("filled", "cancelled", "resting"):
-    front_ids = payload[fate].loc[payload[fate]["rank"] <= 5, "id"].unique()
-    payload[fate] = payload[fate][payload[fate]["id"].isin(front_ids)]
-payload["max_rank"] = 8
-fig = plot("queue_position", level="L3", **payload)
+fig = plot("queue_position", level="L3", **prepare.queue_position(result.events))
 
 # %% [markdown]
-# Filtered to the orders that ever reached the top five ranks — the
-# front of the line, where fills happen — this is the same pattern as
-# Ivy's fifty seconds, on real data: trajectories stepping downward as
-# the queue ahead of them fills or cancels, then ending in a fill (×), a
-# cancellation (○), or the window's edge.
+# The pattern on this capture: orders that were cancelled went within a
+# tenth of a second, wherever they joined the queue, and most orders that
+# joined at the front were gone within a millisecond. The few orders that
+# filled waited seconds to a minute. Queue time is what a resting order
+# pays for its fill.
 #
 # !!! warning "Pitfall: not every L3 feed is a matched book"
 #     LOBSTER and exchange MBO feeds are *matched books*: the venue's

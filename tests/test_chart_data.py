@@ -113,14 +113,22 @@ class TestPrepareTrades:
 
 
 class TestPrepareEventMap:
-    def test_returns_created_and_deleted(self, plot_churn_depth: pd.DataFrame) -> None:
-        data = prepare.order_activity(plot_churn_depth, level="L2")
-        assert "created" in data
-        assert "deleted" in data
-        assert "events" in data
-        assert "price_by" in data
-        assert len(data["created"]) + len(data["deleted"]) <= len(data["events"])
-        assert not data["created"].empty and not data["deleted"].empty
+    def test_counts_the_changes_per_cell(self, plot_churn_depth: pd.DataFrame) -> None:
+        data = prepare.order_activity(
+            plot_churn_depth, level="L2", time_bins=4, price_bins=3
+        )
+        assert data["counts"].shape == (3, 4)
+        assert len(data["time_edges"]) == 5 and len(data["price_edges"]) == 4
+        assert np.nansum(data["counts"]) == data["n_changes"] > 0
+        assert data["count_range"][1] == np.nanmax(data["counts"])
+        assert not data["too_few"]
+
+    def test_no_change_says_so(self, plot_churn_depth: pd.DataFrame) -> None:
+        data = prepare.order_activity(
+            plot_churn_depth, level="L2", price_from=1e9, price_to=2e9
+        )
+        assert data["counts"] is None
+        assert data["too_few"].startswith("No changes to draw.")
 
 
 class TestPriceLevelChanges:
@@ -727,6 +735,8 @@ class TestPrepareTradeImbalanceByWindow:
             "buy_bands",
             "sell_bands",
             "thinned",
+            "notice",
+            "too_few",
         }
         assert list(data["windows"]) == list(windows)
         assert data["trade_imbalance"].shape[0] == len(windows)
