@@ -1636,6 +1636,60 @@ def mpl_order_lifetime(
     return fig
 
 
+@renders("data_quality", L2)
+@renders("data_quality", L3)
+@_themed
+def mpl_data_quality(
+    data: dict, ax: Axes | None = None, *, theme: PlotTheme = DEFAULT_THEME
+) -> Figure:
+    """Data quality: crossed book, stale orders and sequence breaks through time."""
+    pal = theme.palette
+    own_figure = ax is None
+    fig, ax = _create_axes(ax, figsize=(12, 4))
+    title = "Data quality"
+    if data["too_few"]:
+        _too_few(ax, title, data["too_few"], pal)
+        return fig
+    lanes = data["lanes"]
+    for row, lane in enumerate(lanes):
+        y = len(lanes) - 1 - row
+        color = getattr(pal, lane["color"])
+        spans = lane["spans"]
+        if len(spans["start"]):
+            left = mdates.date2num(spans["start"])
+            right = mdates.date2num(spans["end"])
+            ax.broken_barh(
+                list(zip(left, right - left, strict=True)),
+                (y - 0.3, 0.6),
+                facecolors=mcolors.to_rgba(color, 0.7),
+                linewidth=0,
+            )
+        for mark in lane["marks"]:
+            ax.scatter(
+                mdates.date2num(mark["times"]),
+                np.full(len(mark["times"]), y),
+                marker="|",
+                s=400,
+                linewidths=1.5,
+                color=getattr(pal, mark["color"]),
+                label=mark["label"],
+            )
+    lo, hi = data["x_range"]
+    ax.set_xlim(mdates.date2num(lo), mdates.date2num(hi))
+    ax.set_ylim(-0.6, len(lanes) - 0.4)
+    ax.set_yticks(range(len(lanes)))
+    ax.set_yticklabels([lane["label"] for lane in reversed(lanes)])
+    ax.yaxis.grid(False)
+    format_time_axis(ax)
+    ax.set_xlabel("Time")
+    _set_title(ax, title, data.get("notice"), pal)
+    if any(lane["marks"] for lane in lanes):
+        ax.legend(loc="upper left", bbox_to_anchor=(1.0, 1.0))
+    if own_figure:
+        fig.tight_layout()
+    return fig
+
+
 @renders("order_outcome", L3)
 @_themed
 def mpl_order_outcome_per_order(

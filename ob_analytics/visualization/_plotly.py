@@ -2307,6 +2307,66 @@ def plotly_order_lifetime(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> An
     return fig
 
 
+@renders("data_quality", L2)
+@renders("data_quality", L3)
+def plotly_data_quality(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
+    """Data quality: crossed book, stale orders and sequence breaks through time."""
+    pal = theme.palette
+    go = _import_plotly()
+    title = "Data quality"
+    if data["too_few"]:
+        return _too_few_figure(go, theme, title, data["too_few"])
+    fig = _base_figure(go, theme, title=title, notice=data.get("notice"))
+    lanes = data["lanes"]
+    for row, lane in enumerate(lanes):
+        y = len(lanes) - 1 - row
+        color = getattr(pal, lane["color"])
+        spans = lane["spans"]
+        n = len(spans["start"])
+        if n:
+            x = np.empty(3 * n, dtype=object)
+            x[0::3], x[1::3], x[2::3] = list(spans["start"]), list(spans["end"]), None
+            text = np.repeat(np.asarray(spans["text"], dtype=object), 3)
+            text[2::3] = None
+            fig.add_trace(
+                go.Scatter(
+                    x=x,
+                    y=np.where(np.arange(3 * n) % 3 == 2, np.nan, y),
+                    mode="lines",
+                    line={"color": _rgba(color, 0.7), "width": 26},
+                    text=text,
+                    hovertemplate="%{x|%H:%M:%S.%L}: %{text}<extra></extra>",
+                    showlegend=False,
+                )
+            )
+        for mark in lane["marks"]:
+            fig.add_trace(
+                go.Scatter(
+                    x=mark["times"],
+                    y=np.full(len(mark["times"]), y),
+                    mode="markers",
+                    marker={
+                        "symbol": "line-ns",
+                        "size": 22,
+                        "line": {"width": 2, "color": getattr(pal, mark["color"])},
+                    },
+                    name=mark["label"],
+                    text=mark["text"],
+                    hovertemplate="%{x|%H:%M:%S.%L}: %{text}<extra></extra>",
+                )
+            )
+    lo, hi = data["x_range"]
+    fig.update_xaxes(title_text="Time", type="date", range=[lo, hi])
+    fig.update_yaxes(
+        tickvals=list(range(len(lanes))),
+        ticktext=[lane["label"].replace("\n", "<br>") for lane in reversed(lanes)],
+        range=[-0.6, len(lanes) - 0.4],
+        showgrid=False,
+        zeroline=False,
+    )
+    return fig
+
+
 @renders("order_outcome", L3)
 def plotly_order_outcome_per_order(
     data: dict, *, theme: PlotTheme = DEFAULT_THEME

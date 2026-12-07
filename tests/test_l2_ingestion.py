@@ -624,6 +624,10 @@ class TestL2Gallery:
 
         pytest.importorskip(backend)
         fig = plot_result(toy_l2_result, key, "L2", backend=backend)
+        if key == "data_quality":
+            assert not toy_l2_result.audit().crossed_episodes
+            assert not drawn(fig)
+            return
         if key == "trade_size":
             # Four trades are too few for a distribution; the face says so
             # in place of the bars (see test_standard_plots.py).

@@ -21,7 +21,7 @@ import html as html_mod
 import inspect
 import warnings
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -32,6 +32,7 @@ from matplotlib.axes import Axes
 
 from ob_analytics._utils import (
     _UNSET,
+    empty_events,
     ticks_to_price_if_integer,
 )
 from ob_analytics.depth import get_spread
@@ -40,6 +41,7 @@ from ob_analytics.exceptions import ConfigError, UnknownNameError
 from ob_analytics.flow_toxicity import TRADE_IMBALANCE_WINDOWS
 from ob_analytics.pipeline import PipelineResult
 from ob_analytics.protocols import Level
+from ob_analytics.quality import DataQualitySummary
 from ob_analytics.visualization import (
     PlotTheme,
     _check_ax,
@@ -465,7 +467,19 @@ def _scene(raw_result: PipelineResult) -> _concepts.Scene:
         build_overlay=lambda: _hidden_liquidity_overlay(
             raw_result, zoom_start, zoom_end, focus
         ),
+        build_audit=lambda level: _audit_at(raw_result, level),
     )
+
+
+def _audit_at(raw_result: PipelineResult, level: Level) -> DataQualitySummary:
+    """The data quality summary of *raw_result* at *level*.
+
+    At L3 it is the run's own audit.  At L2 it is the audit of the depth
+    table alone, as of a price-level run: the run with its events left out.
+    """
+    if level is Level.L3:
+        return raw_result.audit()
+    return replace(raw_result, events=empty_events(), level=Level.L2).audit()
 
 
 def plot_result(

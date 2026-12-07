@@ -766,6 +766,7 @@ class TestBuildGalleryModel:
             "liquidity_at_touch",
             "trade_tape",
             "event_rate",
+            "data_quality",
         }
         # The hidden-execution face needs LOBSTER's raw event type, so a
         # Bitstamp run keeps its card with that reason and no face.
