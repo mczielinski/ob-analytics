@@ -9,8 +9,8 @@ it in a frame on the gallery page.
 
 The backend draws ``trade_tape``, ``depth_heatmap``, ``book_snapshot``,
 ``depth_chart``, ``order_outcome``, ``trade_size``, ``volume_profile``,
-``cumulative_signed_volume``, ``spread``, ``event_rate`` and
-``order_lifetime``, at each level the other backends draw them.  Every other concept is drawn by the Matplotlib default or the
+``cumulative_signed_volume``, ``spread``, ``book_shape``, ``event_rate``
+and ``order_lifetime``, at each level the other backends draw them.  Every other concept is drawn by the Matplotlib default or the
 Plotly backend.
 
 Install via ``pip install ob-analytics[bokeh]``.
@@ -646,6 +646,77 @@ def bokeh_order_lifetime(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any
         code="return Number(tick.toPrecision(6)) + ' s'"
     )
     fig.xgrid.visible = False
+    _maybe_legend(fig)
+    fig.legend.location = "top_right"
+    return fig
+
+
+@renders("book_shape", L2)
+def bokeh_book_shape(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
+    """Book shape: the average resting volume in each depth bin, bids left, asks right."""
+    pal = theme.palette
+    bpl = _import_bokeh()
+    from bokeh.models import ColumnDataSource, HoverTool, Range1d, Span
+
+    title = "Book shape"
+    if data["too_few"]:
+        return _too_few_figure(bpl, theme, title, data["too_few"])
+    fig = _base_figure(
+        bpl,
+        theme,
+        title=title,
+        notice=data.get("notice"),
+        x_axis_type="linear",
+        x_axis_label="Distance from the touch (bps): bids left, asks right",
+        y_axis_label="Average resting volume",
+        x_range=Range1d(start=data["x_range"][0], end=data["x_range"][1]),
+        y_range=Range1d(start=data["y_range"][0], end=data["y_range"][1]),
+    )
+    bps = data["bps"]
+    low = bps - data["width"]
+    centre = bps - data["width"] / 2
+    renderers = []
+    for sign, volume, color, label in (
+        (-1, data["bid_volume"], pal.bid, "bids"),
+        (1, data["ask_volume"], pal.ask, "asks"),
+    ):
+        source = ColumnDataSource(
+            {
+                "x": sign * centre,
+                "width": data["width"] * 0.85,
+                "top": volume,
+                "low": low,
+                "high": bps,
+                "side": [label] * len(bps),
+            }
+        )
+        renderers.append(
+            fig.vbar(
+                x="x",
+                top="top",
+                width="width",
+                bottom=0,
+                source=source,
+                fill_color=color,
+                fill_alpha=0.85,
+                line_color=color,
+                legend_label=label,
+            )
+        )
+    fig.add_tools(
+        HoverTool(
+            renderers=renderers,
+            tooltips=[
+                ("side", "@side"),
+                ("distance", "@low to @high bps"),
+                ("volume", "@top{0,0.[0000]}"),
+            ],
+        )
+    )
+    fig.add_layout(Span(location=0, dimension="height", line_color=pal.rule))
+    _fixed_ticks(fig.xaxis, data["x_ticks"], data["x_tick_labels"])
+    fig.xgrid.visible = False
+    _plain_axis(fig.yaxis)
     _maybe_legend(fig)
     fig.legend.location = "top_right"
     return fig

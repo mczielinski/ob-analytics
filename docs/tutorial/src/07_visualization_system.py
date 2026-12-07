@@ -131,7 +131,7 @@ fig.tight_layout()
 # |---|---|---|
 # | What does the book look like? | `book_snapshot`, `depth_chart`, `depth_heatmap` | [1](01_from_price_to_book.md), [5](05_depth.md) |
 # | What traded? | `trade_tape`, `trade_size`, `volume_profile`, `cumulative_signed_volume`, `events_histogram` | [1](01_from_price_to_book.md) |
-# | How much liquidity, and where? | `depth_bands`, `liquidity_at_touch`, `price_view`, `spread` | [5](05_depth.md) |
+# | How much liquidity, and where? | `depth_bands`, `book_shape`, `liquidity_at_touch`, `price_view`, `spread` | [5](05_depth.md) |
 # | Who placed, waited, cancelled, filled? | `order_activity`, `event_rate`, `order_outcome`, `order_lifetime`, `queue_position`, `cancellations` | [2](02_three_resolutions.md), [4](04_lifecycles.md) |
 # | What do measurements of the run show? | `l1_ticker`, `vpin`, `kyle_lambda`, `trade_imbalance`, `trade_imbalance_by_window` | [1](01_from_price_to_book.md), [6](06_flow_toxicity.md) |
 #
