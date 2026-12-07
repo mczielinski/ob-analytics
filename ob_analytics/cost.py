@@ -433,8 +433,8 @@ def transaction_costs_by_window(
         One row per window that holds a trade, in time order: ``timestamp``
         (the window's start), ``effective_spread_bps``,
         ``realized_spread_bps`` and ``price_impact_bps``, each in basis
-        points of the mid-price.  A measure no trade in the window carries is
-        ``NaN``.
+        points of the mid-price, and ``n_trades``, the number of trades in
+        the window.  A measure no trade in the window carries is ``NaN``.
 
     Raises
     ------
@@ -455,6 +455,7 @@ def transaction_costs_by_window(
     starts = window_start(
         costs["timestamp"], window, "transaction_costs_by_window: window"
     )
+    parts["n_trades"] = np.ones(len(costs), dtype=np.int64)
     sums = pd.DataFrame(parts, index=costs.index).groupby(starts).sum()
     out = pd.DataFrame({"timestamp": sums.index})
     for column in _BPS_COLUMNS:
@@ -462,6 +463,7 @@ def transaction_costs_by_window(
         den = sums["d_" + column].to_numpy()
         with np.errstate(invalid="ignore", divide="ignore"):
             out[column] = np.where(den > 0, num / den, np.nan)
+    out["n_trades"] = sums["n_trades"].to_numpy(dtype=np.int64)
     return out
 
 

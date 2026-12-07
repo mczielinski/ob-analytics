@@ -26,6 +26,7 @@ __all__ = [
     "fill_rate_by_distance",
     "order_book",
     "order_lifecycles",
+    "outcomes_by_lifetime",
 ]
 
 
@@ -186,6 +187,109 @@ def fill_rate_by_distance(
         out["fill_rate"] = out["n_filled"] / total
         out["partial_rate"] = out["n_partial"] / total
     return out
+
+
+def outcomes_by_lifetime(
+    lifecycles: pd.DataFrame, *, lifetime_bins: int = 30
+) -> pd.DataFrame:
+    """Count how orders ended, by how long they lived.
+
+    An order's lifetime runs from its placement to the end of its life,
+    when it filled or was cancelled.  Orders still resting are left out,
+    because their lifetime is not known yet.
+
+    Lifetimes span many powers of ten (a cancel a millisecond after the
+    placement, an order that rests for an hour), so the bins are evenly
+    spaced on a log scale, from the shortest lifetime above zero to the
+    longest.  A lifetime of zero (the order ended at the instant it was
+    placed) has no place on a log scale, so it counts in the first bin,
+    whose ``lifetime_low`` is ``0``.
+
+    Parameters
+    ----------
+    lifecycles : pandas.DataFrame
+        One row per order, as :func:`order_lifecycles` returns it, with
+        ``placed_ts``, ``end_ts`` and ``outcome``.
+    lifetime_bins : int, optional
+        The number of bins.  Default ``30``.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per bin, shortest lifetime first:
+
+        * ``lifetime_low`` / ``lifetime_high`` -- the bin's edges, in
+          seconds.  A bin holds lifetimes above ``lifetime_low`` up to and
+          including ``lifetime_high``; the first bin also holds
+          ``lifetime_low`` itself.
+        * ``n_orders`` -- orders in the bin whose life ended.
+        * ``n_filled`` / ``n_partial`` / ``n_cancelled`` -- of those, the
+          orders that filled in full, filled in part and were then removed,
+          and were removed with no fill.
+
+        An empty frame with these columns when no order has ended.
+
+    Raises
+    ------
+    ConfigError
+        If required columns are missing or *lifetime_bins* is below one.
+    """
+    validate_columns(
+        lifecycles, {"placed_ts", "end_ts", "outcome"}, "outcomes_by_lifetime"
+    )
+    if int(lifetime_bins) < 1:
+        raise ConfigError(
+            "outcomes_by_lifetime: lifetime_bins must be at least 1, "
+            f"not {lifetime_bins}."
+        )
+    outcome = lifecycles["outcome"].astype(str).to_numpy()
+    ended = np.isin(outcome, _ENDED_OUTCOMES) & lifecycles["end_ts"].notna().to_numpy()
+    lifetime = (
+        (lifecycles["end_ts"] - lifecycles["placed_ts"])
+        .dt.total_seconds()
+        .to_numpy(dtype=np.float64)[ended]
+    )
+    outcome = outcome[ended]
+    edges = _log_edges(lifetime, int(lifetime_bins))
+    count = len(edges) - 1
+    index = np.clip(np.searchsorted(edges, lifetime, side="left") - 1, 0, count - 1)
+
+    def tally(mask: np.ndarray | None = None) -> np.ndarray:
+        rows = index if mask is None else index[mask]
+        return np.bincount(rows, minlength=count)[:count]
+
+    return pd.DataFrame(
+        {
+            "lifetime_low": edges[:count],
+            "lifetime_high": edges[1 : count + 1],
+            "n_orders": tally(),
+            "n_filled": tally(outcome == "filled"),
+            "n_partial": tally(outcome == "partial"),
+            "n_cancelled": tally(outcome == "cancelled"),
+        }
+    )
+
+
+def _log_edges(lifetime: np.ndarray, bins: int) -> np.ndarray:
+    """The edges of *bins* bins evenly spaced on a log scale over *lifetime*.
+
+    From the shortest lifetime above zero to the longest, with the first
+    edge set to zero when a lifetime is zero.  A single edge (no bins) when
+    there is no lifetime, and a span of one power of ten around the value
+    when every positive lifetime is the same.
+    """
+    if lifetime.size == 0:
+        return np.zeros(1)
+    positive = lifetime[lifetime > 0]
+    if positive.size == 0:
+        return np.array([0.0, 1e-3])
+    low, high = float(positive.min()), float(positive.max())
+    if not high > low:
+        low, high = low / 10**0.5, high * 10**0.5
+    edges = np.geomspace(low, high, bins + 1)
+    if (lifetime <= 0).any():
+        edges[0] = 0.0
+    return edges
 
 
 def _equal_count_edges(values: np.ndarray, bins: int) -> np.ndarray:

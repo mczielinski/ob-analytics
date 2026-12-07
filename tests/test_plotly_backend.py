@@ -203,7 +203,7 @@ class TestPlotlyEventMap:
     def test_returns_plotly_figure(self, plot_churn_depth: pd.DataFrame) -> None:
         data = prepare.order_activity(plot_churn_depth, level="L2")
         fig = plotly_order_activity_aggregate(data)
-        assert drawn(fig)["scattergl markers"] > 0
+        assert drawn(fig)["heatmap"] > 0
 
     def test_empty_window_draws_no_data(self, plot_churn_depth: pd.DataFrame) -> None:
         data = prepare.order_activity(
@@ -213,7 +213,8 @@ class TestPlotlyEventMap:
             level="L2",
         )
         fig = plotly_order_activity_aggregate(data)
-        assert "no data" in fig.layout.title.text
+        assert not drawn(fig)
+        assert "No changes to draw" in fig.layout.annotations[0].text
 
 
 class TestPlotlyCancellationsL3:
@@ -613,10 +614,27 @@ class TestPlotlyKyleLambda:
                 }
             ),
         )
-        data = prepare.kyle_lambda(fit)
+        data = prepare.kyle_lambda(fit, min_windows=3)
         fig = plotly_kyle_lambda(data)
         assert isinstance(fig, go.Figure)
         assert len(fig.data) >= 2  # scatter + regression line
+
+    def test_too_few_windows_draw_no_fit_line(self) -> None:
+        fit = KyleLambdaResult(
+            lambda_=0.01,
+            t_stat=2.1,
+            r_squared=0.5,
+            n_windows=3,
+            table=pd.DataFrame(
+                {
+                    "signed_volume": [1.0, -2.0, 3.0],
+                    "delta_price": [0.01, -0.02, 0.03],
+                }
+            ),
+        )
+        fig = plotly_kyle_lambda(prepare.kyle_lambda(fit))
+        assert len(fig.data) == 1
+        assert "No fit line: 3 windows" in fig.layout.title.text
 
 
 class TestBackendDispatch:

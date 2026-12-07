@@ -427,6 +427,10 @@ class TestTransactionCostsByWindow:
         np.testing.assert_allclose(out["realized_spread_bps"], [2.0, 1.0])
         np.testing.assert_allclose(out["price_impact_bps"], [2.0, 5.0])
 
+    def test_each_window_counts_its_trades(self) -> None:
+        out = transaction_costs_by_window(self._costs(), window="1min")
+        assert out["n_trades"].tolist() == [2, 1]
+
     def test_a_window_with_no_measure_is_nan(self) -> None:
         costs = self._costs().iloc[1:2]
         out = transaction_costs_by_window(costs, window="1min")

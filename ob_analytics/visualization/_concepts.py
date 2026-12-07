@@ -389,14 +389,25 @@ def _order_outcome(s: Scene) -> Binding:
     )
 
 
+def _event_rate_l2(s: Scene) -> Binding:
+    return _bound(_data.prepare_event_rate_l2_data, depth=s.depth)
+
+
+def _event_rate_l3(s: Scene) -> Binding:
+    return _bound(_data.prepare_event_rate_l3_data, events=s.events)
+
+
+def _order_lifetime(s: Scene) -> Binding:
+    return _bound(
+        _with_scene_tables(_data.prepare_order_lifetime_data, s, "lifecycles"),
+        events=s.events,
+    )
+
+
 def _queue_position(s: Scene) -> Binding:
-    # The zoom window: a whole session of touch orders smears into a band at
-    # the front, while a few minutes show single orders climbing the queue.
     return _bound(
         _with_scene_tables(_data.prepare_queue_position_data, s, "queue", "lifecycles"),
         events=s.events,
-        start_time=s.zoom_start,
-        end_time=s.zoom_end,
     )
 
 
@@ -584,7 +595,7 @@ CONCEPTS: tuple[Concept, ...] = (
                 _MPL_PLOTLY,
                 Needs(("depth",)),
                 _order_activity_l2,
-                points=60_000,
+                points=25_000,
             ),
             L3: Face(
                 _MPL_PLOTLY,
@@ -594,9 +605,10 @@ CONCEPTS: tuple[Concept, ...] = (
             ),
         },
         "Order Activity",
-        "Order placement and removal. L2: size added to (filled dot) and "
-        "removed from (outlined dot) each price level, at its price, from the "
-        "depth table; a removal can be a cancel or a fill. L3: each order is "
+        "Order placement and removal. L2: where the book changed - the "
+        "number of times a price level gained or lost size, counted in each "
+        "cell of time and price, from the depth table; darker = busier, and a "
+        "removal can be a cancel or a fill. L3: each order is "
         "one lifespan from placement to "
         "outcome - orange = pulled (cancelled), green = rested/filled. L3 also "
         "overlays iceberg refills and trades against hidden orders.",
@@ -683,19 +695,54 @@ CONCEPTS: tuple[Concept, ...] = (
         "resting are left out.",
     ),
     Concept(
+        "event_rate",
+        {
+            L2: Face(_ALL, Needs(("depth",)), _event_rate_l2, points=5_000),
+            L3: Face(_ALL, Needs(("events",)), _event_rate_l3, points=5_000),
+        },
+        "Event Rate",
+        "How fast the book changed: events per second through the run, "
+        "counted in windows of round length and stacked by kind, so the top "
+        "edge is the total. L2: the times a price level gained or lost size, "
+        "from the depth table. L3: orders created, changed and deleted.",
+    ),
+    Concept(
+        "order_lifetime",
+        {
+            L3: Face(
+                _ALL,
+                Needs(("events",)),
+                _order_lifetime,
+                points=1_000,
+            )
+        },
+        "Order Lifetime",
+        "How long orders lived, from placement to fill or cancel, on a log "
+        "scale: each bar is the share of the orders of one outcome whose "
+        "lifetime falls in that range. Green = filled (in full or in part), "
+        "orange = cancelled. Each outcome's bars add up to 100%, so the few "
+        "filled orders compare with the many cancelled ones. Orders still "
+        "resting are left out.",
+    ),
+    Concept(
         "queue_position",
         {
             L3: Face(
                 _MPL_PLOTLY,
                 Needs(("events",), classified=True),
                 _queue_position,
-                points=250_000,
+                points=5_000,
             )
         },
         "Queue Position",
-        "Each line is a resting order's FIFO rank at the touch over time, "
-        "marching toward the front (rank 1, at the top) as the orders ahead "
-        "fill or cancel; colour = how it ended.",
+        "How long orders at the touch waited, by the rank they joined the "
+        "queue at (1 = front), over the whole run. Each box is one rank and "
+        "one outcome: green = filled (in full or in part), orange = "
+        "cancelled. The box spans the middle half of the waits, the line is "
+        "the median, and the whiskers run from the 10th to the 90th "
+        "percentile. The wait runs from joining the queue to filling or "
+        "cancelling. A group of fewer than 5 orders is drawn as dots. "
+        "Orders still resting are left out.",
     ),
     Concept(
         "liquidity_at_touch",

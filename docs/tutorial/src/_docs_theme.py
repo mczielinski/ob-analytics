@@ -12,6 +12,7 @@ from itertools import pairwise
 
 import matplotlib.pyplot as plt
 import pandas as pd
+from matplotlib.ticker import MaxNLocator
 
 from ob_analytics.book import order_book
 from ob_analytics.visualization import PlotTheme
@@ -66,30 +67,70 @@ def plot_queue_story(
     at_s: list[float],
     actor_col: str = "actor",
 ) -> plt.Figure:
-    """The queue_position face, actor-labeled, anchored to book keyframes.
+    """Each touch order's queue rank over time, actor-labeled, anchored to book keyframes.
 
-    Top: the ``queue_position`` L3 face with each trajectory's terminal
-    marker labeled by actor (from *actor_col*), so 'walk the lines' is
-    literal. Bottom: mini book ladders at the *at_s* storyboard instants.
-    Toy-scale teaching figure — real data has too many trajectories to
-    label.
+    Top: one step line per order resting at the touch, from
+    ``queue_positions(events, levels="touch")``, coloured by how the order
+    ended, with its terminal marker labeled by actor (from *actor_col*),
+    so 'walk the lines' is literal. Bottom: mini book ladders at the
+    *at_s* storyboard instants. Toy-scale teaching figure: real data has
+    too many lines to draw one per order, which is why the
+    ``queue_position`` face sums them up as waits by starting rank.
     """
-    from ob_analytics.visualization import plot, prepare
+    from ob_analytics.book import order_lifecycles
+    from ob_analytics.queue import queue_positions
 
-    payload = prepare.queue_position(events)
+    queue = queue_positions(events, levels="touch")
+    outcome = order_lifecycles(events).set_index("id")["outcome"]
+    fate_of = {"filled": "filled", "partial": "filled", "cancelled": "cancelled"}
+    queue = queue.assign(
+        fate=queue["id"].map(outcome).map(fate_of).fillna("resting")
+    ).sort_values("timestamp", kind="stable")
+    payload = {fate: queue[queue["fate"] == fate] for fate in fate_of.values()}
+    payload["resting"] = queue[queue["fate"] == "resting"]
     actor_of = dict(zip(events["id"], events[actor_col].astype(str)))
+    pal = DOCS_THEME.palette
 
     fig = plt.figure(figsize=(13, 7.2))
     gs = fig.add_gridspec(
         2, len(at_s), height_ratios=[1.7, 1.0], hspace=0.34, wspace=0.16
     )
     ax_q = fig.add_subplot(gs[0, :])
-    plot("queue_position", level="L3", ax=ax_q, theme=DOCS_THEME, **payload)
-    ax_q.set_title("")  # clear the face's centered title; we set our own
+    styles = {
+        "filled": (pal.filled, "x"),
+        "cancelled": (pal.cancelled, "o"),
+        "resting": (pal.partial, None),
+    }
+    for fate, (color, marker) in styles.items():
+        frame = payload[fate]
+        for i, (_, order) in enumerate(frame.groupby("id", sort=False)):
+            ax_q.step(
+                order["timestamp"],
+                order["rank"],
+                where="post",
+                color=color,
+                linewidth=1.6,
+                label=("still resting" if fate == "resting" else fate)
+                if i == 0
+                else None,
+            )
+            if marker is not None:
+                last = order.iloc[-1]
+                filled_mark = marker == "x"
+                ax_q.scatter(
+                    [last["timestamp"]],
+                    [last["rank"]],
+                    marker=marker,
+                    s=40,
+                    color=color if filled_mark else "none",
+                    edgecolors=None if filled_mark else color,
+                    zorder=4,
+                )
+    ax_q.set_ylim(queue["rank"].max() + 0.5, 0.5)
+    ax_q.yaxis.set_major_locator(MaxNLocator(integer=True))
+    ax_q.set_ylabel("Queue rank (1 = front)")
     ax_q.margins(x=0.07)  # room for terminal labels at the session's end
-    legend = ax_q.get_legend()
-    if legend is not None:  # move the face's legend out of the label zone
-        legend.set_loc("lower left")
+    ax_q.legend(loc="lower left")
 
     # Label each trajectory at its terminal point; stagger ends that land
     # within a few seconds of each other so late-session labels stay apart.

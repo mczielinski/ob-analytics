@@ -9,8 +9,8 @@ it in a frame on the gallery page.
 
 The backend draws ``trade_tape``, ``depth_heatmap``, ``book_snapshot``,
 ``depth_chart``, ``order_outcome``, ``trade_size``, ``volume_profile``,
-``cumulative_signed_volume`` and ``spread``, at each level the other backends
-draw them.  Every other concept is drawn by the Matplotlib default or the
+``cumulative_signed_volume``, ``spread``, ``event_rate`` and
+``order_lifetime``, at each level the other backends draw them.  Every other concept is drawn by the Matplotlib default or the
 Plotly backend.
 
 Install via ``pip install ob-analytics[bokeh]``.
@@ -551,6 +551,101 @@ def bokeh_spread(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
         legend_label=label,
     )
     _plain_axis(fig.yaxis)
+    _maybe_legend(fig)
+    fig.legend.location = "top_right"
+    return fig
+
+
+@renders("event_rate", L2)
+@renders("event_rate", L3)
+def bokeh_event_rate(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
+    """Event rate: events per second through time, stacked by kind."""
+    pal = theme.palette
+    bpl = _import_bokeh()
+    from bokeh.models import Range1d
+
+    title = "Event rate"
+    if data["too_few"]:
+        return _too_few_figure(bpl, theme, title, data["too_few"])
+    fig = _base_figure(
+        bpl,
+        theme,
+        title=title,
+        notice=data.get("notice"),
+        x_axis_label="Time",
+        y_axis_label="Events per second",
+        y_range=Range1d(start=data["y_range"][0], end=data["y_range"][1]),
+    )
+    x = np.asarray(data["times"], dtype="datetime64[ns]")
+    for layer in data["layers"]:
+        color = getattr(pal, layer["color"])
+        fig.varea(
+            x=x,
+            y1=layer["bottom"],
+            y2=layer["top"],
+            fill_color=color,
+            fill_alpha=0.55,
+            legend_label=layer["label"],
+        )
+        fig.line(x=x, y=layer["top"], line_color=color, line_width=0.8)
+    _maybe_legend(fig)
+    fig.legend.location = "top_left"
+    return fig
+
+
+@renders("order_lifetime", L3)
+def bokeh_order_lifetime(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
+    """Order lifetime: the share of each outcome's orders per lifetime range."""
+    pal = theme.palette
+    bpl = _import_bokeh()
+    from bokeh.models import CustomJSTickFormatter, HoverTool, Range1d
+
+    title = "Order lifetime"
+    if data["too_few"]:
+        return _too_few_figure(bpl, theme, title, data["too_few"])
+    edges = data["edges"]
+    fig = _base_figure(
+        bpl,
+        theme,
+        title=title,
+        notice=data.get("notice"),
+        x_axis_type="log",
+        x_axis_label="Lifetime, from placement to fill or cancel (s, log)",
+        y_axis_label="Share of the outcome's orders (%)",
+        x_range=Range1d(start=edges[0], end=edges[-1]),
+        y_range=Range1d(start=data["y_range"][0], end=data["y_range"][1]),
+    )
+    renderers = []
+    for share, color, label, n in (
+        (data["cancelled_share"], pal.cancelled, "cancelled", data["n_cancelled"]),
+        (data["filled_share"], pal.filled, "filled", data["n_filled"]),
+    ):
+        renderers.append(
+            fig.quad(
+                left=edges[:-1],
+                right=edges[1:],
+                bottom=0,
+                top=share,
+                fill_color=color,
+                fill_alpha=0.3,
+                line_color=color,
+                line_width=1.5,
+                legend_label=f"{label} ({n:,} orders)",
+            )
+        )
+    fig.add_tools(
+        HoverTool(
+            renderers=renderers,
+            tooltips=[
+                ("lifetime", "@left{0.[000]} to @right{0.[000]} s"),
+                ("share", "@top{0.0}%"),
+            ],
+        )
+    )
+    fig.xaxis.formatter = CustomJSTickFormatter(
+        code="return Number(tick.toPrecision(6)) + ' s'"
+    )
+    fig.xgrid.visible = False
     _maybe_legend(fig)
     fig.legend.location = "top_right"
     return fig

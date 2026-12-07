@@ -39,6 +39,7 @@ from ob_analytics.depth import (
 )
 from ob_analytics.exceptions import ConfigError
 from ob_analytics.flow_toxicity import (
+    KYLE_MIN_WINDOWS,
     TRADE_IMBALANCE_WINDOWS,
     KyleLambdaResult,
     VpinResult,
@@ -55,7 +56,6 @@ from ob_analytics.visualization._thinning import (
     join_thinned,
     step_envelope,
     thin_frame,
-    thin_order_lines,
     thin_payload,
     thin_points,
 )
@@ -1020,6 +1020,13 @@ def prepare_hidden_liquidity_overlay(
     }
 
 
+ACTIVITY_TIME_BINS = 240
+"""The time columns the L2 order-activity grid is cut into."""
+
+ACTIVITY_PRICE_BINS = 80
+"""The price rows the L2 order-activity grid is cut into."""
+
+
 def prepare_order_activity_l2_data(
     depth: pd.DataFrame,
     start_time: pd.Timestamp | None = None,
@@ -1029,74 +1036,86 @@ def prepare_order_activity_l2_data(
     volume_from: float | None = None,
     volume_to: float | None = None,
     *,
-    time_bins: int | None = SERIES_BINS,
+    time_bins: int = ACTIVITY_TIME_BINS,
+    price_bins: int = ACTIVITY_PRICE_BINS,
 ) -> dict[str, Any]:
-    """Prepare data for a map of the size added to and removed from each price level.
+    """Prepare a map of where the book changed: changes counted per time and price cell.
 
     The changes come from the depth table (:func:`price_level_changes`), so
-    the map needs no per-order events: ``created`` holds the size added to a
-    level and ``deleted`` the size removed from it.
+    the map needs no per-order events: each is size added to or removed
+    from one price level.  A removal can be a cancel or a fill.
 
-    Many changes can fall on one spot of the screen.  With *time_bins*, the
-    time axis is split into that many columns and the price axis into rows,
-    and each spot keeps only its largest change of each side and action
-    (:func:`thin_points`); ``None`` keeps every change.  The payload's
-    ``thinned`` says how many changes were kept.
+    A busy book makes tens of thousands of changes, far more than dots a
+    reader can tell apart, so the face counts them instead: the window is
+    cut into *time_bins* columns and the price range into *price_bins* rows,
+    and each cell counts the changes in it.  The price range runs from
+    *price_from* to *price_to*, by default the 1st to the 99th percentile of
+    the changed prices.  Changes outside the price range, or whose size is
+    outside *volume_from* to *volume_to*, are left out.
 
-    Each change has a ``marker_area``, its dot's area in points squared from
-    :func:`normalized_marker_areas`, and ``price_ticks`` holds the price axis
-    ticks (:func:`rounded_price_ticks`).
+    The payload holds ``time_edges`` and ``price_edges`` (the cell edges, one
+    more than the cells), ``counts`` (one row per price row and one column
+    per time column, ``NaN`` where a cell holds no change), ``count_range``
+    (the smallest and largest count, the range the colours span),
+    ``n_changes`` (the changes counted) and ``price_ticks`` (the price axis
+    ticks, :func:`rounded_price_ticks`).  When no change is left to count,
+    ``too_few`` says so, the grid fields are ``None``, and the face draws
+    that message in place of the map.
     """
     events = price_level_changes(depth)
     start_time, end_time = _default_start_end(events, start_time, end_time)
-
     events = events[
         (events["timestamp"] >= start_time) & (events["timestamp"] <= end_time)
     ]
-
     if volume_from is not None:
         events = events[events["volume"] >= volume_from]
     if volume_to is not None:
         events = events[events["volume"] <= volume_to]
+    prices = events["price"]
+    p_lo = float(prices.quantile(0.01)) if price_from is None else float(price_from)
+    p_hi = float(prices.quantile(0.99)) if price_to is None else float(price_to)
+    events = events[(prices >= p_lo) & (prices <= p_hi)]
 
-    if price_from is None:
-        price_from = float(events["price"].quantile(0.01))
-    if price_to is None:
-        price_to = float(events["price"].quantile(0.99))
-
-    events = events[(events["price"] >= price_from) & (events["price"] <= price_to)]
-    events, thinned = thin_points(
-        events,
-        y="price",
-        by=["action", "direction"],
-        size="volume",
-        bins=time_bins,
-    )
-
-    # One size rule for the added and the removed dots, so they compare:
-    # linear up to the largest change, so the many small changes stay small.
-    events = events.assign(
-        marker_area=normalized_marker_areas(
-            events["volume"], lo=20.0, hi=200.0, ref_quantile=1.0
-        )
-    )
-    created = events[events["action"] == "created"]
-    deleted = events[events["action"] == "deleted"]
-
-    price_lo, price_hi = events["price"].min(), events["price"].max()
-    price_by, _ = _price_axis_breaks(price_lo, price_hi)
-    price_ticks = (
-        rounded_price_ticks(price_lo, price_hi, price_by) if len(events) else None
-    )
-
-    return {
-        "events": events,
-        "created": created,
-        "deleted": deleted,
-        "price_by": price_by,
-        "price_ticks": price_ticks,
-        "thinned": thinned,
+    payload: dict[str, Any] = {
+        "time_edges": None,
+        "price_edges": None,
+        "counts": None,
+        "count_range": None,
+        "n_changes": len(events),
+        "price_ticks": None,
+        "too_few": "",
     }
+    if events.empty:
+        payload["too_few"] = (
+            "No changes to draw.\nNo price level changed size in this window."
+        )
+        return payload
+
+    t = pd.DatetimeIndex(events["timestamp"]).as_unit("ns").asi8.astype(np.float64)
+    t0 = float(pd.Timestamp(start_time).as_unit("ns").value)
+    t1 = float(pd.Timestamp(end_time).as_unit("ns").value)
+    if not t1 > t0:
+        t0, t1 = t0 - 5e8, t1 + 5e8
+    if not p_hi > p_lo:
+        p_lo, p_hi = p_lo - 0.5, p_hi + 0.5
+    time_edges = np.linspace(t0, t1, time_bins + 1)
+    price_edges = np.linspace(p_lo, p_hi, price_bins + 1)
+    counts, _, _ = np.histogram2d(
+        events["price"].to_numpy(dtype=np.float64),
+        t,
+        bins=[price_edges, time_edges],
+    )
+    price_by, _ = _price_axis_breaks(p_lo, p_hi)
+    payload.update(
+        time_edges=pd.to_datetime(time_edges.astype(np.int64), utc=True)
+        .floor("us")
+        .tz_convert(pd.DatetimeIndex(events["timestamp"]).tz),
+        price_edges=price_edges,
+        counts=np.where(counts == 0, np.nan, counts),
+        count_range=(1.0, max(float(counts.max()), 1.0)),
+        price_ticks=rounded_price_ticks(p_lo, p_hi, price_by),
+    )
+    return payload
 
 
 def _lifecycles_of(
@@ -1242,78 +1261,128 @@ def prepare_order_activity_l3_data(
     }
 
 
+MIN_BOX_ORDERS = 5
+"""The fewest orders a group of the queue-wait face needs to be drawn as a box.
+
+A group of fewer is drawn as one dot per order.
+"""
+
+
+def _wait_group(waits: np.ndarray) -> dict[str, float]:
+    """The quantiles a queue-wait box draws, from the waits of one group."""
+    p10, p25, p50, p75, p90 = np.quantile(waits, [0.1, 0.25, 0.5, 0.75, 0.9])
+    return {"p10": p10, "p25": p25, "median": p50, "p75": p75, "p90": p90}
+
+
 def prepare_queue_position_data(
     events: pd.DataFrame,
     *,
     start_time: pd.Timestamp | None = None,
     end_time: pd.Timestamp | None = None,
-    marker_threshold: int = 400,
+    ranks: int = 10,
+    min_box_orders: int = MIN_BOX_ORDERS,
+    wait_floor_s: float = 1e-3,
     level: Level | str | None = _UNSET,
-    time_bins: int | None = SERIES_BINS,
     queue: pd.DataFrame | None = None,
     lifecycles: pd.DataFrame | None = None,
 ) -> dict[str, Any]:
-    """L3 (MBO) queue position: each touch order's FIFO rank over time, by fate.
+    """L3 (MBO) queue waits: how long touch orders waited, by the rank they joined at.
 
-    Consumes the queue engine (:func:`ob_analytics.queue.queue_positions` at the
-    touch) and joins each order's terminal outcome
-    (:func:`~ob_analytics.book.order_lifecycles`), so a trajectory traces an
-    order marching toward the front (rank 1) as the orders ahead fill or cancel,
-    coloured by how it ended.  Visible-only: hidden orders and market orders
-    are absent.  *events* must be classified (the ``type`` column of
+    The waits come from :func:`~ob_analytics.queue.queue_waits`: each order
+    that joined the touch queue between *start_time* and *end_time*, the
+    rank it joined at, and the seconds from joining until it filled or was
+    cancelled.  Orders still resting are left out.  Visible-only: hidden
+    orders and market orders never join the queue.  *events* must be
+    classified (the ``type`` column of
     :func:`~ob_analytics.analytics.set_order_types`) and carry ``fill``.
 
-    Returns one frame per fate (``filled`` / ``cancelled`` / ``resting``) with
-    ``timestamp``, ``id``, ``rank``, ``age_s``, in time order; ``ends``, the
-    last row of each filled and each cancelled order (where its terminal
-    mark goes);
-    ``max_rank`` for the (inverted) y-axis; and ``show_markers`` (terminal
-    × / ○ only when few enough orders).
+    Orders are grouped by their starting rank, ``1`` to ``ranks - 1`` each
+    on its own and every rank from *ranks* on in one group, and by how they
+    ended: ``filled`` (in full or in part) or ``cancelled``.  Each group is
+    a box: ``boxes`` holds one row per group with ``rank_group`` (the
+    position of its rank group on the x axis, from 0), ``fate``, ``n_orders`` and the 10th,
+    25th, 50th, 75th and 90th percentiles of its waits (``p10``, ``p25``,
+    ``median``, ``p75``, ``p90``, in seconds).  A group of fewer than
+    *min_box_orders* orders has no box; its orders are in ``dots``, one row
+    each with ``rank_group``, ``fate`` and ``wait_s``.  ``rank_labels``
+    names each rank group.
 
-    With *time_bins*, each order's line is thinned to its lowest, highest
-    and last rank in each of that many time steps, and of the orders of one
-    fate that stay on one spot of the screen, one per spot is kept
-    (:func:`thin_order_lines`).  ``None`` keeps every row.  The payload's
-    ``thinned`` says how many rows were kept.
+    Waits span many powers of ten, so the face draws them on a log axis.  A
+    wait below *wait_floor_s* (most often zero: the order ended at the
+    instant it joined) is drawn at *wait_floor_s*; ``notice`` says so.
+    ``too_few`` says why the face is empty when no order's wait ended.
 
     *queue* is ``queue_positions(events, levels="touch")`` and *lifecycles*
     is ``order_lifecycles(events)``, when the caller already has them;
     ``None`` (the default) builds each here.
     """
     resolve_level("queue_position", level)
-    from ob_analytics.queue import queue_positions
+    from ob_analytics.queue import queue_positions, queue_waits
 
-    start_time, end_time = _default_start_end(events, start_time, end_time)
+    if int(ranks) < 2:
+        raise ConfigError(f"queue_position: ranks must be at least 2, not {ranks}.")
     q = queue if queue is not None else queue_positions(events, levels="touch")
-    q = q[(q["timestamp"] >= start_time) & (q["timestamp"] <= end_time)]
-
-    fate_map = {
-        "filled": "filled",
-        "partial": "filled",
-        "cancelled": "cancelled",
-        "resting": "resting",
+    waits = queue_waits(q, _lifecycles_of(events, lifecycles))
+    start_time, end_time = _default_start_end(
+        waits.rename(columns={"joined": "timestamp"}), start_time, end_time
+    )
+    waits = waits[(waits["joined"] >= start_time) & (waits["joined"] <= end_time)]
+    labels = [str(r) for r in range(1, ranks)] + [f"{ranks}+"]
+    empty_boxes = pd.DataFrame(
+        columns=["rank_group", "fate", "n_orders", "p10", "p25", "median", "p75", "p90"]
+    )
+    payload: dict[str, Any] = {
+        "boxes": empty_boxes,
+        "dots": pd.DataFrame(columns=["rank_group", "fate", "wait_s"]),
+        "rank_labels": labels,
+        "wait_floor_s": wait_floor_s,
+        "y_range": None,
+        "notice": "",
+        "too_few": "",
     }
-    life = _lifecycles_of(events, lifecycles)[["id", "outcome"]]
-    q = q.merge(life, on="id", how="left")
-    q["fate"] = q["outcome"].map(fate_map).fillna("resting")
-    # Time order, so each order's rows already run along its trajectory.
-    q = q.sort_values("timestamp", kind="stable")
+    if waits.empty:
+        payload["too_few"] = (
+            "No queue waits to draw.\nNo order joined the touch queue and then "
+            "filled or was cancelled."
+        )
+        return payload
 
-    max_rank = int(q["rank"].max()) if not q.empty else 1
-    show_markers = q["id"].nunique() <= marker_threshold
-    q, thinned = thin_order_lines(q, y="rank", by=("fate",), bins=time_bins)
-    fates = {fate: q[q["fate"] == fate] for fate in ("filled", "cancelled", "resting")}
-    return {
-        **fates,
-        # A still-resting order has no end mark.
-        "ends": {
-            fate: fates[fate].groupby("id", sort=False).tail(1)
-            for fate in ("filled", "cancelled")
-        },
-        "max_rank": max_rank,
-        "show_markers": show_markers,
-        "thinned": thinned,
-    }
+    frame = pd.DataFrame(
+        {
+            "rank_group": np.minimum(waits["start_rank"].to_numpy(), ranks) - 1,
+            "fate": np.where(waits["outcome"] == "cancelled", "cancelled", "filled"),
+            "wait_s": np.maximum(waits["wait_s"].to_numpy(dtype=float), wait_floor_s),
+        }
+    )
+    boxes = []
+    dots = []
+    for (_, fate), group in frame.groupby(["rank_group", "fate"], sort=True):
+        if len(group) < min_box_orders:
+            dots.append(group)
+            continue
+        boxes.append(
+            {
+                "rank_group": int(group["rank_group"].iloc[0]),
+                "fate": fate,
+                "n_orders": len(group),
+                **_wait_group(group["wait_s"].to_numpy()),
+            }
+        )
+    floored = int((waits["wait_s"] < wait_floor_s).sum())
+    payload["boxes"] = pd.DataFrame(boxes) if boxes else empty_boxes
+    if dots:
+        payload["dots"] = pd.concat(dots, ignore_index=True)
+    payload["y_range"] = (
+        wait_floor_s / 2,
+        float(frame["wait_s"].max()) * 2,
+    )
+    if floored:
+        payload["notice"] = (
+            f"{floored:,} of {len(waits):,} orders ended within "
+            f"{_plain_number(wait_floor_s * 1e3)} ms of joining; they are drawn "
+            f"at {_plain_number(wait_floor_s * 1e3)} ms"
+        )
+    return payload
 
 
 def _event_rug(
@@ -1623,6 +1692,227 @@ def prepare_spread_data(
     highest = payload["spread_max"]
     top = float(np.nanmax(payload["spread"] if highest is None else highest))
     payload["y_range"] = (0.0, top * 1.08 if top > 0 else 1.0)
+    return payload
+
+
+EVENT_RATE_BINS = 300
+"""The most windows the event-rate face counts in.
+
+The window is the shortest round length that keeps the count at or below this.
+"""
+
+_EVENT_RATE_COLORS = {
+    "created": "series",
+    "changed": "partial",
+    "deleted": "cancelled",
+}
+"""The colour of each action on the event-rate face, as a palette field."""
+
+
+def _event_rate_payload(
+    changes: pd.DataFrame,
+    labels: Mapping[str, str],
+    *,
+    start_time: pd.Timestamp | None,
+    end_time: pd.Timestamp | None,
+    time_bins: int,
+    what: str,
+) -> dict[str, Any]:
+    """The event-rate payload of *changes*, one stacked layer per action in *labels*."""
+    from ob_analytics.analytics import event_rate
+
+    start_time, end_time = _default_start_end(changes, start_time, end_time)
+    win = changes[
+        (changes["timestamp"] >= start_time) & (changes["timestamp"] <= end_time)
+    ]
+    payload: dict[str, Any] = {
+        "times": np.array([], dtype="datetime64[ns]"),
+        "layers": [],
+        "window": None,
+        "y_range": None,
+        "notice": "",
+        "too_few": "",
+    }
+    if win.empty:
+        payload["too_few"] = f"No {what} to draw.\nNo {what} in this window."
+        return payload
+    span = win["timestamp"].max() - win["timestamp"].min()
+    step = next(
+        (w for w in _SPREAD_WINDOWS if w >= span / max(int(time_bins), 1)),
+        _SPREAD_WINDOWS[-1],
+    )
+    rates = event_rate(win, window=step)
+    seconds = step.total_seconds()
+    start = pd.DatetimeIndex(rates["timestamp"])
+    times = np.repeat(start.append(start[-1:] + step), 2)[1:-1]
+    bottom = np.zeros(len(rates))
+    layers = []
+    for action, label in labels.items():
+        rate = rates[action].to_numpy(dtype=np.float64) / seconds
+        if not rate.any():
+            continue
+        top = bottom + rate
+        layers.append(
+            {
+                "action": action,
+                "label": label,
+                "color": _EVENT_RATE_COLORS[action],
+                "bottom": np.repeat(bottom, 2),
+                "top": np.repeat(top, 2),
+            }
+        )
+        bottom = top
+    peak = float(bottom.max())
+    payload.update(
+        times=times,
+        layers=layers,
+        window=step,
+        y_range=(0.0, peak * 1.08 if peak > 0 else 1.0),
+        notice=(
+            f"{len(win):,} {what}, counted per {_duration_text(step)}. "
+            f"Median {float(np.median(bottom)):,.0f} a second; busiest "
+            f"{peak:,.0f}."
+        ),
+    )
+    return payload
+
+
+def prepare_event_rate_l2_data(
+    depth: pd.DataFrame,
+    *,
+    start_time: pd.Timestamp | None = None,
+    end_time: pd.Timestamp | None = None,
+    time_bins: int = EVENT_RATE_BINS,
+) -> dict[str, Any]:
+    """L2 (MBP) event rate: how many times a second the price levels changed size.
+
+    The changes come from the depth table
+    (:func:`~ob_analytics.depth.price_level_changes`) and are counted by
+    :func:`~ob_analytics.analytics.event_rate`, split into size added and
+    size removed.  The window is the shortest round length (``1s``,
+    ``2s``, ``5s``, ...) that cuts the time from the first change to the
+    last into about *time_bins* windows; windows count from the Unix epoch.
+    Each window's count is divided by its length in seconds.  Only the
+    changes from *start_time* to *end_time* are counted.
+
+    The payload holds ``times`` (each window's start and end, so the face
+    draws steps), ``layers`` (one dict per action that happened: ``action``,
+    ``label``, ``color``, the palette field it is drawn in, and ``bottom``
+    and ``top``, the stacked edges in changes per second, one value per
+    point of ``times``), ``window``, ``y_range`` and ``notice``.  With no
+    change in the window, ``too_few`` says so and the face draws that
+    message in place of the chart.
+    """
+    return _event_rate_payload(
+        price_level_changes(depth),
+        {"created": "size added", "deleted": "size removed"},
+        start_time=start_time,
+        end_time=end_time,
+        time_bins=time_bins,
+        what="price-level changes",
+    )
+
+
+def prepare_event_rate_l3_data(
+    events: pd.DataFrame,
+    *,
+    start_time: pd.Timestamp | None = None,
+    end_time: pd.Timestamp | None = None,
+    time_bins: int = EVENT_RATE_BINS,
+) -> dict[str, Any]:
+    """L3 (MBO) event rate: how many order events arrived each second.
+
+    The events are counted by :func:`~ob_analytics.analytics.event_rate`,
+    split by action: orders created, changed and deleted.  The windows and
+    the payload are those of :func:`prepare_event_rate_l2_data`.
+    """
+    return _event_rate_payload(
+        events[["timestamp", "action"]],
+        {"created": "created", "changed": "changed", "deleted": "deleted"},
+        start_time=start_time,
+        end_time=end_time,
+        time_bins=time_bins,
+        what="order events",
+    )
+
+
+def prepare_order_lifetime_data(
+    events: pd.DataFrame,
+    *,
+    lifetime_bins: int = 30,
+    level: Level | str | None = _UNSET,
+    lifecycles: pd.DataFrame | None = None,
+) -> dict[str, Any]:
+    """L3 (MBO) order lifetime: how long orders lived, for those that filled and those cancelled.
+
+    The bins come from :func:`~ob_analytics.book.outcomes_by_lifetime`:
+    *lifetime_bins* bins evenly spaced on a log scale, each counting the
+    orders whose life (placement to fill or cancel) ended in it.  Orders
+    that filled in full or in part count as filled.  Each outcome is drawn
+    as its share of all orders of that outcome, so the rare filled orders
+    and the many cancelled ones compare on one axis.
+
+    The payload holds ``edges`` (the bin edges in seconds, as drawn: a first
+    bin that starts at zero is drawn one bin width below its upper edge,
+    since a log axis has no zero), ``filled_share`` and
+    ``cancelled_share`` (each bin's share of that outcome's orders, in
+    percent), ``n_filled`` and ``n_cancelled`` (the orders of each
+    outcome), ``y_range`` and ``notice``.  With no order whose life ended,
+    ``too_few`` says so and the face draws that message in place of the
+    chart.
+
+    *lifecycles* is ``order_lifecycles(events)`` when the caller already has
+    it; ``None`` (the default) builds it here.
+    """
+    from ob_analytics.book import outcomes_by_lifetime
+
+    resolve_level("order_lifetime", level)
+    bins = outcomes_by_lifetime(
+        _lifecycles_of(events, lifecycles), lifetime_bins=lifetime_bins
+    )
+    payload: dict[str, Any] = {
+        "edges": None,
+        "filled_share": None,
+        "cancelled_share": None,
+        "n_filled": 0,
+        "n_cancelled": 0,
+        "y_range": None,
+        "notice": "",
+        "too_few": "",
+    }
+    if bins.empty or bins["n_orders"].sum() == 0:
+        payload["too_few"] = (
+            "No order lifetimes to draw.\nNo order filled or was cancelled."
+        )
+        return payload
+    edges = np.r_[bins["lifetime_low"].to_numpy(), bins["lifetime_high"].iloc[-1]]
+    notice = ""
+    if edges[0] == 0.0:
+        ratio = edges[2] / edges[1] if len(edges) > 2 and edges[1] > 0 else 10.0
+        edges = edges.copy()
+        edges[0] = edges[1] / ratio
+        notice = (
+            f"The first bar also holds orders that ended at the instant they "
+            f"were placed (lifetime 0, up to {_plain_number(edges[1] * 1e3, 2)} ms)."
+        )
+    filled = (bins["n_filled"] + bins["n_partial"]).to_numpy(dtype=np.float64)
+    cancelled = bins["n_cancelled"].to_numpy(dtype=np.float64)
+    n_filled, n_cancelled = int(filled.sum()), int(cancelled.sum())
+    with np.errstate(invalid="ignore", divide="ignore"):
+        filled_share = 100 * filled / n_filled if n_filled else np.zeros_like(filled)
+        cancelled_share = (
+            100 * cancelled / n_cancelled if n_cancelled else np.zeros_like(cancelled)
+        )
+    peak = float(max(filled_share.max(), cancelled_share.max()))
+    payload.update(
+        edges=edges,
+        filled_share=filled_share,
+        cancelled_share=cancelled_share,
+        n_filled=n_filled,
+        n_cancelled=n_cancelled,
+        y_range=(0.0, peak * 1.1 if peak > 0 else 1.0),
+        notice=notice,
+    )
     return payload
 
 
@@ -3143,6 +3433,7 @@ def prepare_transaction_costs_data(
     costs: pd.DataFrame,
     *,
     window: str = "1min",
+    min_trades: int = MIN_TRADES,
     level: Level | str | None = _UNSET,
     time_bins: int | None = SERIES_BINS,
 ) -> dict[str, Any]:
@@ -3168,6 +3459,13 @@ def prepare_transaction_costs_data(
     window : str, optional
         Length of the averaging window, a fixed duration such as ``"1min"``;
         windows count from the Unix epoch.  Default ``"1min"``.
+    min_trades : int, optional
+        The fewest trades a window must hold for its average to be drawn.
+        A window of fewer is a gap in the lines, and ``notice`` says how
+        many windows were left out.  When no window holds enough,
+        ``too_few`` says so and the face draws that message in place of the
+        chart.  Default :data:`MIN_TRADES`.  The cost table names no taker
+        orders, so this floor counts trades.
     time_bins : int or None, optional
         The scatter keeps one trade per spot of the screen, in a plot
         *time_bins* columns wide (:func:`thin_points`).  ``None`` keeps every
@@ -3177,17 +3475,37 @@ def prepare_transaction_costs_data(
     -------
     dict
         ``times`` / ``effective`` / ``realized`` / ``impact`` (the windowed
-        series, in basis points), ``trade_times`` / ``trade_effective`` (the
+        series, in basis points, as steps: each window holds its value from
+        its start to its end, and a ``NaN`` point breaks the steps where a
+        window is missing), ``trade_times`` / ``trade_effective`` (the
         raw per-trade scatter), ``horizon`` (the realized-spread horizon
         the costs were measured at, for the title) and ``thinned`` (how many
         trades the scatter kept).  ``impact`` is carried for
         a backend that wants to draw it outright; the two shipped faces read
-        it off the chart as the band between the other two lines.
+        it off the chart as the band between the other two lines.  ``notice``
+        and ``too_few`` are as *min_trades* says.
     """
     resolve_level("transaction_costs", level)
     binned = transaction_costs_by_window(costs, window=window)
-    effective = binned["effective_spread_bps"].to_numpy()
-    realized = binned["realized_spread_bps"].to_numpy()
+    thin = binned["n_trades"].to_numpy() < min_trades
+    notice, too_few = "", ""
+    if len(binned) and thin.all():
+        too_few = (
+            f"Too few trades to draw.\nNo {window} window holds {min_trades} "
+            "trades; a longer window holds more."
+        )
+    elif thin.any():
+        notice = (
+            f"{int(thin.sum())} of {len(binned)} windows left out: fewer than "
+            f"{min_trades} trades each"
+        )
+    steps = _window_steps(
+        binned[~thin],
+        pd.Timedelta(window),
+        ("effective_spread_bps", "realized_spread_bps", "price_impact_bps"),
+    )
+    effective = steps["effective_spread_bps"].to_numpy()
+    realized = steps["realized_spread_bps"].to_numpy()
     scatter = pd.DataFrame(
         {
             "timestamp": costs["timestamp"].to_numpy(),
@@ -3198,16 +3516,46 @@ def prepare_transaction_costs_data(
         scatter, y="effective", by=[], size="effective", bins=time_bins, what="trades"
     )
     return {
-        "times": binned["timestamp"].to_numpy(),
+        "times": steps["timestamp"].to_numpy(),
         "effective": effective,
         "realized": realized,
-        "impact": binned["price_impact_bps"].to_numpy(),
+        "impact": steps["price_impact_bps"].to_numpy(),
         "trade_times": scatter["timestamp"].to_numpy(),
         "trade_effective": scatter["effective"].to_numpy(),
         "horizon": str(costs.attrs.get("horizon", "")),
         "y_range": _band_range(effective, realized),
         "thinned": thinned,
+        "notice": notice,
+        "too_few": too_few,
     }
+
+
+def _window_steps(
+    frame: pd.DataFrame, step: pd.Timedelta, columns: tuple[str, ...]
+) -> pd.DataFrame:
+    """*frame*'s windows as steps: each value held from its window's start to its end.
+
+    Each row of *frame* (a window starting at ``timestamp``) becomes two
+    points, at its start and its end, so a window between two missing ones
+    still draws as a short line.  Where the next window does not start at
+    this one's end, a point with ``NaN`` values breaks the line.
+    """
+    start = pd.DatetimeIndex(frame["timestamp"])
+    end = start + step
+    values = frame[list(columns)].to_numpy(dtype=np.float64)
+    broken = np.r_[start[1:] != end[:-1], True] if len(frame) else np.empty(0, bool)
+    times: list[pd.Timestamp] = []
+    rows: list[np.ndarray] = []
+    gap = np.full(len(columns), np.nan)
+    for i in range(len(frame)):
+        times += [start[i], end[i]]
+        rows += [values[i], values[i]]
+        if broken[i] and i < len(frame) - 1:
+            times.append(end[i])
+            rows.append(gap)
+    out = pd.DataFrame(np.array(rows).reshape(-1, len(columns)), columns=list(columns))
+    out.insert(0, "timestamp", pd.DatetimeIndex(times, tz=start.tz))
+    return out
 
 
 def prepare_amihud_data(
@@ -3424,6 +3772,7 @@ def prepare_trade_imbalance_by_window_data(
     grid: str = "5s",
     start_time: pd.Timestamp | None = None,
     end_time: pd.Timestamp | None = None,
+    min_trades: int = MIN_TRADES,
     level: Level | str | None = _UNSET,
     time_bins: int | None = SERIES_BINS,
 ) -> dict[str, Any]:
@@ -3444,6 +3793,11 @@ def prepare_trade_imbalance_by_window_data(
     grid is thinned to *time_bins* steps as
     :func:`prepare_trade_imbalance_by_window_grid_data` does; ``thinned``
     says how many steps were kept.
+
+    A trailing window with fewer than *min_trades* trades (taker orders when
+    the trades name them) has no value and is left blank; ``notice`` says
+    so.  When no window has a value, ``too_few`` says so and the face draws
+    that message in place of the chart.
     """
     resolve_level("trade_imbalance_by_window", level)
     start_time, end_time = _default_start_end(trades, start_time, end_time)
@@ -3454,10 +3808,15 @@ def prepare_trade_imbalance_by_window_data(
             "times": np.array([], dtype="datetime64[ns]"),
             "windows": list(windows),
             "thinned": None,
+            "notice": "",
+            "too_few": "No trades to draw.\nNo trade in this window.",
             **_horizon_bands(np.empty((0, 0))),
         }
     return prepare_trade_imbalance_by_window_grid_data(
-        trade_imbalance_by_window(tr, windows=windows, grid=grid), time_bins=time_bins
+        trade_imbalance_by_window(
+            tr, windows=windows, grid=grid, min_trades=min_trades
+        ),
+        time_bins=time_bins,
     )
 
 
@@ -3479,6 +3838,11 @@ def prepare_trade_imbalance_by_window_grid_data(
     length, and each group shows the value furthest from zero in it, so
     every spike is still drawn.  ``None`` keeps every step.  The payload's
     ``thinned`` says how many steps were kept.
+
+    When the grid was computed with a floor (its ``attrs["min_trades"]``
+    above one), ``notice`` says that a blank stretch is a window with too
+    few trades, and ``too_few`` says so when every value is blank; the face
+    then draws that message in place of the chart.
     """
     start_time, end_time = _default_start_end(grid, start_time, end_time)
     rows = grid[(grid["timestamp"] >= start_time) & (grid["timestamp"] <= end_time)]
@@ -3486,11 +3850,22 @@ def prepare_trade_imbalance_by_window_grid_data(
     imbalance = rows[windows].to_numpy(dtype=float).T.reshape(len(windows), -1)
     times = pd.DatetimeIndex(rows["timestamp"]).to_numpy()
     imbalance, times, thinned = _strongest_per_step(imbalance, times, time_bins)
+    floor = int(grid.attrs.get("min_trades", 1))
+    counted = grid.attrs.get("counted", "trades")
+    notice, too_few = "", ""
+    if np.isnan(imbalance).all():
+        too_few = "No trades to draw.\nNo trade in this window."
+        if floor > 1:
+            too_few = f"Too few {counted} to draw.\nNo window holds {floor} {counted}."
+    elif floor > 1:
+        notice = f"Blank where a window holds fewer than {floor} {counted}"
     return {
         "trade_imbalance": imbalance,
         "times": times,
         "windows": windows,
         "thinned": thinned,
+        "notice": notice,
+        "too_few": too_few,
         **_horizon_bands(imbalance),
     }
 
@@ -3555,6 +3930,7 @@ def _horizon_bands(imbalance: np.ndarray) -> dict[str, Any]:
 def prepare_kyle_lambda_data(
     kyle_result: KyleLambdaResult,
     *,
+    min_windows: int = KYLE_MIN_WINDOWS,
     level: Level | str | None = _UNSET,
     time_bins: int | None = SERIES_BINS,
 ) -> dict[str, Any]:
@@ -3565,6 +3941,13 @@ def prepare_kyle_lambda_data(
     ``lambda_``; it is ``None`` when there is no fit.  The fit is made from
     every window.
 
+    A fit through fewer than *min_windows* windows says little, so the face
+    draws the windows with no fit line: ``fit_line`` is ``None`` and
+    ``notice`` says why.  The default is
+    :data:`~ob_analytics.flow_toxicity.KYLE_MIN_WINDOWS`, the floor below
+    which :attr:`~ob_analytics.flow_toxicity.KyleLambdaResult.diagnostics`
+    says the fit means little.  ``notice`` is empty when the line is drawn.
+
     A scatter of more than *time_bins* windows keeps one window per spot of
     the screen, in a plot *time_bins* columns wide: the one with the largest
     order flow either way (:func:`thin_points`).  ``None`` keeps every
@@ -3574,7 +3957,13 @@ def prepare_kyle_lambda_data(
     reg_df = kyle_result.table
     lambda_ = kyle_result.lambda_
     fit_line = None
-    if not np.isnan(lambda_) and not reg_df.empty:
+    notice = ""
+    if len(reg_df) < min_windows:
+        held = "window" if len(reg_df) == 1 else "windows"
+        notice = (
+            f"No fit line: {len(reg_df)} {held}; a fit needs at least {min_windows}."
+        )
+    elif not np.isnan(lambda_):
         flow = reg_df["signed_volume"]
         x = np.linspace(flow.min(), flow.max(), 100)
         intercept = reg_df["delta_price"].mean() - lambda_ * flow.mean()
@@ -3595,6 +3984,7 @@ def prepare_kyle_lambda_data(
         "r_squared": kyle_result.r_squared,
         "t_stat": kyle_result.t_stat,
         "fit_line": fit_line,
+        "notice": notice,
     }
 
 

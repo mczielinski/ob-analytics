@@ -17,10 +17,12 @@ import pandas as pd
 from loguru import logger
 
 from ob_analytics._utils import (
+    fixed_window,
     price_scale,
     require_per_order_events,
     size_scale,
     validate_non_empty,
+    window_start,
 )
 from ob_analytics._warnings import warn_at_caller
 from ob_analytics.book import order_lifecycles
@@ -32,6 +34,7 @@ from ob_analytics.trade_sign import quote_before
 
 __all__ = [
     "cancelled_orders",
+    "event_rate",
     "maker_resting_times",
     "order_aggressiveness",
     "set_order_types",
@@ -348,6 +351,73 @@ def cancelled_orders(
             "distance_bps": cancelled["aggressiveness_bps"],
         }
     ).reset_index(drop=True)
+
+
+_EVENT_ACTIONS = ("created", "changed", "deleted")
+"""The actions :func:`event_rate` counts, each in a column of its own."""
+
+
+def event_rate(
+    events: pd.DataFrame, *, window: str | pd.Timedelta = "1s"
+) -> pd.DataFrame:
+    """Count the events in each time window: how fast the book changed.
+
+    Each window counts its events by ``action``.  Every window from the one
+    that holds the first event to the one that holds the last is returned,
+    so a quiet spell shows as windows with no events.
+
+    The events can be per-order events (an L3 run's ``events``) or the
+    changes to each price level of an L2 depth table
+    (:func:`~ob_analytics.depth.price_level_changes`), where ``created`` is
+    size added to a level and ``deleted`` size removed from it.
+
+    Parameters
+    ----------
+    events : pandas.DataFrame
+        Events with ``timestamp`` and ``action`` (``"created"``,
+        ``"changed"`` or ``"deleted"``).
+    window : str or pandas.Timedelta, optional
+        Length of a window, a fixed duration such as ``"1s"`` or ``"1min"``.
+        Windows count from the Unix epoch.  Default ``"1s"``.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per window, in time order: ``timestamp`` (the window's
+        start), ``created``, ``changed`` and ``deleted`` (the events of each
+        action), ``n_events`` (all of them) and ``events_per_second``
+        (``n_events`` divided by the window's length in seconds).  An empty
+        frame with these columns when *events* is empty.
+
+    Raises
+    ------
+    ConfigError
+        If a required column is missing, or *window* is not a fixed duration.
+    """
+    validate_columns(events, {"timestamp", "action"}, "event_rate")
+    step = fixed_window(window, "event_rate: window")
+    columns = ["timestamp", *_EVENT_ACTIONS, "n_events", "events_per_second"]
+    if events.empty:
+        return pd.DataFrame(
+            {
+                "timestamp": events["timestamp"].iloc[:0],
+                **{name: pd.Series(dtype="int64") for name in columns[1:-1]},
+                "events_per_second": pd.Series(dtype="float64"),
+            }
+        )
+    starts = pd.DatetimeIndex(
+        window_start(events["timestamp"], step, "event_rate: window")
+    )
+    first = starts.min()
+    slot = np.asarray((starts - first) // step, dtype=np.int64)
+    count = int(slot.max()) + 1
+    action = events["action"].astype(str).to_numpy()
+    out = pd.DataFrame({"timestamp": pd.date_range(first, periods=count, freq=step)})
+    for name in _EVENT_ACTIONS:
+        out[name] = np.bincount(slot[action == name], minlength=count)
+    out["n_events"] = np.bincount(slot, minlength=count)
+    out["events_per_second"] = out["n_events"] / step.total_seconds()
+    return out
 
 
 def set_order_types(events: pd.DataFrame, trades: pd.DataFrame) -> pd.DataFrame:

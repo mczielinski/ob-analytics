@@ -284,20 +284,7 @@ class TestPlotEventMap:
             Level.L2,
             **prepare.order_activity(plot_churn_depth, level="L2"),
         )
-        assert drawn(fig)["pathcollection"] > 0
-
-    def test_has_legend_disambiguating_marks(self, plot_churn_depth):
-        # The gray added/removed circles and the bid/ask direction dots
-        # were unexplained; a legend must label all four.
-        fig = plot(
-            "order_activity",
-            Level.L2,
-            **prepare.order_activity(plot_churn_depth, level="L2"),
-        )
-        legend = fig.axes[0].get_legend()
-        assert legend is not None
-        labels = {t.get_text() for t in legend.get_texts()}
-        assert {"bid", "ask", "added", "removed"} <= labels
+        assert drawn(fig)["quadmesh"] > 0
 
     def test_accepts_ax(self, plot_churn_depth):
         fig_orig, ax_orig = plt.subplots()
@@ -318,10 +305,9 @@ class TestPlotEventMap:
             end_time=pd.Timestamp("2015-05-01 00:30:00"),
             level="L2",
         )
-        ax = plot("order_activity", Level.L2, **data).axes[0]
-        # The theme places titles on the left; read every slot.
-        title = " ".join(ax.get_title(loc=s) for s in ("left", "center", "right"))
-        assert "no data" in title
+        fig = plot("order_activity", Level.L2, **data)
+        assert not drawn(fig)
+        assert "No changes to draw" in " ".join(t.get_text() for t in fig.axes[0].texts)
 
 
 class TestPlotOrderActivityL3:
@@ -634,7 +620,8 @@ class TestPlotTradeImbalanceByWindow:
         fig = plot("trade_imbalance_by_window", **data)
         save_figure(fig, tmp_path / "trade_imbalance.png")
 
-        assert "no data" in fig.axes[0].get_title("left")
+        assert not drawn(fig)
+        assert "No trades to draw" in " ".join(t.get_text() for t in fig.axes[0].texts)
 
 
 class TestPlotOrderOutcomeL3:

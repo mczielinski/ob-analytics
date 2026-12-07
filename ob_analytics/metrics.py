@@ -445,14 +445,25 @@ class TradeImbalanceByWindowMetric:
         windows: tuple[str, ...] = TRADE_IMBALANCE_WINDOWS,
         grid: str = "5s",
         sign_method: str | None = None,
+        min_trades: int | None = None,
     ) -> pd.DataFrame:
-        """Return the grid table; the settings are ``trade_imbalance_by_window``'s."""
+        """Return the grid table; the settings are ``trade_imbalance_by_window``'s.
+
+        *min_trades* is the fewest trades (taker orders when the trades name
+        them) a window must hold to have a value; ``None`` uses the floor of
+        the other trade cards, ``MIN_TRADES`` (10).
+        """
+        if min_trades is None:
+            from ob_analytics.visualization._data import MIN_TRADES
+
+            min_trades = MIN_TRADES
         return trade_imbalance_by_window(
             result.trades,
             windows=windows,
             grid=grid,
             sign_method=sign_method,
             quotes=result.depth_summary,
+            min_trades=min_trades,
         )
 
     def prepare(

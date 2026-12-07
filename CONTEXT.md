@@ -279,6 +279,14 @@ How an order's life ended: `filled`, `partial`, `cancelled` or `resting`.
 Named `outcome`.
 _Avoid_: status, state, result
 
+**Lifetime**:
+How long an order lived, from its placement to the end of its life, when it
+filled or was cancelled, in seconds. A resting order has no lifetime yet.
+
+**Event rate**:
+How many events arrived in a time window, divided by the window's length in
+seconds. At L2 an event is a price level gaining or losing size.
+
 ## Hidden liquidity
 
 **Hidden order**:
@@ -420,6 +428,13 @@ The number of orders resting at a price level. Named `queue_len`.
 
 **Age**:
 How long an order has rested, in seconds. Named `age_s`.
+
+**Starting rank**:
+An order's rank when it joined a queue. Named `start_rank`.
+
+**Wait**:
+How long an order stayed after it joined a queue, until it filled or was
+cancelled, in seconds. Named `wait_s`.
 
 ## Sources and the pipeline
 

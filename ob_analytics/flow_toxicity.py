@@ -931,6 +931,7 @@ def trade_imbalance_by_window(
     grid: str = "5s",
     sign_method: str | None = None,
     quotes: pd.DataFrame | None = None,
+    min_trades: int = 1,
 ) -> pd.DataFrame:
     """Compute trade imbalance over several trailing windows on one grid.
 
@@ -955,23 +956,37 @@ def trade_imbalance_by_window(
         :func:`trade_imbalance` do.
     sign_method, quotes : optional
         How to obtain the buy/sell split, as for :func:`trade_imbalance`.
+    min_trades : int, optional
+        The fewest trades a window must hold to have a value.  When the
+        trades name their taker orders (an L3 feed), the floor counts taker
+        orders instead, since one taker order that fills many resting orders
+        is many trades but one decision; a taker order counts once in each
+        window that holds one of its trades.  Default ``1``: every window in
+        which something traded has a value.
 
     Returns
     -------
     pandas.DataFrame
         One row per grid step, with ``timestamp`` and one column per window,
         named by its offset string.  Each value is trade imbalance in ``[-1, +1]`` (buy
-        pressure positive), or ``NaN`` when nothing traded in that window.
+        pressure positive), or ``NaN`` when the window holds fewer than
+        *min_trades* trades (or taker orders).  ``frame.attrs["min_trades"]``
+        holds the floor and ``frame.attrs["counted"]`` what it counted,
+        ``"taker orders"`` or ``"trades"``.
 
     Raises
     ------
     ConfigError
         If required columns are missing, or *grid* or a window is not a
         fixed duration.
-        Also if *trades* is empty.
+        Also if *trades* is empty, or *min_trades* is below one.
     """
     validate_columns(trades, {"timestamp", "volume"}, "trade_imbalance_by_window")
     validate_non_empty(trades, "trade_imbalance_by_window")
+    if int(min_trades) < 1:
+        raise ConfigError(
+            f"trade_imbalance_by_window: min_trades must be at least 1, not {min_trades}."
+        )
     trades = resolve_direction(
         trades,
         sign_method=sign_method,
@@ -1001,6 +1016,20 @@ def trade_imbalance_by_window(
         .reindex(index, fill_value=0.0)
     )
 
+    counted = "taker orders" if has_takers(trades) else "trades"
+    codes = (
+        taker_codes(trades["taker"])
+        if counted == "taker orders"
+        else np.arange(len(trades))
+    )
+    step_of = np.searchsorted(
+        pd.DatetimeIndex(index).as_unit("ns").asi8,
+        pd.DatetimeIndex(bucket_end).as_unit("ns").asi8,
+    )
+    spans = pd.DataFrame({"code": codes, "step": step_of}).groupby("code")["step"]
+    opened = np.cumsum(np.bincount(spans.min(), minlength=len(index)))
+    closed = np.cumsum(np.bincount(spans.max(), minlength=len(index)))
+
     out = pd.DataFrame({"timestamp": index})
     for window in windows:
         length = fixed_window(window, "trade_imbalance_by_window: window")
@@ -1008,5 +1037,8 @@ def trade_imbalance_by_window(
         b = buy.rolling(k, min_periods=1).sum()
         s = sell.rolling(k, min_periods=1).sum()
         total = (b + s).replace(0.0, np.nan)
-        out[window] = ((b - s) / total).to_numpy()
+        before = np.r_[np.zeros(k, dtype=np.int64), closed][: len(index)]
+        enough = (opened - before) >= int(min_trades)
+        out[window] = ((b - s) / total).where(enough).to_numpy()
+    out.attrs.update(min_trades=int(min_trades), counted=counted)
     return out

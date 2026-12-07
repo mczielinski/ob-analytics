@@ -178,6 +178,26 @@ against an earlier commit of this release.
 
 ### Added
 
+- **Plots of the event rate and the order lifetime** (#607). `event_rate`
+  draws how many times a second the book changed, stacked by kind: at L2 the
+  times a price level gained or lost size, at L3 the orders created, changed
+  and deleted. `order_lifetime` is an L3 face: how long orders lived, from
+  placement to fill or cancel, on a log scale, with filled and cancelled
+  orders each drawn as a share of their own total. Both are drawn on
+  Matplotlib, Plotly and Bokeh.
+- **New functions for those plots and the queue plot** (#607).
+  `analytics.event_rate` counts events per time window by action, from
+  per-order events or from `depth.price_level_changes`.
+  `book.outcomes_by_lifetime` counts how orders ended, per lifetime bin on a
+  log scale. `queue.queue_waits` gives, for each order that joined a queue
+  and then filled or was cancelled, the rank it joined at and how long it
+  waited. Both are also at the package root.
+- **`trade_imbalance_by_window(..., min_trades=1)`** (#607). A trailing
+  window with fewer trades has no value. The count is of taker orders when
+  the trades name them. The table's `attrs` record the floor and what it
+  counted.
+- **`transaction_costs_by_window` has an `n_trades` column** (#607): the
+  trades in each window.
 - **A point budget for every plot face** (#582). Each face in the concept
   table declares the most data points its figure may hold. A new test,
   marked `long_day`, draws every face on a generated day of about 500,000
@@ -1003,6 +1023,31 @@ against an earlier commit of this release.
   how-to document the distinction.
 
 ### Changed
+
+- **`queue_position` shows waiting time by starting rank** (#607). It drew
+  every touch order's rank through time, one line on top of another. It now
+  draws, for each rank an order joined the touch queue at, a box of how long
+  the orders waited until they filled or were cancelled, filled and
+  cancelled side by side, on a log axis, over the whole run. The payload
+  holds `boxes`, `dots` and `rank_labels` in place of one frame per fate;
+  `prepare.queue_position` takes `ranks`, `min_box_orders` and
+  `wait_floor_s`, and no longer takes `marker_threshold` or `time_bins`.
+- **The L2 `order_activity` face counts changes per cell** (#607). It drew
+  one dot per change to a price level, tens of thousands on the bundled
+  sample. It now draws a grid of time by price, coloured by how many changes
+  fell in each cell, as the cancellations face does. The payload holds
+  `time_edges`, `price_edges`, `counts` and `count_range` in place of the
+  `events`, `created` and `deleted` frames; `time_bins` and the new
+  `price_bins` set the grid.
+- **Three more cards have a thin-data floor** (#607). `kyle_lambda` draws
+  no fit line when the fit has fewer than `KYLE_MIN_WINDOWS` (30) windows,
+  and says why; its gallery title then gives no lambda.
+  `transaction_costs` leaves out a window of fewer than 10 trades, and
+  draws each window's average across the window's full width.
+  `trade_imbalance_by_window` leaves a window of fewer than 10 trades (taker
+  orders when the trades name them) blank. Each card says what it left out,
+  and shows a reason in place of the chart when nothing is left.
+  `TradeImbalanceByWindowMetric.compute` takes `min_trades`.
 
 - **Every face thins long data by what shows on the screen, and its card
   says so** (#582). The trade tapes, the trade markers of the depth heatmap

@@ -17,6 +17,10 @@ data-quality checks are on the [Data quality](quality.md) page.
 
 ::: ob_analytics.analytics.maker_resting_times
 
+## Event Rate
+
+::: ob_analytics.analytics.event_rate
+
 ## Cancelled Orders
 
 ::: ob_analytics.analytics.cancelled_orders

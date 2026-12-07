@@ -46,6 +46,7 @@ from ob_analytics.visualization._data import (
     prepare_hidden_liquidity_overlay as hidden_liquidity_overlay,
     prepare_kyle_lambda_data as kyle_lambda,
     prepare_l1_ticker_data as l1_ticker,
+    prepare_order_lifetime_data as order_lifetime,
     prepare_order_outcome_data as order_outcome,
     prepare_price_view_data as price_view,
     prepare_queue_position_data as queue_position,
@@ -97,9 +98,9 @@ def order_activity(
     """Prepare the order activity map.  ``level`` is required.
 
     L2: ``depth``, and optionally ``start_time``, ``end_time``,
-    ``price_from``, ``price_to``, ``volume_from`` and ``volume_to``.
-    Draws the size added to and removed from each price level, at its
-    price.
+    ``price_from``, ``price_to``, ``volume_from``, ``volume_to``,
+    ``time_bins`` and ``price_bins``.  Draws the number of times the price
+    levels changed size, counted in each cell of time and price.
 
     L3: ``events``, and optionally ``start_time``, ``end_time``,
     ``price_from``, ``price_to``, ``time_bins``,
@@ -126,6 +127,26 @@ def cancellations(
     """
     faces = {Level.L3: _data.prepare_cancellations_l3_data}
     return _face("cancellations", level, faces)(*args, **kwargs)
+
+
+def event_rate(
+    *args: Any, level: Level | str | None = _UNSET, **kwargs: Any
+) -> dict[str, Any]:
+    """Prepare the event rate.  ``level`` is required.
+
+    L2: ``depth``, and optionally ``start_time``, ``end_time`` and
+    ``time_bins``.  Draws how many times a second the price levels gained
+    or lost size.
+
+    L3: ``events``, and optionally ``start_time``, ``end_time`` and
+    ``time_bins``.  Draws how many orders were created, changed and deleted
+    each second.
+    """
+    faces = {
+        Level.L2: _data.prepare_event_rate_l2_data,
+        Level.L3: _data.prepare_event_rate_l3_data,
+    }
+    return _face("event_rate", level, faces)(*args, **kwargs)
 
 
 def liquidity_at_touch(
@@ -159,6 +180,7 @@ __all__ = [
     "depth_bands",
     "depth_chart",
     "depth_heatmap",
+    "event_rate",
     "events_histogram",
     "hidden_executions",
     "hidden_liquidity_overlay",
@@ -166,6 +188,7 @@ __all__ = [
     "l1_ticker",
     "liquidity_at_touch",
     "order_activity",
+    "order_lifetime",
     "order_outcome",
     "price_view",
     "queue_position",

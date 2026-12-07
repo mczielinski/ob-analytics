@@ -25,7 +25,6 @@ import numpy as np
 import pandas as pd
 import seaborn as sns
 from cycler import cycler
-from matplotlib import collections
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from matplotlib.font_manager import FontProperties
@@ -591,103 +590,29 @@ def mpl_depth_heatmap(
 def mpl_order_activity_aggregate(
     data: dict, ax: Axes | None = None, *, theme: PlotTheme = DEFAULT_THEME
 ) -> Figure:
-    """Render the size added to and removed from each price level."""
+    """Render where the book changed: price-level changes counted per time and price cell."""
     pal = theme.palette
-    events = data["events"]
-    created = data["created"]
-    deleted = data["deleted"]
-
-    col_pal = {"bid": pal.bid, "ask": pal.ask}
-
     own_figure = ax is None
     fig, ax = _create_axes(ax, figsize=(10, 6))
-    if events.empty:
-        ax.set_title("Price Level Changes (no data)")
+    title = "Price-level changes"
+    if data["too_few"]:
+        _too_few(ax, title, data["too_few"], pal)
         return fig
-
-    ax.scatter(
-        created["timestamp"],
-        created["price"],
-        s=created["marker_area"],
-        color=pal.price_line,
-        marker="o",
-        edgecolors="white",
-        linewidths=0.75,
+    mesh = ax.pcolormesh(
+        mdates.date2num(data["time_edges"]),
+        data["price_edges"],
+        data["counts"],
+        cmap=plt.get_cmap("Blues"),
+        norm=mcolors.LogNorm(*data["count_range"]),
     )
-    ax.scatter(
-        deleted["timestamp"],
-        deleted["price"],
-        s=deleted["marker_area"],
-        color=pal.price_line,
-        marker="o",
-        edgecolors="black",
-        linewidths=0.75,
-        alpha=0.5,
-    )
-    # Direction-coloured dots: a fixed small marker (explicit ``s=``; the old
-    # ``size=0.1`` mis-fed seaborn's size *semantic*, which adds a spurious
-    # size legend and shrinks every dot to a speck).
-    sns.scatterplot(
-        data=events,
-        x="timestamp",
-        y="price",
-        hue="direction",
-        s=14,
-        palette=col_pal,
-        ax=ax,
-        legend=False,
-    )
-
+    mesh.set_rasterized(True)
+    cbar = fig.colorbar(mesh, ax=ax)
+    cbar.set_label("Changes per cell")
+    format_time_axis(ax)
     ax.set_xlabel("Time")
     ax.set_ylabel("Price")
     ax.set_yticks(data["price_ticks"])
-    # The map overlays two unlabelled mark families; a legend disambiguates the
-    # gray volume-sized added/removed circles from the bid/ask direction dots.
-    legend_handles = [
-        Line2D(
-            [0],
-            [0],
-            marker="o",
-            linestyle="none",
-            markerfacecolor=pal.bid,
-            markeredgecolor="none",
-            markersize=7,
-            label="bid",
-        ),
-        Line2D(
-            [0],
-            [0],
-            marker="o",
-            linestyle="none",
-            markerfacecolor=pal.ask,
-            markeredgecolor="none",
-            markersize=7,
-            label="ask",
-        ),
-        Line2D(
-            [0],
-            [0],
-            marker="o",
-            linestyle="none",
-            markerfacecolor=pal.price_line,
-            markeredgecolor="none",
-            markersize=8,
-            label="added",
-        ),
-        Line2D(
-            [0],
-            [0],
-            marker="o",
-            linestyle="none",
-            markerfacecolor=pal.price_line,
-            markeredgecolor="black",
-            alpha=0.5,
-            markersize=8,
-            label="removed",
-        ),
-    ]
-    ax.legend(handles=legend_handles, loc="upper right", framealpha=0.9)
-    format_time_axis(ax)
+    _set_title(ax, title, f"{data['n_changes']:,} size changes to price levels", pal)
     if own_figure:
         fig.tight_layout()
     return fig
@@ -1013,28 +938,11 @@ def mpl_order_activity_per_order(
     return fig
 
 
-def _step_paths(x: np.ndarray, y: np.ndarray, groups: np.ndarray) -> list[np.ndarray]:
-    """Each group's points as a steps-post path, one ``(m, 2)`` array per group.
+_WAIT_OFFSETS = {"filled": -0.2, "cancelled": 0.2}
+"""Where each fate's box sits beside its rank on the queue-wait face."""
 
-    A group of *k* points becomes ``2k - 1`` vertices: before each point after
-    the first comes the corner at the point's *x* and the previous point's
-    *y*, as ``drawstyle="steps-post"`` draws it.  Points keep their order
-    within a group, and groups come in the order they first appear.
-    """
-    order = np.argsort(groups, kind="stable")
-    x, y, groups = x[order], y[order], groups[order]
-    if not len(x):
-        return []
-    starts = np.flatnonzero(np.r_[True, groups[1:] != groups[:-1]])
-    vertices = np.empty((2 * len(x), 2))
-    vertices[0::2, 0] = x  # the corner before each point
-    vertices[0::2, 1] = np.r_[np.nan, y[:-1]]
-    vertices[1::2, 0] = x
-    vertices[1::2, 1] = y
-    keep = np.ones(len(vertices), dtype=bool)
-    keep[2 * starts] = False  # a group's first point has no corner
-    # Dropping one corner per group start moves group g to 2 * start - g.
-    return np.split(vertices[keep], (2 * starts - np.arange(len(starts)))[1:])
+_WAIT_BOX_WIDTH = 0.36
+"""The width of a queue-wait box, in rank groups."""
 
 
 @renders("queue_position", L3)
@@ -1042,76 +950,77 @@ def _step_paths(x: np.ndarray, y: np.ndarray, groups: np.ndarray) -> list[np.nda
 def mpl_queue_position_per_order(
     data: dict, ax: Axes | None = None, *, theme: PlotTheme = DEFAULT_THEME
 ) -> Figure:
-    """L3 (MBO) queue position: each touch order's FIFO rank over time, by fate.
+    """L3 (MBO) queue waits: a box of waiting times per starting rank and fate.
 
-    Each line is one order's march toward the front (rank 1, at the top of the
-    inverted y-axis) as orders ahead leave; colour = terminal outcome, with a
-    × (filled) / ○ (cancelled) at the order's last seen rank when sparse.
+    The box spans the middle half of the waits, the line across it is the
+    median and the whisker runs from the 10th to the 90th percentile.  The
+    number above the whisker is the box's orders.  A group too small for a
+    box is drawn as one dot per order.
     """
     pal = theme.palette
     own_figure = ax is None
-    fig, ax = _create_axes(ax, figsize=(11, 7))
-    show_markers = data["show_markers"]
-    drew_any = False
-    for side, color, label, marker in (
-        (data["filled"], pal.filled, "filled", "x"),
-        (data["cancelled"], pal.cancelled, "cancelled", "o"),
-        (data["resting"], pal.partial, "still resting", None),
-    ):
-        if side.empty:
+    fig, ax = _create_axes(ax, figsize=(11, 6))
+    title = "Queue waits at the touch, by starting rank"
+    if data["too_few"]:
+        _too_few(ax, title, data["too_few"], pal)
+        return fig
+    colors = {"filled": pal.filled, "cancelled": pal.cancelled}
+    boxes, dots = data["boxes"], data["dots"]
+    for fate, color in colors.items():
+        box = boxes[boxes["fate"] == fate]
+        dot = dots[dots["fate"] == fate]
+        if box.empty and dot.empty:
             continue
-        drew_any = True
-        # One collection per fate, one path per order: a line per order took
-        # about 25 s on the bundled sample.  Separate paths keep the overlap
-        # of two orders darker, as separate lines drew it.
-        ax.add_collection(
-            collections.LineCollection(
-                _step_paths(
-                    mdates.date2num(side["timestamp"]),
-                    side["rank"].to_numpy(dtype=float),
-                    pd.factorize(side["id"])[0],
-                ),
-                colors=color,
-                alpha=0.5,
-                linewidths=1.0,
-                # A collection draws butt caps by default, but a line takes its
-                # caps and joins from rcParams.  Take them from there too, so
-                # line ends and corners draw as one line per order drew them.
-                capstyle=mpl.rcParams["lines.solid_capstyle"],
-                joinstyle=mpl.rcParams["lines.solid_joinstyle"],
-            )
+        x = box["rank_group"].to_numpy(dtype=float) + _WAIT_OFFSETS[fate]
+        ax.vlines(x, box["p10"], box["p90"], color=color, linewidth=1)
+        ax.bar(
+            x,
+            box["p75"] - box["p25"],
+            bottom=box["p25"],
+            width=_WAIT_BOX_WIDTH,
+            color=mcolors.to_rgba(color, 0.35),
+            edgecolor=color,
+            linewidth=1,
+            label=fate if len(box) else None,
         )
-        ax.autoscale_view()
-        if show_markers and marker is not None:
-            ends = data["ends"][label]
-            x = mdates.date2num(ends["timestamp"])
-            if marker == "o":
-                ax.scatter(
-                    x,
-                    ends["rank"],
-                    marker="o",
-                    s=22,
-                    facecolors="none",
-                    edgecolors=color,
-                    linewidths=0.8,
-                    zorder=4,
-                )
-            else:
-                ax.scatter(x, ends["rank"], marker=marker, s=22, color=color, zorder=4)
-
-    format_time_axis(ax)
-    ax.set_ylim(bottom=0.5, top=data["max_rank"] + 0.5)
-    ax.invert_yaxis()  # rank 1 (front of queue) at the top
-    ax.set_xlabel("Time")
-    ax.set_ylabel("Queue rank (1 = front)")
-    ax.set_title("Queue position at the touch")
-    if drew_any:
-        handles = [
-            Line2D([0], [0], color=pal.filled, label="filled"),
-            Line2D([0], [0], color=pal.cancelled, label="cancelled"),
-            Line2D([0], [0], color=pal.partial, label="still resting"),
-        ]
-        ax.legend(handles=handles, loc="upper right")
+        ax.hlines(
+            box["median"],
+            x - _WAIT_BOX_WIDTH / 2,
+            x + _WAIT_BOX_WIDTH / 2,
+            color=color,
+            linewidth=2,
+        )
+        for xi, top, n in zip(x, box["p90"], box["n_orders"], strict=True):
+            ax.annotate(
+                f"{n:,}",
+                (xi, top),
+                xytext=(0, 3),
+                textcoords="offset points",
+                ha="center",
+                va="bottom",
+                fontsize="x-small",
+                color=pal.label,
+            )
+        if not dot.empty:
+            ax.scatter(
+                dot["rank_group"].to_numpy(dtype=float) + _WAIT_OFFSETS[fate],
+                dot["wait_s"],
+                s=14,
+                color=color,
+                alpha=0.8,
+                linewidths=0,
+                label=None if box.size else fate,
+            )
+    labels = data["rank_labels"]
+    ax.set_xticks(range(len(labels)), labels)
+    ax.set_xlim(-0.6, len(labels) - 0.4)
+    ax.set_yscale("log")
+    ax.set_ylim(*data["y_range"])
+    ax.yaxis.set_major_formatter(mticker.FuncFormatter(lambda v, _: f"{v:g} s"))
+    ax.set_xlabel("Rank when the order joined the touch queue (1 = front)")
+    ax.set_ylabel("Wait until filled or cancelled (log)")
+    _set_title(ax, title, data.get("notice"), pal)
+    ax.legend(loc="upper left")
     if own_figure:
         fig.tight_layout()
     return fig
@@ -1644,6 +1553,89 @@ def mpl_cumulative_signed_volume(
     return fig
 
 
+@renders("event_rate", L2)
+@renders("event_rate", L3)
+@_themed
+def mpl_event_rate(
+    data: dict, ax: Axes | None = None, *, theme: PlotTheme = DEFAULT_THEME
+) -> Figure:
+    """Event rate: events per second through time, stacked by kind."""
+    pal = theme.palette
+    own_figure = ax is None
+    fig, ax = _create_axes(ax, figsize=(12, 5))
+    title = "Event rate"
+    if data["too_few"]:
+        _too_few(ax, title, data["too_few"], pal)
+        return fig
+    x = mdates.date2num(pd.DatetimeIndex(data["times"]))
+    for layer in data["layers"]:
+        color = getattr(pal, layer["color"])
+        ax.fill_between(
+            x,
+            layer["bottom"],
+            layer["top"],
+            color=mcolors.to_rgba(color, 0.55),
+            linewidth=0,
+            label=layer["label"],
+        )
+        ax.plot(x, layer["top"], color=color, linewidth=0.8)
+    ax.set_ylim(*data["y_range"])
+    ax.set_xlim(x[0], x[-1])
+    format_time_axis(ax)
+    ax.set_xlabel("Time")
+    ax.set_ylabel("Events per second")
+    _set_title(ax, title, data.get("notice"), pal)
+    ax.legend(loc="upper left")
+    if own_figure:
+        fig.tight_layout()
+    return fig
+
+
+@renders("order_lifetime", L3)
+@_themed
+def mpl_order_lifetime(
+    data: dict, ax: Axes | None = None, *, theme: PlotTheme = DEFAULT_THEME
+) -> Figure:
+    """Order lifetime: the share of each outcome's orders per lifetime range."""
+    pal = theme.palette
+    own_figure = ax is None
+    fig, ax = _create_axes(ax, figsize=(12, 5))
+    title = "Order lifetime"
+    if data["too_few"]:
+        _too_few(ax, title, data["too_few"], pal)
+        return fig
+    edges = data["edges"]
+    for share, color, label, n in (
+        (data["cancelled_share"], pal.cancelled, "cancelled", data["n_cancelled"]),
+        (data["filled_share"], pal.filled, "filled", data["n_filled"]),
+    ):
+        ax.stairs(
+            share,
+            edges,
+            fill=True,
+            color=mcolors.to_rgba(color, 0.3),
+        )
+        ax.stairs(
+            share,
+            edges,
+            color=color,
+            linewidth=1.5,
+            label=f"{label} ({n:,} orders)",
+        )
+    ax.set_xscale("log")
+    ax.set_xlim(edges[0], edges[-1])
+    ax.set_ylim(*data["y_range"])
+    ax.xaxis.set_major_formatter(mticker.FuncFormatter(lambda v, _: f"{v:g} s"))
+    ax.yaxis.set_major_formatter(mticker.PercentFormatter(xmax=100))
+    ax.set_xlabel("Lifetime, from placement to fill or cancel (log)")
+    ax.set_ylabel("Share of the outcome's orders")
+    _set_title(ax, title, data.get("notice"), pal)
+    ax.legend(loc="upper right")
+    if own_figure:
+        fig.tight_layout()
+    return fig
+
+
 @renders("order_outcome", L3)
 @_themed
 def mpl_order_outcome_per_order(
@@ -2066,6 +2058,10 @@ def mpl_transaction_costs(
 
     own_figure = ax is None
     fig, ax = _create_axes(ax, figsize=(12, 5))
+    title = f"Transaction costs (realized spread at {horizon})"
+    if data.get("too_few"):
+        _too_few(ax, title, data["too_few"], pal)
+        return fig
 
     ax.scatter(
         data["trade_times"],
@@ -2112,7 +2108,7 @@ def mpl_transaction_costs(
         ax.set_ylim(data["y_range"])
     ax.set_xlabel("Time")
     ax.set_ylabel("Basis points")
-    ax.set_title(f"Transaction costs (realized spread at {horizon})")
+    _set_title(ax, title, data.get("notice"), pal)
     format_time_axis(ax)
     ax.legend(loc="upper left", fontsize=9)
     if own_figure:
@@ -2212,8 +2208,9 @@ def mpl_trade_imbalance_by_window(
     fig, ax = _create_axes(ax, figsize=(11, 4.2))
     imbalance = data["trade_imbalance"]
     windows = data["windows"]
-    if np.isnan(imbalance).all():
-        ax.set_title("Trade imbalance — horizon graph (no data)")
+    title = "Trade imbalance — horizon graph (buy + / sell −)"
+    if data.get("too_few") or np.isnan(imbalance).all():
+        _too_few(ax, title, data.get("too_few") or "No trades to draw.", pal)
         return fig
 
     x = mdates.date2num(pd.to_datetime(data["times"]))
@@ -2254,7 +2251,7 @@ def mpl_trade_imbalance_by_window(
     ax.set_xlim(x[0] - pad, x[-1] + pad)
     format_time_axis(ax)
     ax.set_xlabel("Time")
-    ax.set_title("Trade imbalance — horizon graph (buy + / sell −)")
+    _set_title(ax, title, data.get("notice"), pal)
     if own_figure:
         fig.tight_layout()
     return fig
@@ -2303,9 +2300,9 @@ def mpl_kyle_lambda(
     ax.set_xlabel("Signed Order Flow (net volume)")
     ax.set_ylabel("ΔPrice")
     title = "Kyle's Lambda — Price Impact Regression"
-    if not np.isnan(r_squared):
+    if fit_line is not None and not np.isnan(r_squared):
         title += f"\nR² = {r_squared:.3f}, t = {t_stat:.2f}"
-    ax.set_title(title)
+    _set_title(ax, title, data.get("notice"), pal)
     if fit_line is not None:  # the fit line is the only labelled artist
         ax.legend(loc="upper left")
     if own_figure:
