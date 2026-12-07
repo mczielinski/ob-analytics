@@ -227,8 +227,8 @@ class ParquetAppender:
     a run that fails part-way, or a move that fails, leaves the folder as it
     was rather than a file that reads as complete but holds only the first
     windows.  The files carry the same schema version, tick size, lot size,
-    configuration, declarations, level and loader's counts metadata as one
-    :class:`~ob_analytics.data.ParquetWriter` writes, so
+    configuration, declarations, level, session time zone and loader's counts
+    metadata as one :class:`~ob_analytics.data.ParquetWriter` writes, so
     :func:`~ob_analytics.data.load_data` reads the folder as it would a single
     run's.
 
@@ -244,6 +244,8 @@ class ParquetAppender:
         :func:`~ob_analytics.data.load_result` gives them back.
     level : Level, optional
         The run's level, recorded in the same way.
+    session_tz : str, optional
+        The run's session time zone, recorded in the same way.
     loader_counts : dict of str to int, optional
         The loader's counts over the whole run, recorded in the ``events``
         file as a single run records them.
@@ -262,6 +264,7 @@ class ParquetAppender:
         level: Level | None = None,
         context: str = "run_windows",
         part: str = "window",
+        session_tz: str | None = None,
     ) -> None:
         self.dest = Path(dest)
         self._context = context
@@ -272,6 +275,7 @@ class ParquetAppender:
         self._lot_sizes = lot_sizes_from_config(config)
         self._declarations = declarations
         self._level = level
+        self._session_tz = session_tz
         self._loader_counts = loader_counts
         self._writers: dict[str, pq.ParquetWriter] = {}
 
@@ -301,6 +305,7 @@ class ParquetAppender:
             config=self._config,
             declarations=self._declarations,
             level=self._level,
+            session_tz=self._session_tz,
             loader_counts=self._loader_counts if name == "events" else None,
         )
         writer = self._writers.get(name)

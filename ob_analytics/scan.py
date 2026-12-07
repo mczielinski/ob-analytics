@@ -60,6 +60,7 @@ from ob_analytics.data import (
     checked_version,
     recorded_declarations,
     recorded_level,
+    recorded_session_tz,
     saved_config,
 )
 from ob_analytics.depth import DepthSummaryEngine
@@ -598,6 +599,7 @@ def summarize_depth_file(
         level=recorded_level(saved.folder),
         context="summarize_depth_file",
         part="batch",
+        session_tz=recorded_session_tz(saved.folder),
     ) as out:
         for frame in saved.batches(None, None, None, None, batch_rows):
             keys = time_order_keys(frame)

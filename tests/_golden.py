@@ -87,6 +87,7 @@ def assert_same_result(back: Any, result: Any) -> None:
     """
     assert back.config == result.config
     assert back.level is result.level
+    assert back.session_tz == result.session_tz
     for name, frame in result.tables().items():
         loaded = getattr(back, name).reset_index(drop=True)
         frame = frame.reset_index(drop=True)

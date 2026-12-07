@@ -135,6 +135,7 @@ import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import pandas as pd
 
@@ -236,6 +237,16 @@ run had, even for a per-order run with no events.  A file without the key
 (written by an older version) gets its level from its ``events`` table: L2
 when the table is empty, L3 otherwise.  Bytes, as for :data:`CONFIG_KEY`."""
 
+SESSION_TZ_KEY: bytes = b"ob_analytics_session_tz"
+"""Parquet metadata key under which a run's session time zone is stored.
+
+The value is the IANA zone name of
+:attr:`~ob_analytics.pipeline.PipelineResult.session_tz`, such as
+``"America/New_York"``, so :func:`ob_analytics.data.load_result` gives back
+the zone the run had.  A run whose source knows no zone writes no key, and a
+file without it (also one written by an older version) loads with no zone.
+Bytes, as for :data:`CONFIG_KEY`."""
+
 CONFIG_KEY: bytes = b"ob_analytics_config"
 """Parquet metadata key under which a run's whole configuration is stored.
 
@@ -306,6 +317,25 @@ def check_schema_version(version: str | None, *, path: str = "<parquet>") -> Non
             f"reads {sorted(_SUPPORTED_SCHEMA_VERSIONS)} (current "
             f"{SCHEMA_VERSION!r}). Upgrade ob-analytics or re-export the data."
         )
+
+
+def checked_session_tz(session_tz: str) -> str:
+    """Return *session_tz* once it names a time zone this machine knows.
+
+    Raises
+    ------
+    ValueError
+        If *session_tz* is not an IANA zone name such as
+        ``"America/New_York"``.
+    """
+    try:
+        ZoneInfo(session_tz)
+    except (ZoneInfoNotFoundError, ValueError, TypeError) as exc:
+        raise ValueError(
+            f"{session_tz!r} is not a time zone; give an IANA zone name such "
+            'as "America/New_York".'
+        ) from exc
+    return session_tz
 
 
 def encode_tick_sizes(tick_sizes: dict[str, float]) -> bytes:

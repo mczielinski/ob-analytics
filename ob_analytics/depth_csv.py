@@ -266,6 +266,7 @@ class DepthCsvLoader:
         self._settings = _csv_settings(settings, "DepthCsvLoader")
         self._venue = venue
         self._symbol = symbol
+        self.session_tz: str | None = None
 
     read_size: int = 250_000
 

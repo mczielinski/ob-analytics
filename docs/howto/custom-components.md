@@ -14,8 +14,10 @@ backends, live capturers, registries), see
 ## Custom event loader
 
 For non-Bitstamp, non-LOBSTER data, implement the `EventLoader` protocol.
-Your `load` method must return a DataFrame with the columns subsequent
-stages consume:
+Your loader sets a `session_tz` attribute: the IANA time zone of the venue's
+trading session, such as `"America/New_York"`, or `None` when the venue
+trades all day on the UTC clock. Your `load` method must return a DataFrame
+with the columns subsequent stages consume:
 
 | Column | Type | Notes |
 |--------|------|-------|
@@ -60,6 +62,7 @@ class GenericCsvLoader:
 
     def __init__(self, config: PipelineConfig | None = None):
         self.config = config or PipelineConfig()
+        self.session_tz = None
 
     def load(self, path: str | Path) -> pd.DataFrame:
         df = pd.read_csv(path)
@@ -100,6 +103,7 @@ class SizeUpdateLoader:
 
     def __init__(self, config: PipelineConfig | None = None):
         self.config = config or PipelineConfig()
+        self.session_tz = None
 
     def load(self, path: str | Path) -> pd.DataFrame:
         raw = pd.read_parquet(path)

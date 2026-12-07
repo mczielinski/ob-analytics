@@ -578,3 +578,202 @@ class TestOldOrderTypes:
         recwarn.clear()
         load_result(tmp_path)
         assert not [w for w in recwarn if "order type" in str(w.message)]
+
+
+class TestSessionTimeZone:
+    """A result keeps the time zone of its source's session (#627)."""
+
+    @staticmethod
+    def _rewrite_zone(folder: Path, value: bytes | None) -> None:
+        import pyarrow.parquet as pq
+
+        from ob_analytics.schemas import SESSION_TZ_KEY
+
+        for file in folder.glob("*.parquet"):
+            table = pq.read_table(file)
+            metadata = dict(table.schema.metadata)
+            metadata.pop(SESSION_TZ_KEY, None)
+            if value is not None:
+                metadata[SESSION_TZ_KEY] = value
+            pq.write_table(table.replace_schema_metadata(metadata), file)
+
+    def test_a_lobster_run_records_the_us_eastern_default(
+        self, lobster_day_dir, lobster_day_pipeline
+    ):
+        result = lobster_day_pipeline.run(lobster_day_dir)
+
+        assert result.session_tz == "America/New_York"
+
+    def test_a_lobster_run_records_the_zone_the_context_gives(self, lobster_day_dir):
+        from ob_analytics.lobster import LobsterSource
+        from ob_analytics.pipeline import Pipeline
+        from ob_analytics.protocols import RunContext
+        from tests.conftest import LOBSTER_DAY_DATE
+
+        ctx = RunContext(trading_date=LOBSTER_DAY_DATE, session_tz="Europe/London")
+        result = Pipeline(source=LobsterSource(), ctx=ctx).run(lobster_day_dir)
+
+        assert result.session_tz == "Europe/London"
+
+    def test_a_bitstamp_run_records_no_zone(self):
+        from ob_analytics import Pipeline, sample_csv_path
+
+        assert Pipeline().run(sample_csv_path()).session_tz is None
+
+    def test_a_saved_run_keeps_its_zone(
+        self, tmp_path: Path, lobster_day_dir, lobster_day_pipeline
+    ):
+        from ob_analytics.data import load_result
+
+        result = lobster_day_pipeline.run(lobster_day_dir)
+        save_data(result, tmp_path / "saved")
+
+        back = load_result(tmp_path / "saved")
+
+        assert back.session_tz == "America/New_York"
+        assert_same_result(back, result)
+
+    def test_to_arrow_records_the_zone(self, lobster_day_dir, lobster_day_pipeline):
+        from ob_analytics.schemas import SESSION_TZ_KEY
+
+        tables = lobster_day_pipeline.run(lobster_day_dir).to_arrow()
+
+        for table in tables.values():
+            assert table.schema.metadata[SESSION_TZ_KEY] == b"America/New_York"
+
+    def test_a_run_with_no_zone_writes_no_key(self, tmp_path: Path):
+        import pyarrow.parquet as pq
+
+        from ob_analytics import Pipeline, sample_csv_path
+        from ob_analytics.data import load_result
+        from ob_analytics.schemas import SESSION_TZ_KEY
+
+        save_data(Pipeline().run(sample_csv_path()), tmp_path / "saved")
+
+        for file in (tmp_path / "saved").glob("*.parquet"):
+            assert SESSION_TZ_KEY not in pq.read_schema(file).metadata
+        assert load_result(tmp_path / "saved").session_tz is None
+
+    def test_a_folder_from_an_older_version_loads_with_no_zone(
+        self, tmp_path: Path, lobster_day_dir, lobster_day_pipeline
+    ):
+        from ob_analytics.data import load_result
+
+        save_data(lobster_day_pipeline.run(lobster_day_dir), tmp_path / "saved")
+        self._rewrite_zone(tmp_path / "saved", None)
+
+        assert load_result(tmp_path / "saved").session_tz is None
+
+    def test_a_saved_zone_this_machine_does_not_know_warns(
+        self, tmp_path: Path, lobster_day_dir, lobster_day_pipeline
+    ):
+        from ob_analytics.data import load_result
+
+        save_data(lobster_day_pipeline.run(lobster_day_dir), tmp_path / "saved")
+        self._rewrite_zone(tmp_path / "saved", b"Mars/Olympus_Mons")
+
+        with pytest.warns(UserWarning, match="session time zone"):
+            back = load_result(tmp_path / "saved")
+        assert back.session_tz is None
+
+    def test_a_windowed_run_records_the_zone(
+        self, tmp_path: Path, lobster_day_dir, lobster_day_pipeline
+    ):
+        from ob_analytics.data import load_result
+
+        lobster_day_pipeline.run_windows(
+            lobster_day_dir, "2024-01-02 13:30:02", tmp_path / "saved"
+        )
+
+        assert load_result(tmp_path / "saved").session_tz == "America/New_York"
+
+    def test_a_result_refuses_a_zone_that_is_not_one(
+        self, lobster_day_dir, lobster_day_pipeline
+    ):
+        from dataclasses import replace
+
+        result = lobster_day_pipeline.run(lobster_day_dir)
+
+        with pytest.raises(ValueError, match="not a time zone"):
+            replace(result, session_tz="Eastern")
+
+    def test_a_loader_with_a_bad_zone_is_refused(self):
+        from ob_analytics import Pipeline, sample_csv_path
+        from ob_analytics.bitstamp import BitstampLoader
+        from ob_analytics.exceptions import ConfigError
+
+        class ZonedLoader(BitstampLoader):
+            def __init__(self) -> None:
+                super().__init__()
+                self.session_tz = "Nowhere/Special"
+
+        with pytest.raises(ConfigError, match="ZonedLoader.session_tz"):
+            Pipeline(loader=ZonedLoader()).run(sample_csv_path())
+
+    def test_a_plug_in_loader_states_its_zone(self):
+        from ob_analytics import Pipeline, sample_csv_path
+        from ob_analytics.bitstamp import BitstampLoader
+
+        class ZonedLoader(BitstampLoader):
+            def __init__(self) -> None:
+                super().__init__()
+                self.session_tz = "Asia/Tokyo"
+
+        result = Pipeline(loader=ZonedLoader()).run(sample_csv_path())
+
+        assert result.session_tz == "Asia/Tokyo"
+
+    def test_a_loader_that_does_not_declare_a_zone_is_refused_up_front(self):
+        from ob_analytics import Pipeline
+
+        class Undeclared:
+            def load(self, path):
+                raise AssertionError("never read")
+
+        with pytest.raises(TypeError, match="Undeclared must declare"):
+            Pipeline(loader=Undeclared())  # ty: ignore[invalid-argument-type]
+
+    def test_a_source_whose_loader_does_not_declare_a_zone_is_refused_before_reading(
+        self,
+    ):
+        from ob_analytics import Pipeline
+        from ob_analytics.bitstamp import BitstampSource
+
+        class Undeclared:
+            def load(self, path):
+                raise AssertionError("never read")
+
+        class OldLoaderSource(BitstampSource):
+            def create_loader(self, config, ctx):
+                return Undeclared()
+
+        with pytest.raises(TypeError, match="Undeclared must declare"):
+            Pipeline(source=OldLoaderSource()).run("unread.csv")
+
+    @pytest.mark.parametrize(
+        "loader_class",
+        [
+            "BitstampLoader",
+            "DatabentoLoader",
+            "DepthCsvLoader",
+            "LobsterLoader",
+            "SynthLoader",
+        ],
+    )
+    def test_every_built_in_loader_declares_its_zone(self, loader_class):
+        from ob_analytics.bitstamp import BitstampLoader
+        from ob_analytics.databento import DatabentoLoader
+        from ob_analytics.depth_csv import DepthCsvLoader
+        from ob_analytics.lobster import LobsterLoader
+        from ob_analytics.synth import SynthLoader, generate_session
+
+        build = {
+            "BitstampLoader": lambda: BitstampLoader(),
+            "DatabentoLoader": lambda: DatabentoLoader(),
+            "DepthCsvLoader": lambda: DepthCsvLoader(),
+            "LobsterLoader": lambda: LobsterLoader(trading_date="2024-01-02"),
+            "SynthLoader": lambda: SynthLoader(generate_session(seed=1)),
+        }
+        loader = build[loader_class]()
+
+        assert hasattr(loader, "session_tz")

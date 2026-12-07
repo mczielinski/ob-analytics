@@ -766,6 +766,7 @@ class SynthLoader:
 
     def __init__(self, session: SynthSession) -> None:
         self._session = session
+        self.session_tz: str | None = None
 
     def load(self, path: Any = None) -> pd.DataFrame:
         return self._session.events.copy()

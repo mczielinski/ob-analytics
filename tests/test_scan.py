@@ -282,3 +282,14 @@ def test_a_rebuilt_summary_records_its_own_config(saved, tmp_path):
     result = load_result(run)
     assert (result.config.depth_bps, result.config.depth_bins) == (10, 3)
     assert "bid_vol30bps" in result.depth_summary.columns
+
+
+def test_summarize_depth_file_keeps_the_session_zone(
+    tmp_path, lobster_day_dir, lobster_day_pipeline
+):
+    from ob_analytics.data import recorded_session_tz
+
+    save_data(lobster_day_pipeline.run(lobster_day_dir), tmp_path / "saved")
+    summarize_depth_file(tmp_path / "saved", tmp_path / "summary")
+
+    assert recorded_session_tz(tmp_path / "summary") == "America/New_York"

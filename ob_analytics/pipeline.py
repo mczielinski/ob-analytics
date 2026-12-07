@@ -69,7 +69,9 @@ from ob_analytics.depth import (
     readable_quotes,
     summarize_depth,
 )
+from ob_analytics.exceptions import ConfigError
 from ob_analytics.protocols import (
+    DepthLoader,
     EventLoader,
     FeedDeclarations,
     Level,
@@ -84,6 +86,7 @@ from ob_analytics.protocols import (
 )
 from ob_analytics.quality import DataQualitySummary, data_quality_summary
 from ob_analytics.schemas import (
+    checked_session_tz,
     loader_counts,
     lot_sizes_from_config,
     put_config_units,
@@ -177,6 +180,15 @@ class PipelineResult:
         with what a live capture recorded in their place (see
         :func:`~ob_analytics.capture_record.run_declarations`).
         :meth:`audit` holds the run to them.  The defaults declare nothing.
+    session_tz : str or None
+        The IANA time zone of the venue's trading session, such as
+        ``"America/New_York"``, when the run's loader knows it (its own
+        ``session_tz`` attribute).  The LOBSTER loader gives the zone it
+        placed the session in, and the Databento loader the zone of the
+        venue its file's dataset names.  ``None`` for a source whose feed
+        runs on the UTC clock all day, and for a dataset whose venue is not
+        known.  The tables' timestamps are UTC either way; this says which
+        clock reads them as local time.
 
     Notes
     -----
@@ -197,6 +209,7 @@ class PipelineResult:
     config: PipelineConfig
     level: Level = Level.L3
     declarations: FeedDeclarations = field(default_factory=FeedDeclarations)
+    session_tz: str | None = None
     # What the accessors built, keyed by what built it.  Not a field of the
     # run: it is left out of the constructor, of equality and of the repr.
     _kept: dict[Hashable, Any] = field(
@@ -228,6 +241,10 @@ class PipelineResult:
                 del self._kept[old]
         return value
 
+    def __post_init__(self) -> None:
+        if self.session_tz is not None:
+            checked_session_tz(self.session_tz)
+
     def tables(self) -> dict[str, pd.DataFrame]:
         """Return the run's four core tables keyed by name.
 
@@ -254,7 +271,7 @@ class PipelineResult:
 
         Each table carries the same key-value metadata a canonical Parquet file
         carries — the schema version, the run's tick and lot size, its config,
-        its declarations and the loader's counts (see
+        its declarations, its session time zone and the loader's counts (see
         :mod:`ob_analytics.schemas`) — so a reader
         handed these tables in memory is no worse off than one reading the
         files.
@@ -282,6 +299,7 @@ class PipelineResult:
                 lot_sizes=lot_sizes,
                 config=self.config,
                 declarations=self.declarations,
+                session_tz=self.session_tz,
                 loader_counts=loader_counts(df.attrs),
             )
             for name, df in self.tables().items()
@@ -779,7 +797,7 @@ class Pipeline:
         # The source's grid underlies the fields the caller set, so a LOBSTER
         # run is on whole shares unless the caller says otherwise.
         self.config = grid_of(source).config(config)
-        self._loader = loader
+        self._loader = _check_loader(loader) if loader is not None else None
         self._trade_reader = trade_reader
         self._source = source
 
@@ -794,7 +812,7 @@ class Pipeline:
         config = self.config
         if self._loader is None and self._trade_reader is None:
             config = self._recorded_config(path)
-        loader = self._loader or self._source.create_loader(config, ctx)
+        loader = self._loader or _check_loader(self._source.create_loader(config, ctx))
         trade_reader = self._trade_reader or self._source.create_trade_reader(
             config, ctx, loader
         )
@@ -860,7 +878,8 @@ class Pipeline:
         -------
         PipelineResult
             Frozen dataclass with ``events``, ``trades``, ``depth``,
-            ``depth_summary``, ``config``, ``level`` and ``declarations``.
+            ``depth_summary``, ``config``, ``level``, ``declarations`` and
+            ``session_tz``.
 
         Steps (L3 / per-order feeds)
         ----------------------------
@@ -881,6 +900,7 @@ class Pipeline:
         config, loader, trade_reader = self._for_run(path, run_ctx)
         declarations = run_declarations(path, self._source)
         rows, trades, loaded_attrs = self._load_inputs(path, loader, trade_reader)
+        session_tz = _loader_session_tz(loader)
 
         if self._source.level is Level.L2:
             # A price-level feed has no per-order identity, so the per-order
@@ -888,7 +908,7 @@ class Pipeline:
             # and ``events`` comes back empty but schema-valid.
             tables = {"events": empty_events(), "trades": trades, "depth": rows}
             _depth_metrics(tables, config)
-            return _result(tables, config, Level.L2, declarations)
+            return _result(tables, config, Level.L2, declarations, session_tz)
 
         tables = {"events": rows, "trades": trades}
         for name, stage in STAGES:
@@ -910,7 +930,7 @@ class Pipeline:
                     )
             stage(tables, config)
         tables["events"].attrs.update(loaded_attrs)
-        return _result(tables, config, Level.L3, declarations)
+        return _result(tables, config, Level.L3, declarations, session_tz)
 
     def _load_inputs(
         self, path: Any, loader: Any, trade_reader: Any
@@ -1085,6 +1105,7 @@ class Pipeline:
                 trades, typed_windows, like, counts = self._cut_inputs(
                     path, loader, trade_reader, windows, config
                 )
+            session_tz = _loader_session_tz(loader)
             # A loader can keep what it read for its trade reader, as the
             # Databento loader keeps the trade records.  The trades are built,
             # so let both go before the depth stages.
@@ -1100,7 +1121,14 @@ class Pipeline:
                 like,
                 saved_trades,
                 config,
-                ParquetAppender(output, config, declarations, counts, level=level),
+                ParquetAppender(
+                    output,
+                    config,
+                    declarations,
+                    counts,
+                    level=level,
+                    session_tz=session_tz,
+                ),
                 carry=carry,
             )
 
@@ -1332,6 +1360,7 @@ def _result(
     config: PipelineConfig,
     level: Level,
     declarations: FeedDeclarations,
+    session_tz: str | None,
 ) -> PipelineResult:
     """Return the run's tables as a result, with the run's units on each."""
     events, trades = tables["events"], tables["trades"]
@@ -1351,7 +1380,51 @@ def _result(
         config=config,
         level=level,
         declarations=declarations,
+        session_tz=session_tz,
     )
+
+
+def _check_loader(loader: Any) -> Any:
+    """Return *loader* once it declares its ``session_tz``.
+
+    Raises
+    ------
+    TypeError
+        If *loader* has no ``session_tz`` attribute.  The message names the
+        loader and the fix.
+    """
+    if not hasattr(loader, "session_tz"):
+        raise TypeError(
+            f"{type(loader).__name__} must declare the time zone of its "
+            "session as a session_tz attribute: an IANA zone name such as "
+            "'America/New_York', or None when it knows none, e.g. "
+            "'self.session_tz = None' in its __init__. See \"A new source\" in "
+            "the ob-analytics extending guide."
+        )
+    return loader
+
+
+def _loader_session_tz(loader: EventLoader | DepthLoader) -> str | None:
+    """The session time zone *loader* states after its read, or ``None``.
+
+    Raises
+    ------
+    ConfigError
+        If the loader's ``session_tz`` is neither ``None`` nor an IANA zone
+        name.
+    """
+    session_tz = loader.session_tz
+    if session_tz is None:
+        return None
+    if not isinstance(session_tz, str):
+        raise ConfigError(
+            f"{type(loader).__name__}.session_tz must be an IANA zone name or "
+            f"None, got {type(session_tz).__name__}."
+        )
+    try:
+        return checked_session_tz(session_tz)
+    except ValueError as exc:
+        raise ConfigError(f"{type(loader).__name__}.session_tz: {exc}") from exc
 
 
 def _sign_unlabelled(
