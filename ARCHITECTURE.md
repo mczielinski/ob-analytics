@@ -106,35 +106,45 @@ the memory does much less.)*
 
 ### Where the time goes
 
-Per stage, measured on one desktop on 2026-11-23, before and after in the same
-session, with `scripts/bench_scale.py` (the fastest of three passes) for the
-bundled 314k-event sample, and with one pass of `bench_scale.measure_run` for a
-full day of Databento AAPL MBO data (XNAS.ITCH, 2026-11-10, 3.7M events).
-"Before" has the depth replay compiled and the queue engine in Python; "after"
-has both loops compiled with numba
+`Pipeline.run` reads the input and then runs four stages. The sample column
+was measured on one desktop on 2026-12-06 with `scripts/bench_scale.py --runs
+sample` (the fastest of three passes), on the bundled 314k-event sample, under
+an 8 GB address-space limit. The AAPL column is one pass of
+`bench_scale.measure_run` on 2026-11-23, for a full day of Databento AAPL MBO
+data (XNAS.ITCH, 2026-11-10, 3.7M events). That day was not measured again:
+its run peaks at about 3.8 GiB of memory, but numba reserves much more
+address space than it uses, and the run does not fit under the limit. Both
+columns have the depth replay and the queue engine compiled with numba
 ([ADR 0003](https://github.com/mczielinski/ob-analytics/blob/main/adr/0003-numba-for-the-rebuild-loops.md)).
 The shape holds on other machines; the seconds do not.
 
-| stage | sample before | sample after | AAPL day before | AAPL day after |
-|-------|--------------:|-------------:|----------------:|---------------:|
-| `load` | 0.45 | 0.44 | 14.76 | 15.02 |
-| `set_order_types` | 0.14 | 0.14 | 2.78 | 2.85 |
-| `price_level_volume` | 0.16 | 0.15 | 2.70 | 2.71 |
-| `summarize_depth` | 0.38 | 0.36 | 6.85 | 6.60 |
-| `order_aggressiveness` | 0.11 | 0.10 | 1.29 | 1.30 |
-| `queue_positions` | 0.70 | 0.12 | 7.02 | 1.14 |
-| total | 1.94 | 1.31 | 35.40 | 29.62 |
+| stage | sample (s) | share of sample | AAPL day (s) | share of AAPL day |
+|-------|-----------:|----------------:|-------------:|------------------:|
+| `load` | 0.29 | 28% | 15.02 | 53% |
+| `set_order_types` | 0.13 | 13% | 2.85 | 10% |
+| `price_level_volume` | 0.15 | 15% | 2.71 | 10% |
+| `depth_metrics` | 0.35 | 34% | 6.60 | 23% |
+| `order_aggressiveness` | 0.10 | 10% | 1.30 | 5% |
+| total | 1.02 | 100% | 28.48 | 100% |
 
-Compiling the queue engine made `queue_positions` about 6 times faster on the
-sample and on the AAPL day, with the same output, bit for bit. It is now 9% of
-a run on the sample and 4% on the AAPL day. Before either loop was compiled,
-the depth replay took 7.15 s of the sample and 61.9 s of the AAPL day, and a
-whole run took 8.6 s and 90 s. The depth replay is now the largest stateful
-stage, at 27% of the sample and 22% of the AAPL day. On the AAPL day, reading
-the DBN file is the largest stage, at 51%.
+A whole `Pipeline.run` of the sample, timed again in the same process, takes
+about the same as the stage total. The first run in a process takes about
+0.3 s longer, to import the package and load the compiled loops.
+
+`queue_positions` is not part of `Pipeline.run`. It is the public call in
+`ob_analytics.queue`, and the benchmark times it after the run because it
+holds one of the two compiled loops. It takes 0.12 s on the sample and took
+1.14 s on the AAPL day. Compiling the queue engine made it about 6 times
+faster (from 0.70 s and 7.02 s), with the same output, bit for bit.
+
+Before either loop was compiled, the depth replay took 7.15 s of the sample
+and 61.9 s of the AAPL day, and a whole run took 8.6 s and 90 s. The depth
+replay (`depth_metrics`) is now the largest stateful stage, at 34% of the
+sample and 23% of the AAPL day. On the AAPL day, reading the DBN file is the
+largest stage, at 53%.
 
 Reading and the frame stages (`load`, `set_order_types`, `price_level_volume`
-and `order_aggressiveness`) are now 74% of the AAPL day. [ADR 0002](https://github.com/mczielinski/ob-analytics/blob/main/adr/0002-dataframe-library.md)
+and `order_aggressiveness`) are 77% of the AAPL day. [ADR 0002](https://github.com/mczielinski/ob-analytics/blob/main/adr/0002-dataframe-library.md)
 names 30% of a run at 5M events or more as one of its two conditions for
 looking at a second dataframe library again. This day has 3.7M events, so it
 does not settle that test.

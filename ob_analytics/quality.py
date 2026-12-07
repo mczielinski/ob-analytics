@@ -243,7 +243,7 @@ def _faithful_best_series(depth: pd.DataFrame) -> pd.DataFrame:
         depth, {"timestamp", "price", "volume", "direction"}, "_faithful_best_series"
     )
     ordered = depth.sort_values("timestamp", kind="stable")
-    ts = ordered["timestamp"].to_numpy()
+    ts = ordered["timestamp"].array
     # Read the columns as Python lists: the loop takes one element at a time,
     # which is faster from a list than from a numpy array.
     prices = ordered["price"].to_numpy(dtype=np.float64).tolist()
@@ -308,6 +308,25 @@ def _crossed_time_fraction(best: pd.DataFrame) -> tuple[float, int]:
         return float(crossed.mean()), episodes
     crossed_time = float(dt[crossed[:-1]].sum())
     return crossed_time / total, episodes
+
+
+def _same_levels(left: pd.DataFrame, right: pd.DataFrame) -> bool:
+    """Whether two price-level-volume frames give the same faithful best series.
+
+    The rows are compared in order on the columns :func:`_faithful_best_series`
+    reads, so frames that differ only in their index or in ``event_id`` count
+    as the same.
+    """
+    columns = ["timestamp", "price", "volume", "direction"]
+    if len(left) != len(right) or not all(
+        c in left.columns and c in right.columns for c in columns
+    ):
+        return False
+    return (
+        left[columns]
+        .reset_index(drop=True)
+        .equals(right[columns].reset_index(drop=True))
+    )
 
 
 def book_crossing(
@@ -1917,7 +1936,7 @@ def data_quality_summary(
     best, crossed_pct, crossed_episodes = book_crossing(depth)
     if l2:
         per_order_crossed_pct, per_order_crossed_episodes = 0.0, 0
-    elif per_order_depth is None:
+    elif per_order_depth is None or _same_levels(per_order_depth, depth):
         per_order_crossed_pct, per_order_crossed_episodes = (
             crossed_pct,
             crossed_episodes,
