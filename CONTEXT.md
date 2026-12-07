@@ -287,6 +287,11 @@ filled or was cancelled, in seconds. A resting order has no lifetime yet.
 How many events arrived in a time window, divided by the window's length in
 seconds. At L2 an event is a price level gaining or losing size.
 
+**Time-of-day profile**:
+A measure (spread, volume, event rate) taken in each window of the day and
+compared across the days of a run: the median day, the middle half of the
+days and the range. Read on one clock, UTC unless a zone is given.
+
 ## Hidden liquidity
 
 **Hidden order**:
