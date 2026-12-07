@@ -397,6 +397,15 @@ def _event_rate_l3(s: Scene) -> Binding:
     return _bound(_data.prepare_event_rate_l3_data, events=s.events)
 
 
+def _time_of_day(s: Scene) -> Binding:
+    return _bound(
+        _data.prepare_time_of_day_data,
+        depth_summary=s.depth_summary,
+        trades=s.trades,
+        depth=s.depth,
+    )
+
+
 def _order_lifetime(s: Scene) -> Binding:
     return _bound(
         _with_scene_tables(_data.prepare_order_lifetime_data, s, "lifecycles"),
@@ -439,6 +448,10 @@ def _depth_bands(s: Scene) -> Binding:
         start_time=s.summary_start,
         end_time=s.summary_end,
     )
+
+
+def _book_shape(s: Scene) -> Binding:
+    return _bound(_data.prepare_book_shape_data, depth_summary=s.depth_summary)
 
 
 def _spread(s: Scene) -> Binding:
@@ -707,6 +720,27 @@ CONCEPTS: tuple[Concept, ...] = (
         "from the depth table. L3: orders created, changed and deleted.",
     ),
     Concept(
+        "time_of_day",
+        {
+            L2: Face(
+                _ALL,
+                Needs(("depth_summary",), uses=("trades", "depth")),
+                _time_of_day,
+                points=5_000,
+            )
+        },
+        "Time of Day",
+        "When in the day the book is wide, heavy or busy, over a run of two "
+        "days or more: the spread, the volume traded and the price-level "
+        "changes per second in each 30-minute window, compared across the "
+        "days. The line is the median day, the dark band the middle half of "
+        "the days and the light band the lowest to the highest. The hours "
+        "are UTC: the gallery does not know the venue's zone, so an equity "
+        "session is shifted and moves by an hour at each daylight-saving "
+        "change. Draw it with prepare.time_of_day(..., "
+        'tz="America/New_York") for exchange time.',
+    ),
+    Concept(
         "order_lifetime",
         {
             L3: Face(
@@ -782,6 +816,16 @@ CONCEPTS: tuple[Concept, ...] = (
         "Book depth through time, stacked by distance from the touch in bps "
         "bands: asks above zero, bids below; band thickness = resting volume "
         "in that bps ring.",
+    ),
+    Concept(
+        "book_shape",
+        {L2: Face(_ALL, Needs(("depth_summary",)), _book_shape, points=1_000)},
+        "Book Shape",
+        "The average shape of the book over the whole run: the resting "
+        "volume in each bps bin from the touch, bids to the left and asks to "
+        "the right. Each side's bins are measured from the best price on that "
+        "side, and the first bin holds the best price. Each state of the book "
+        "counts for as long as it held.",
     ),
     Concept(
         "spread",

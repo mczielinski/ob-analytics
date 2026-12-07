@@ -163,7 +163,7 @@ one row per change to one price level.
 
 **Depth summary**
 : One row per event holding the touch and the size resting in each depth bin
-out from the mid-price. The `depth_summary` table, made by
+out from the best price on each side. The `depth_summary` table, made by
 [`summarize_depth`](api/depth.md). A function names its input `depth_summary`
 when it reads the depth bins as well as the touch.
 
@@ -174,15 +174,20 @@ when it reads the depth bins as well as the touch.
 summary is always valid quotes.
 
 **Depth bin**
-: One range of distances from the mid-price in the depth summary, on each
-side of the book. Its width in basis points is
-[`PipelineConfig.depth_bps`](api/config.md#ob_analytics.config.PipelineConfig)
+: One range of distances from the best price on its side of the book, in the
+depth summary. The first bin holds the best price. Its width in basis points
+is [`PipelineConfig.depth_bps`](api/config.md#ob_analytics.config.PipelineConfig)
 and the number of bins is `depth_bins`.
 
 **Depth bands**
 : The size resting in each depth bin over time, one column per bin and side.
 Computed by `depth_bands`, and drawn by the `depth_bands` plot concept, which
 stacks one band per depth bin.
+
+**Book shape**
+: The size resting in each depth bin, averaged over the run and weighted by
+how long each state of the book held. Computed by `book_shape`, and drawn by
+the `book_shape` plot concept, bids to the left and asks to the right.
 
 **Micro-price**
 : The mid-price weighted by the size resting on the opposite side. Named

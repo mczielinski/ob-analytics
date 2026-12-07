@@ -64,6 +64,7 @@ from pathlib import Path
 
 from loguru import logger
 
+from ob_analytics.analytics import time_of_day_profile
 from ob_analytics.bars import (
     bars,
     get_bar_rule,
@@ -353,6 +354,7 @@ __all__ = [
     "sample_data_dir",
     "save_data",
     "tick_rule",
+    "time_of_day_profile",
     "to_hftbacktest_array",
     "to_nautilus_deltas",
     "toy_events",
