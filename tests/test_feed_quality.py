@@ -35,6 +35,7 @@ from ob_analytics import (
     TradeOrder,
     data_quality_summary,
     detect_stale_orders,
+    quality,
 )
 from ob_analytics._utils import empty_events
 from ob_analytics.analytics import set_order_types
@@ -603,6 +604,24 @@ class TestQualityChecks:
         assert s.per_order_crossed_episodes == s.crossed_episodes
         assert check.passed
         assert "no more than the depth table" in check.detail
+
+    def test_a_given_depth_equal_to_the_rebuilt_book_is_read_once(self, monkeypatch):
+        ev = crossed_events()
+        depth = price_level_volume(ev)
+        depth.index = depth.index + 1000
+        calls = []
+
+        def counting(frame):
+            calls.append(len(frame))
+            return _faithful_best_series(frame)
+
+        monkeypatch.setattr(quality, "_faithful_best_series", counting)
+        s = data_quality_summary(ev, _empty_trades(), depth=depth)
+
+        assert calls == [len(depth)]
+        assert s.crossed_pct > 0
+        assert s.per_order_crossed_pct == s.crossed_pct
+        assert s.per_order_crossed_episodes == s.crossed_episodes
 
     def test_a_price_level_run_has_no_per_order_book(self):
         s = data_quality_summary(

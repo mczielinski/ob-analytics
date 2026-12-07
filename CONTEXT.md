@@ -332,9 +332,12 @@ _Avoid_: `aggressor` as an identifier, sign, initiator
 
 **Trade imbalance**:
 Signed traded volume divided by total traded volume, per time window, from
-`-1` to `+1`. Computed by `trade_imbalance`, or by `trade_imbalance_by_window`
-for several trailing windows at once. `trade_imbalance` names its column
-`trade_imbalance`; `trade_imbalance_by_window` writes one column per window.
+`-1` (all sells) to `+1` (all buys). Computed by `trade_imbalance`, or by
+`trade_imbalance_by_window` for several trailing windows at once.
+`trade_imbalance` names its column `trade_imbalance`;
+`trade_imbalance_by_window` writes one column per window. The feature table's
+column `trade_imbalance` is the per-bar form: `signed_volume / volume` for
+each bar. It is not the same as book imbalance, which measures resting size.
 It is not the measure of Cont, Kukanov and Stoikov (2014), which is built from
 changes of the best bid and ask queues. The package keeps that measure's name
 free for it.
@@ -672,11 +675,6 @@ _Avoid_: backward merge, point-in-time join
 What a model predicts. It looks forward, so the feature table does not hold
 one.
 _Avoid_: label, response, y
-
-**Trade imbalance**:
-The signed share of a bar's volume, from `-1` to `+1`. Named
-`trade_imbalance`, and not the same as book imbalance, which measures resting
-size.
 
 **Realized volatility**:
 The standard deviation of returns over a trailing window, per bar rather than
