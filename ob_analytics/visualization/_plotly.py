@@ -2469,6 +2469,48 @@ def plotly_trade_tape_per_order(data: dict, *, theme: PlotTheme = DEFAULT_THEME)
     return fig
 
 
+@renders("book_shape", L2)
+def plotly_book_shape(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
+    """Book shape: the average resting volume in each depth bin, bids left, asks right."""
+    pal = theme.palette
+    go = _import_plotly()
+    title = "Book shape"
+    if data["too_few"]:
+        return _too_few_figure(go, theme, title, data["too_few"])
+    fig = _base_figure(go, theme, title=title, notice=data.get("notice"))
+    bps = data["bps"]
+    low = bps - data["width"]
+    centre = bps - data["width"] / 2
+    for sign, volume, color, label in (
+        (-1, data["bid_volume"], pal.bid, "bids"),
+        (1, data["ask_volume"], pal.ask, "asks"),
+    ):
+        fig.add_trace(
+            go.Bar(
+                x=sign * centre,
+                y=volume,
+                width=data["width"] * 0.85,
+                marker={"color": color, "opacity": 0.85},
+                name=label,
+                customdata=np.column_stack([low, bps]),
+                hovertemplate=(
+                    f"{label} %{{customdata[0]}} to %{{customdata[1]}} bps: "
+                    "%{y:,.4g}<extra></extra>"
+                ),
+            )
+        )
+    fig.add_vline(x=0, line_color=pal.rule, line_width=1)
+    fig.update_xaxes(
+        title_text="Distance from the touch (bps): bids left, asks right",
+        range=list(data["x_range"]),
+        tickvals=data["x_ticks"],
+        ticktext=data["x_tick_labels"],
+    )
+    fig.update_yaxes(title_text="Average resting volume", range=list(data["y_range"]))
+    fig.update_layout(barmode="overlay", bargap=0)
+    return fig
+
+
 @renders("depth_bands", L2)
 def plotly_depth_bands(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     """Render depth-band stacked area chart."""

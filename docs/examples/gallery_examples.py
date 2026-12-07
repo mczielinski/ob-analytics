@@ -123,13 +123,18 @@ def cost_to_trade(result):
 
 
 def depth_bands(result):
-    """Cumulative resting volume in basis-point bands around the mid."""
+    """Cumulative resting volume in basis-point bands from the touch."""
     start, end = busiest_window(result.trades)
     return plot(
         "depth_bands",
         level="L2",
         **prepare.depth_bands(result.depth_summary, start_time=start, end_time=end),
     )
+
+
+def book_shape(result):
+    """The average resting volume at each distance from the touch."""
+    return plot("book_shape", level="L2", **prepare.book_shape(result.depth_summary))
 
 
 def liquidity_at_touch(result):
@@ -269,8 +274,15 @@ GALLERY: list[Example] = [
         "depth_bands",
         "Depth bands",
         "Liquidity",
-        "Cumulative resting volume in basis-point bands around the mid.",
+        "Cumulative resting volume in basis-point bands from the touch.",
         depth_bands,
+    ),
+    Example(
+        "book_shape",
+        "Book shape",
+        "Liquidity",
+        "The average resting volume at each distance from the touch.",
+        book_shape,
     ),
     Example(
         "liquidity_at_touch",

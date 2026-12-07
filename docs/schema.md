@@ -100,7 +100,8 @@ and `volume_buckets`; the hidden-liquidity tables `detect_icebergs`,
 `cancelled_orders`, `maker_resting_times`, `order_aggressiveness`,
 `trade_impacts`, `event_rate`, `fill_rate_by_distance`,
 `outcomes_by_lifetime` and `queue_waits`; the quote tables `get_spread`,
-`quoted_spread`, `book_signals`, `depth_bands` and `price_level_changes`;
+`quoted_spread`, `book_signals`, `depth_bands`, `book_shape` and
+`price_level_changes`;
 the cost tables `amihud`, `roll_spread` and `transaction_costs_by_window`;
 `volume_profile`, `bulk_volume_classification`, `queue_age_grid` and
 `aggregate_by_time`.

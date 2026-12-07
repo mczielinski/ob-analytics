@@ -130,7 +130,7 @@ def test_agrees_with_the_snapshots_on_the_bundled_sample(bundled_sample_result) 
     snapshots = price_level_snapshots(depth, times=out["timestamp"])
     tick = depth.attrs["tick_size"]
     lot = depth.attrs["lot_size"]
-    for (_, row), snap in zip(out.iterrows(), snapshots, strict=True):
+    for row, snap in zip(out.to_dict("records"), snapshots, strict=True):
         mid = (snap.bids["price"].iloc[0] + snap.asks["price"].iloc[-1]) / 2 * tick
         assert row["mid_price"] == pytest.approx(mid)
         asks = snap.asks.iloc[::-1]
