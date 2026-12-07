@@ -1389,7 +1389,7 @@ def _add_clear_deletes(events: pd.DataFrame, clears: pd.DataFrame) -> pd.DataFra
         return events
 
     pieces = [events]
-    for _, clear in clears.iterrows():
+    for clear in clears.to_dict("records"):
         resting = _resting_at(events, epoch=int(clear["epoch"]) - 1)
         if resting.empty:
             continue

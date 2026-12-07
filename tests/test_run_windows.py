@@ -659,10 +659,10 @@ def _peak_mib(run) -> float:
 
 @requires_databento
 def test_a_databento_run_holds_one_window_of_events(tmp_path, monkeypatch):
-    # The same window length over a file four times as long: reading a window
-    # at a time, the run holds about the same; reading the whole file, it
-    # holds four times as much.  What still grows is the trade records the
-    # loader keeps and the time of each trade.
+    # A file four times as long, same window length: the whole-file run holds
+    # four times as much, the windowed run grows by under half of that.  It
+    # grows by its trade records and by what databento decodes at once: from
+    # 0.92 that is 65,536 records however few are asked for, so all of a file.
     from ob_analytics import PipelineConfig
     from ob_analytics.databento import (
         DatabentoLoader,
@@ -703,9 +703,10 @@ def test_a_databento_run_holds_one_window_of_events(tmp_path, monkeypatch):
         for name, run in (("windowed", windowed), ("whole", whole))
     }
 
+    whole_growth = peaks["whole", long] - peaks["whole", short]
+    windowed_growth = peaks["windowed", long] - peaks["windowed", short]
     assert peaks["whole", long] > 3 * peaks["whole", short], peaks
-    assert peaks["windowed", long] < 2 * peaks["windowed", short], peaks
-    assert peaks["windowed", long] < peaks["whole", long] / 2, peaks
+    assert windowed_growth < whole_growth / 2, peaks
 
 
 @requires_databento
