@@ -52,6 +52,7 @@ __all__ = [
     "PriceLevelBook",
     "book_imbalance",
     "book_levels",
+    "book_shape",
     "book_signals",
     "depth_bands",
     "filter_depth",
@@ -1263,6 +1264,60 @@ def depth_bands(
     averaged = frame.groupby(pd.DatetimeIndex(frame.index).floor(step)).mean()
     averaged.index = pd.DatetimeIndex(averaged.index) + step
     return averaged.rename_axis("timestamp").reset_index()
+
+
+def book_shape(depth_summary: pd.DataFrame) -> pd.DataFrame:
+    """Return the average resting volume in each depth bin: the shape of the book.
+
+    The bins are the depth summary's basis-point bins, as
+    :func:`depth_bands` reads them.  Each side's bins are measured from the
+    best price on that side, and the first bin holds the best price.  The
+    average is weighted by time: each row of the summary counts for as long
+    as the book stayed that way, up to the next timestamp.  The last
+    timestamp closes the run and counts for no time.  When every row shares
+    one timestamp, each bin holds the volume of the last row there.
+
+    Parameters
+    ----------
+    depth_summary : pandas.DataFrame
+        Depth summary produced by :func:`summarize_depth`, with ``timestamp``
+        and the ``bid_vol<N>bps`` / ``ask_vol<N>bps`` columns.  Slice it
+        first to average over part of the run.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per side and bin: ``side`` (``"bid"`` or ``"ask"``), ``bps``
+        (how far the bin reaches from the best price on its side) and
+        ``volume`` (the average resting volume in the bin, in the
+        instrument's units).  The bids come first, then the asks, each from
+        the touch outward.  ``volume`` is ``NaN`` when *depth_summary* has no
+        rows.
+
+    Raises
+    ------
+    ConfigError
+        As :func:`depth_bands` does: no ``bid_vol<N>bps`` column, bid and ask
+        bins that differ, or integer volumes with no ``lot_size``.
+    """
+    bands = depth_bands(depth_summary)
+    bins = depth_bins(bands.columns)
+    volumes = bands[[b.column for b in bins]].to_numpy(dtype=np.float64)
+    stamps = pd.DatetimeIndex(bands["timestamp"]).asi8
+    held = np.diff(stamps, append=stamps[-1:]).astype(np.float64)
+    if len(volumes) == 0:
+        mean = np.full(len(bins), np.nan)
+    elif held.sum() > 0:
+        mean = held @ volumes / held.sum()
+    else:
+        mean = volumes[-1]
+    return pd.DataFrame(
+        {
+            "side": [b.side for b in bins],
+            "bps": np.array([b.bps for b in bins], dtype=np.int64),
+            "volume": mean,
+        }
+    )
 
 
 def micro_price(

@@ -337,11 +337,6 @@ def biased_color_norm(
     return t, tickvals, ticktext
 
 
-# Per-side (dark touch anchor, pale far anchor) for the depth ramp.  The two
-# anchors of each family sit at near-identical luminance to their counterpart
-# in the other family (Δlum ≤ 0.02 across the whole ramp), so the *luminance*
-# ramp is shared — both sides read dark→light from touch outward in grayscale —
-# while the *hue* (Okabe–Ito blue vs vermillion, CVD-safe) tells asks from bids.
 _VP_HUE_ANCHORS: dict[
     str, tuple[tuple[float, float, float], tuple[float, float, float]]
 ] = {
@@ -364,7 +359,8 @@ def _depth_band_palette(
     *hue* selects the colour family (``"blue"`` for bids, ``"orange"`` for
     asks -- the package-wide CVD convention).  Both families share a luminance
     ramp so the two sides stay distinguishable in grayscale print while
-    remaining CVD-safe in colour.
+    remaining CVD-safe in colour: the dark and pale ends of the blue and
+    orange families are matched in luminance to within 0.02.
     """
     dark, pale = _VP_HUE_ANCHORS.get(hue, _VP_HUE_ANCHORS["blue"])
     span = max(n - 1, 1)
@@ -397,9 +393,12 @@ def _price_axis_breaks(
     price_min: float,
     price_max: float,
 ) -> tuple[float, np.ndarray]:
-    """Compute tick step and break array for a price axis."""
+    """Compute tick step and break array for a price axis.
+
+    A range that is not positive (zero, negative, or NaN from a frame with
+    no rows) gives one break at *price_min*.
+    """
     price_range = price_max - price_min
-    # ``not > 0`` (rather than ``<= 0``) also catches NaN, the range of zero rows.
     if not price_range > 0:
         return 1.0, np.array([price_min])
     price_by = 10 ** round(np.log10(price_range) - 1)
@@ -436,7 +435,8 @@ def histogram_edges(
     """Bin edges for *values*: of width *bw*, or the Freedman-Diaconis width.
 
     The number of bins is capped at *max_bins*, so a heavy tail or a tiny
-    *bw* cannot make millions of bins.
+    *bw* cannot make millions of bins.  The last edge lies past the largest
+    value, so rounding cannot leave that value out.
     """
     values = values[np.isfinite(values)]
     if values.size == 0:
@@ -453,7 +453,6 @@ def histogram_edges(
     if n_bins == max_bins:
         return np.linspace(lo, hi, n_bins + 1)
     start = math.floor(lo / bw) * bw
-    # One edge past the largest value, so rounding cannot leave it out.
     return start + bw * np.arange(math.floor((hi - start) / bw) + 2)
 
 
@@ -517,7 +516,8 @@ def depth_raster(
 
     *depth* is the ``depth`` frame of :func:`prepare_depth_heatmap_data`.
     Each price level holds its volume from one of its rows until the next
-    one.  A cell holds the largest volume of any
+    one; a span that ends on a column edge does not reach into that
+    column.  A cell holds the largest volume of any
     level in its price row while that level overlaps its time column, so
     every spike is still drawn.  A cell no level covers, or covers with no
     volume, is ``NaN``.
@@ -555,9 +555,7 @@ def depth_raster(
         cols = ((times - t0) / span * width).astype(np.int64)
         return np.clip(cols, 0, width - 1)
 
-    # Segment i holds volume[i] from t[i] until t[i + 1] at price[i].
     start = column(t[:-1][segment])
-    # A segment that ends on a column edge does not reach into that column.
     end = np.maximum(column(t[1:][segment] - 1), start)
     row = np.rint((price[:-1][segment] - price0) / step).astype(np.int64)
     vol = volume[:-1][segment]
@@ -643,7 +641,6 @@ def _trade_tape_mid(
             out["mid"] = merged.set_index(out.sort_values("timestamp").index)["mid"]
             if out["mid"].notna().any():
                 return out
-    # Fallback: rolling median of trade price (centered, robust to the spike).
     n = len(out)
     window = max(3, min(21, n // 5 or 1))
     out["mid"] = (
@@ -706,9 +703,6 @@ def prepare_trade_tape_l2_data(
     )
     thinned = join_thinned(tape_thinned, mid_thinned)
 
-    # No clipping: the y-range is the full price extent within the window,
-    # padded, so the prints a tape exists to show (spikes) are never cut
-    # mid-marker.
     y_range = padded_range(
         price_y_range(filtered["price"]) if not filtered.empty else None
     )
@@ -786,8 +780,9 @@ def prepare_depth_heatmap_data(
     ``show_all_depth=True`` keeps every level in all cases.
 
     The payload's ``notice`` is ``None`` or a short sentence for the
-    renderer to show on the chart: why the heatmap is empty, or that no
-    level changed.
+    renderer to show on the chart: why the heatmap is empty (named by the
+    first step that leaves no rows), or that no level changed.  With no
+    level to draw, ``y_range`` frames the quotes and trades instead.
 
     ``iceberg_lines``, ``iceberg_refills`` and ``hidden_trades`` are the
     optional hidden-liquidity overlay (see :func:`prepare_hidden_liquidity_overlay`),
@@ -813,7 +808,6 @@ def prepare_depth_heatmap_data(
     resolve_level("depth_heatmap", level)
     depth_local = depth.copy()
 
-    # The first step that leaves no rows names the reason the heatmap is empty.
     notice: str | None = NO_DEPTH_NOTICE if depth_local.empty else None
     thinned: Thinned | None = None
 
@@ -883,7 +877,6 @@ def prepare_depth_heatmap_data(
         notice = "No price level in the chosen volume range."
 
     if depth_local.empty or start_time is None or end_time is None:
-        # Only an empty depth frame leaves the window unset.
         depth_filtered = depth_local
     else:
         depth_filtered = filter_depth(
@@ -904,8 +897,6 @@ def prepare_depth_heatmap_data(
             & (counts["last_ts"] == end_time)
         ]
         if len(unchanged) == len(counts):
-            # Leaving out every level would draw an empty chart; the flat
-            # lines are what a quiet book has to show.
             notice = "No price level changed in this window, so every level is drawn."
         else:
             depth_filtered = depth_filtered[
@@ -920,7 +911,6 @@ def prepare_depth_heatmap_data(
 
     y_range = price_y_range(depth_filtered["price"])
     if y_range is None:
-        # Nothing to draw from the book: frame the midprice and trades instead.
         y_range = price_y_range(
             spread["best_bid_price"] if spread is not None else None,
             spread["best_ask_price"] if spread is not None else None,
@@ -1204,8 +1194,6 @@ def prepare_order_activity_l3_data(
             price_to = float(spans["price"].quantile(0.99))
         spans = spans[(spans["price"] >= price_from) & (spans["price"] <= price_to)]
 
-    # Three terminal fates; filled/partial collapse to "filled".  Colour and the
-    # end-marker encode fate; line width encodes size.
     spans = spans.assign(
         fate=spans["outcome"].map(
             {
@@ -1474,7 +1462,9 @@ def prepare_liquidity_at_touch_l3_data(
     (rank 1) is the HFT queue-position frontier.  Visible-only: hidden orders
     and market orders are absent.  *events* must be classified (the ``type``
     column of :func:`~ob_analytics.analytics.set_order_types`) and carry
-    ``fill``.
+    ``fill``.  The check for per-order events looks at the whole run, not
+    the window: a window with no events gives an empty grid, but a run with
+    none is an L2 run, which has no queue to compose.
 
     A deep queue keeps only its first *max_ranks* ranks, the ones nearest
     the front; ``None`` keeps every rank.  The payload's ``thinned`` says
@@ -1486,8 +1476,6 @@ def prepare_liquidity_at_touch_l3_data(
     """
     from ob_analytics.queue import _empty_age_grid, queue_age_grid
 
-    # Checked on the whole run: a window with no events is an empty grid, but
-    # a run with none is an L2 run, which has no queue to compose.
     require_per_order_events(events, "queue composition")
     start_time, end_time = _default_start_end(events, start_time, end_time)
     win = events[
@@ -1528,7 +1516,9 @@ def prepare_price_view_data(
     with the heavier *opposite* book, i.e. the direction price is likely to
     move -- and the plain mid.  A quote that cannot be read as a price
     (:func:`~ob_analytics.depth.readable_quotes`: an empty side or a crossed
-    book) has no mid of either kind, so neither line is drawn there.
+    book) has no mid of either kind, so neither line is drawn there.  A
+    readable quote with no size at the touch draws its plain mid in place
+    of the microprice.
     Optionally overlays executions (buy/sell dots at trade price) when
     *trades* is given.
 
@@ -1547,7 +1537,6 @@ def prepare_price_view_data(
     bid = win["best_bid_price"].to_numpy(dtype=float)
     ask = win["best_ask_price"].to_numpy(dtype=float)
     mid = _readable_mid(win)
-    # A readable quote with no size at the touch draws its plain mid.
     micro = micro_price(win).to_numpy(dtype=float)
     micro = np.where(np.isnan(micro), mid, micro)
 
@@ -1580,8 +1569,6 @@ def prepare_price_view_data(
     return payload
 
 
-#: Window lengths the spread face can average over, shortest first: a
-#: window of round length reads more easily than one of 7.3 seconds.
 _SPREAD_WINDOWS = tuple(
     pd.Timedelta(w)
     for w in (
@@ -1603,6 +1590,8 @@ _SPREAD_WINDOWS = tuple(
         "1D",
     )
 )
+"""Window lengths the spread face can average over, shortest first: a window
+of round length reads more easily than one of 7.3 seconds."""
 
 
 def _duration_text(step: pd.Timedelta) -> str:
@@ -1672,8 +1661,6 @@ def prepare_spread_data(
             (w for w in _SPREAD_WINDOWS if w >= span / time_bins), _SPREAD_WINDOWS[-1]
         )
         windowed = quoted_spread(win, window=step)
-        # A closing point at the end of the last window, holding its values,
-        # so the steps draw that window its full length.
         closing = windowed.iloc[-1:].assign(
             timestamp=windowed["timestamp"].iloc[-1] + step
         )
@@ -1950,9 +1937,12 @@ def prepare_l1_ticker_data(
         a value the table does not have yet is ``None``.  For the prices over
         time: ``timestamp``, ``best_bid_price``, ``best_ask_price``,
         ``last_price`` and ``y_range``, with only the rows where a price
-        changes, and ``thinned``.  A long series is thinned to *time_bins*
-        time steps by :func:`thin_positions`; ``None`` keeps every row.
-        ``thinned`` says how many rows were kept.
+        changes (a size change alone does not count, and two missing
+        prices, as for ``last_price`` before the first trade, count as the
+        same), and ``thinned``.  ``y_range`` comes from every row of the
+        window, not only the changes.  A long series is thinned to
+        *time_bins* time steps by :func:`thin_positions`; ``None`` keeps
+        every row.  ``thinned`` says how many rows were kept.
     """
     resolve_level("l1_ticker", level)
     tz = getattr(l1["timestamp"].dtype, "tz", None)
@@ -1989,8 +1979,6 @@ def prepare_l1_ticker_data(
     )
     win = l1[(l1["timestamp"] >= start_time) & (l1["timestamp"] <= end_time)]
     prices = win[["best_bid_price", "best_ask_price", "last_price"]]
-    # The table also changes when only a size changes; the lines do not.
-    # Two missing values count as the same (last_price before the first trade).
     previous = prices.shift()
     same = prices.eq(previous) | (prices.isna() & previous.isna())
     lines = win[~same.all(axis=1)]
@@ -1999,7 +1987,6 @@ def prepare_l1_ticker_data(
         "best_bid_price": lines["best_bid_price"].to_numpy(dtype=float),
         "best_ask_price": lines["best_ask_price"].to_numpy(dtype=float),
         "last_price": lines["last_price"].to_numpy(dtype=float),
-        # From every row, not just the changes: one far quote is one change.
         "y_range": _l1_y_range(win),
     }
     return thin_payload(payload, time_bins)
@@ -2032,7 +2019,8 @@ def l1_card_texts(data: Mapping[str, Any]) -> list[CardText]:
 
     *data* is the card payload of :func:`prepare_l1_ticker_data`.  Sizes are
     in points for a card about 4.6 inches wide; a long price gets a smaller
-    font so the three columns do not run into each other.
+    font so the three columns do not run into each other.  The font size
+    takes a bold digit as about 0.7 em wide and a column as about 95 pt.
     """
     symbol = data.get("symbol") or ""
     at = data.get("at")
@@ -2051,7 +2039,6 @@ def l1_card_texts(data: Mapping[str, Any]) -> list[CardText]:
         ("LAST", "last", "last_size", "price_line"),
     )
     prices = [_card_number(data.get(key), 10) for _, key, _, _ in columns]
-    # About 0.7 em per bold digit; each column is about 95 pt wide.
     longest = max(len(p) for p in prices)
     price_size = min(16.0, 90.0 / (0.7 * longest))
     for x, (label, _, size_key, color), price in zip(
@@ -2115,7 +2102,8 @@ def prepare_book_signals_data(
     depth bins actually present so a summary with fewer bins does not raise.
     A quote that cannot be read as a price
     (:func:`~ob_analytics.depth.readable_quotes`) has no mid of either kind,
-    no spread, and no part in the price range.
+    no spread, and no part in the price range: an empty side is a price of
+    0, which would stretch the axis down to zero.
 
     A long series is thinned to *time_bins* time steps by
     :func:`thin_positions`; ``None`` keeps every row.  The payload's
@@ -2131,8 +2119,6 @@ def prepare_book_signals_data(
     ]
 
     mid = _readable_mid(win)
-    # An empty side is a price of 0: in the spread or the range it would
-    # stretch the axis down to zero and flatten the lines at the top.
     readable = ~np.isnan(mid)
     bid = np.where(readable, win["best_bid_price"].to_numpy(dtype=float), np.nan)
     ask = np.where(readable, win["best_ask_price"].to_numpy(dtype=float), np.nan)
@@ -2318,12 +2304,12 @@ def _too_few_trades(count: int, needed: int, what: str) -> str:
     return f"Too few trades to draw.\n{count:,} trades; {what} needs {needed:,}."
 
 
-#: How many bars the trade-size distribution draws on each side.
 TRADE_SIZE_BINS = 30
+"""How many bars the trade-size distribution draws on each side."""
 
-#: The share of the smallest trades the trade-size axis starts above, so a few
-#: tiny trades do not stretch it across many powers of ten.
 TRADE_SIZE_LOW_QUANTILE = 0.01
+"""The share of the smallest trades the trade-size axis starts above, so a few
+tiny trades do not stretch it across many powers of ten."""
 
 
 def prepare_trade_size_data(
@@ -2342,9 +2328,12 @@ def prepare_trade_size_data(
     sizes written out in full, in the instrument's units whether the trades
     hold integer lots or display sizes.  The axis starts at the size of the
     smallest 1% of trades (:data:`TRADE_SIZE_LOW_QUANTILE`), so a few one-lot
-    trades do not stretch it; trades below that size are left out, and
-    ``notice`` says how many.  Buys are drawn above the zero line and sells
+    trades do not stretch it.  That start is the size of a real trade, so
+    no more than 1% of trades fall below it; they are left out, and
+    ``notice`` says how many.  When every trade has the same size, the axis
+    spans 0.05 powers of ten either side of it.  Buys are drawn above the zero line and sells
     below it, so the two distributions can be compared bar by bar.  A trade
+    of size zero is left out, since zero has no logarithm.  A trade
     with no aggressor side gets one from the tick rule
     (:func:`~ob_analytics.trade_sign.resolve_direction`).
 
@@ -2361,7 +2350,7 @@ def prepare_trade_size_data(
     win = trades[
         (trades["timestamp"] >= start_time) & (trades["timestamp"] <= end_time)
     ]
-    win = win[win["volume"] > 0]  # a size of zero has no logarithm
+    win = win[win["volume"] > 0]
     min_trades = MIN_TRADES if min_trades is None else min_trades
     sizes = size_scale(trades, "trade_size")
     payload: dict[str, Any] = {
@@ -2380,10 +2369,9 @@ def prepare_trade_size_data(
         return payload
     win = resolve_direction(win, sign_method=None, quotes=None, context="trade_size")
     size = np.log10(win["volume"].to_numpy(dtype=float) / sizes)
-    # "lower" picks a size that some trade has, so no more than 1% fall below.
     lo = float(np.quantile(size, TRADE_SIZE_LOW_QUANTILE, method="lower"))
     hi = float(size.max())
-    if not hi > lo:  # every trade the same size
+    if not hi > lo:
         lo, hi = lo - 0.05, hi + 0.05
     edges = np.linspace(lo, hi, size_bins + 1)
     below = int((size < lo).sum())
@@ -2459,9 +2447,9 @@ def prepare_volume_profile_data(
     }
 
 
-#: The fewest ended orders a placement-distance bin of the order outcome
-#: needs before its bar is drawn at full strength; a bar of fewer is faded.
 MIN_BIN_ORDERS = 30
+"""The fewest ended orders a placement-distance bin of the order outcome
+needs before its bar is drawn at full strength; a bar of fewer is faded."""
 
 
 def _distance_label(low: float, high: float) -> str:
@@ -2538,7 +2526,6 @@ def prepare_order_outcome_data(
     bins["filled_pct"] = 100 * bins["fill_rate"]
     bins["partial_pct"] = 100 * bins["partial_rate"]
     bins["thin"] = bins["n_orders"] < min_bin_orders
-    # The touch sits on the edge at 0 between two bars, when one is there.
     at_touch = np.flatnonzero(bins["distance_low"].to_numpy() == 0)
     payload["touch_at"] = float(at_touch[0]) - 0.5 if at_touch.size else None
     if bins["thin"].any():
@@ -2591,7 +2578,6 @@ def prepare_trade_tape_l3_data(
         trades[(trades["timestamp"] >= start_time) & (trades["timestamp"] <= end_time)],
     )
 
-    # Optional deliberate price crop only; default keeps every print on-axis.
     if not tr.empty:
         if price_from is not None:
             tr = tr[tr["price"] >= price_from]
@@ -2708,9 +2694,6 @@ def prepare_cancellations_l3_data(
         & (cancels["age_s"] >= 0)
     ].copy()
 
-    # Floor onto the log scale instead of quantile-clipping the tails: instant
-    # cancels land in a thin "age floor" band, at-touch placements in a
-    # "distance floor" band, and the deep/patient structure is preserved.
     cancels["age_s"] = cancels["age_s"].clip(lower=age_floor_s)
     cancels["distance_from_touch"] = (
         cancels["distance_bps"].abs().clip(lower=distance_floor_bps)
@@ -2765,12 +2748,12 @@ def _cancel_density(
     distance_edges = log_edges(both["distance_from_touch"])
 
     def grid(side: pd.DataFrame) -> np.ndarray:
+        """The counts of *side*, distance cells as rows by age cells as columns."""
         counts, _, _ = np.histogram2d(
             np.log10(side["age_s"].to_numpy(dtype=float)),
             np.log10(side["distance_from_touch"].to_numpy(dtype=float)),
             bins=[age_edges, distance_edges],
         )
-        # Rows are distance cells, columns age cells: y by x, as drawn.
         return counts.T
 
     bid, ask = grid(bids), grid(asks)
@@ -3248,9 +3231,7 @@ def prepare_book_replay_data(
         _book_snapshot(book, per_order, show_quantiles=False, top_n=None)
         for book in books
     ]
-    # One thickness for every frame, so the bars keep one height as it plays.
     thickness = min((s["bar_thickness"] for s in snapshots), default=1.0)
-    # One size scale for every frame, so bar lengths compare as it plays.
     size_max = max(
         (
             float(side["seg_hi"].max())
@@ -3288,11 +3269,18 @@ def prepare_depth_bands_data(
 
     The volume in each band comes from :func:`~ob_analytics.depth.depth_bands`,
     averaged over seconds, or over minutes for a window longer than 15
-    minutes.  The bands are read from the ``(bid|ask)_vol<N>bps`` columns of
-    *depth_summary*, so any ``depth_bps`` / ``depth_bins`` configuration
-    works.  A window with no rows gives empty ``asks_cumsum`` /
-    ``bids_cumsum_neg`` frames that keep the bin columns; the renderers draw a
-    "no data" figure.
+    minutes, so the stacked areas stay readable.  The bands are read from
+    the ``(bid|ask)_vol<N>bps`` columns of *depth_summary*, so any
+    ``depth_bps`` / ``depth_bins`` configuration works.  Band names are
+    zero-padded, so they sort in distance order.
+
+    Each side is stacked from the touch outward, so the band nearest the
+    touch sits against the zero line, in the darkest colour of its side's
+    ramp (:func:`_depth_band_palette`).  ``legend_entries`` holds
+    ``(label, rgba)`` pairs for three depths per side (touch, middle and
+    far), not one entry per band.  A window with no rows gives empty
+    ``asks_cumsum`` / ``bids_cumsum_neg`` frames that keep the bin columns;
+    the renderers draw a "no data" figure.
     """
     resolve_level("depth_bands", level)
     if start_time is None:
@@ -3300,8 +3288,6 @@ def prepare_depth_bands_data(
     if end_time is None:
         end_time = depth_summary["timestamp"].iloc[-1]
 
-    # Average over seconds, or over minutes for a window longer than 15
-    # minutes, so the stacked areas stay readable.
     td = round((end_time - start_time).total_seconds())
     interval = "1min" if td > 900 else "1s"
     mask = (depth_summary["timestamp"] >= (start_time - pd.Timedelta(interval))) & (
@@ -3310,7 +3296,6 @@ def prepare_depth_bands_data(
     ob = depth_bands(depth_summary.loc[mask], interval=interval)
     bps_levels = [b.bps for b in depth_bins(ob.columns, "bid")]
 
-    # Zero-padded names, so the band labels sort in distance order.
     pad = max(3, len(str(bps_levels[-1])))
     bid_names_fmt = [depth_bin_name("bid", f"{b:0{pad}d}") for b in bps_levels]
     ask_names_fmt = [depth_bin_name("ask", f"{b:0{pad}d}") for b in bps_levels]
@@ -3343,9 +3328,6 @@ def prepare_depth_bands_data(
         ordered=True,
     )
 
-    # One ramp per side, both indexed touch (0, darkest) -> far (light).  The
-    # ask/bid columns below are ordered touch-first to match, so the near-touch
-    # band sits against the zero line and is the most salient.
     n_bps = len(bps_levels)
     ask_pal = list(_depth_band_palette(n_bps, hue="orange"))
     bid_pal = list(_depth_band_palette(n_bps, hue="blue"))
@@ -3360,9 +3342,6 @@ def prepare_depth_bands_data(
         columns="percentile",
         values="liquidity",
     )
-    # Touch -> far ordering: cumsum then stacks the near-touch bin first
-    # (adjacent to y=0) and accumulates outward.  reindex (not []) keeps the
-    # columns when the window holds no rows: pivoting an empty frame gives none.
     asks_pivot = asks_pivot.reindex(columns=ask_names_fmt)
     bids_pivot = bids_pivot.reindex(columns=bid_names_fmt)
 
@@ -3376,9 +3355,6 @@ def prepare_depth_bands_data(
     colors_dict = dict(zip(asks_cols, ask_pal))
     colors_dict.update(zip(bids_cols, bid_pal))
 
-    # Collapsed legend: instead of 2N entries, three representative depths per
-    # side (touch / mid / far) -> 6 swatches that show both the per-side hue
-    # and the touch->far luminance fade.  Each entry is (label, rgba).
     rep_idx = sorted({0, n_bps // 2, n_bps - 1})
     legend_entries = [(f"+{bps_levels[i]:0{pad}d}bps", ask_pal[i]) for i in rep_idx] + [
         (f"-{bps_levels[i]:0{pad}d}bps", bid_pal[i]) for i in rep_idx
@@ -3397,6 +3373,136 @@ def prepare_depth_bands_data(
         "perc_line": perc_line,
         "side_line": side_line,
     }
+
+
+def _span_text(span: pd.Timedelta) -> str:
+    """*span* in words, rounded: ``"40 s"``, ``"25 min"``, ``"6.5 h"``."""
+    seconds = span.total_seconds()
+    if seconds < 120:
+        return f"{seconds:.0f} s"
+    if seconds < 7200:
+        return f"{seconds / 60:.0f} min"
+    return f"{seconds / 3600:.1f} h"
+
+
+def _bin_text(bps: np.ndarray, i: int) -> str:
+    """Bin *i* of the depth bins reaching *bps*, in words: ``"25 to 50 bps"``."""
+    low = int(bps[i - 1]) if i > 0 else 0
+    return f"{low} to {int(bps[i])} bps"
+
+
+def _book_shape_notice(
+    span: pd.Timedelta, bps: np.ndarray, bid: np.ndarray, ask: np.ndarray
+) -> str:
+    """The book-shape notice: how long it averages over and where most volume rests."""
+    bid_peak, ask_peak = int(np.argmax(bid)), int(np.argmax(ask))
+    if bid_peak == ask_peak:
+        where = f"most volume on each side rests {_bin_text(bps, bid_peak)} out"
+    else:
+        where = (
+            f"most bids rest {_bin_text(bps, bid_peak)} out, most asks "
+            f"{_bin_text(bps, ask_peak)}"
+        )
+    return f"Average over {_span_text(span)}, weighted by time; {where}."
+
+
+def _held_window(
+    depth_summary: pd.DataFrame, start_time: pd.Timestamp, end_time: pd.Timestamp
+) -> pd.DataFrame:
+    """The rows of *depth_summary* that held from *start_time* to *end_time*.
+
+    The row in force at *start_time* is stamped there, and the last row is
+    repeated at *end_time*, so each row counts for the time it held inside
+    the window.
+    """
+    stamps = depth_summary["timestamp"]
+    held = depth_summary[stamps <= start_time].tail(1).assign(timestamp=start_time)
+    inside = depth_summary[(stamps > start_time) & (stamps <= end_time)]
+    rows = pd.concat([held, inside])
+    window = pd.concat([rows, rows.tail(1).assign(timestamp=end_time)])
+    window.attrs = dict(depth_summary.attrs)
+    return window.reset_index(drop=True)
+
+
+def prepare_book_shape_data(
+    depth_summary: pd.DataFrame,
+    start_time: pd.Timestamp | None = None,
+    end_time: pd.Timestamp | None = None,
+    *,
+    level: Level | str | None = _UNSET,
+) -> dict[str, Any]:
+    """Prepare the book shape: the average resting volume at each distance from the touch.
+
+    The volumes come from :func:`~ob_analytics.depth.book_shape`, averaged
+    over the time from *start_time* to *end_time* and weighted by how long
+    each state of the book held.  The window is cut to the time the summary
+    covers, and is the whole summary by default.  Each side's bins are
+    measured from the best price on that side.
+
+    The payload holds ``bps`` (how far each bin reaches, the same on both
+    sides), ``width`` (each bin's width in bps), ``bid_volume`` and
+    ``ask_volume`` (the average volume in each bin, from the touch
+    outward), ``x_range``, ``x_ticks`` (signed: bids below zero, asks
+    above), ``x_tick_labels`` (the distances, unsigned), ``y_range`` and
+    ``notice``.  With no rows in the window, or a book that stayed empty,
+    ``too_few`` says so and the face draws that message in place of the
+    chart.
+    """
+    from ob_analytics.depth import book_shape
+
+    resolve_level("book_shape", level)
+    payload: dict[str, Any] = {
+        "bps": np.array([], dtype=np.int64),
+        "width": np.array([], dtype=np.float64),
+        "bid_volume": np.array([], dtype=np.float64),
+        "ask_volume": np.array([], dtype=np.float64),
+        "x_range": None,
+        "x_ticks": [],
+        "x_tick_labels": [],
+        "y_range": None,
+        "notice": "",
+        "too_few": "",
+    }
+    if depth_summary.empty:
+        payload["too_few"] = "No book shape to draw.\nThe depth summary has no rows."
+        return payload
+    first, last = depth_summary["timestamp"].min(), depth_summary["timestamp"].max()
+    start_time = first if start_time is None else max(start_time, first)
+    end_time = last if end_time is None else min(end_time, last)
+    if start_time > end_time:
+        payload["too_few"] = (
+            "No book shape to draw.\nThe depth summary has no rows in this window."
+        )
+        return payload
+    shape = book_shape(_held_window(depth_summary, start_time, end_time))
+    bid = shape[shape["side"] == "bid"]
+    ask = shape[shape["side"] == "ask"]
+    bid_volume = bid["volume"].to_numpy(dtype=np.float64)
+    ask_volume = ask["volume"].to_numpy(dtype=np.float64)
+    peak = float(np.nanmax(np.r_[bid_volume, ask_volume], initial=0.0))
+    if not peak > 0:
+        payload["too_few"] = (
+            "No book shape to draw.\nNo volume rested in the depth bins in this window."
+        )
+        return payload
+    bps = bid["bps"].to_numpy(dtype=np.int64)
+    width = np.diff(np.r_[0, bps]).astype(np.float64)
+    edge = float(bps[-1])
+    step = _nice_step(edge, ticks=4)
+    half = np.arange(0.0, edge + step / 2, step)
+    ticks = np.r_[-half[:0:-1], half]
+    payload.update(
+        bps=bps,
+        width=width,
+        bid_volume=bid_volume,
+        ask_volume=ask_volume,
+        x_range=(-edge, edge),
+        x_ticks=ticks.tolist(),
+        x_tick_labels=[_plain_number(abs(t)) for t in ticks],
+        y_range=(0.0, peak * 1.08),
+        notice=_book_shape_notice(end_time - start_time, bps, bid_volume, ask_volume),
+    )
+    return payload
 
 
 def prepare_events_histogram_data(
@@ -3455,13 +3561,13 @@ def prepare_events_histogram_data(
     }
 
 
-#: The fewest trades a VPIN bucket or a trade-imbalance window needs
-#: before its card draws it.  With only a few trades, one side often takes
-#: all of them, so the value sits at its limit and says little.  When the
-#: table has an ``n_takers`` column, the floor applies to taker orders, since
-#: one taker order that fills many resting orders is many trades but one
-#: decision.
 MIN_TRADES = 10
+"""The fewest trades a VPIN bucket or a trade-imbalance window needs
+before its card draws it.  With only a few trades, one side often takes
+all of them, so the value sits at its limit and says little.  When the
+table has an ``n_takers`` column, the floor applies to taker orders, since
+one taker order that fills many resting orders is many trades but one
+decision."""
 
 
 def _trade_count(table: pd.DataFrame) -> tuple[str, str, str] | None:
@@ -3794,7 +3900,6 @@ def prepare_trade_imbalance_data(
     stays as wide as its window; it is ``None`` for fewer than two windows.
     """
     resolve_level("trade_imbalance", level)
-    # Taken before thin windows go: the gaps they leave would widen the bars.
     bar_gap = (
         imbalance_df["timestamp"].diff().median() if len(imbalance_df) > 1 else None
     )
@@ -3864,7 +3969,6 @@ def prepare_cumulative_signed_volume_data(
             "too_few": (_too_few_trades(len(win), min_trades, "the running sum")),
         }
     flow = cumulative_signed_volume(win)
-    # The line starts from zero at the first trade, not at its size.
     timestamp = pd.concat(
         [flow["timestamp"].iloc[:1], flow["timestamp"]], ignore_index=True
     )
@@ -4007,8 +4111,8 @@ def _strongest_per_step(
     return strongest, times[::width], thinned
 
 
-#: The horizon graph splits each side of a row into this many colour bands.
 HORIZON_BANDS = 3
+"""The horizon graph splits each side of a row into this many colour bands."""
 
 
 def _horizon_bands(imbalance: np.ndarray) -> dict[str, Any]:
@@ -4121,6 +4225,11 @@ def prepare_hidden_executions_data(
     and of the hidden executions of one side that fall on the same spot of
     the screen the largest is kept (:func:`thin_points`).  ``None`` keeps
     every row.  The payload's ``thinned`` says how many were kept.
+
+    ``marker_area`` sizes each hidden execution with
+    :func:`normalized_marker_areas`, since hidden volumes are heavy-tailed.
+    ``direction`` is the side of the resting hidden order, so a renderer
+    colours by side and does not encode volume twice.
     """
     resolve_level("hidden_executions", level)
     has_hidden = (
@@ -4174,15 +4283,9 @@ def prepare_hidden_executions_data(
         "has_hidden": has_hidden and not hidden.empty,
         "y_range": y_range,
         "thinned": join_thinned(trades_thinned, hidden_thinned),
-        # Bounded, outlier-robust sizes: hidden share volumes are heavy-tailed
-        # (one whale print dwarfs the median), so raw ``volume * scale`` blew up
-        # into page-filling blobs.  ``normalized_marker_areas`` caps the spread
-        # so every print reads as a discrete marker.
         "marker_area": normalized_marker_areas(hidden["volume"])
         if not hidden.empty
         else np.array([]),
-        # Aggressor side of the resting hidden order, so renderers can hue by
-        # side (bid/ask) instead of double-encoding volume in colour.
         "direction": hidden["direction"]
         if not hidden.empty and "direction" in hidden.columns
         else None,
@@ -4341,7 +4444,8 @@ def prepare_bars_data(
     The payload says which axis it built in ``x_axis`` (``"time"`` or
     ``"ordinal"``); ``x`` and ``bar_width`` are in that axis's own units, and
     ``ticks`` carries the ``(positions, labels)`` an ordinal axis needs.
-    ``volume_top`` is the top of the volume axis.
+    ``volume_top`` is the top of the volume axis: four times the tallest
+    volume bar, so the volume strip stays a footer under the candles.
     """
     resolve_level("bars", level)
     label = label or bars_label(bars)
@@ -4351,8 +4455,6 @@ def prepare_bars_data(
         "bars": bars,
         "label": label,
         "rising": (bars["close"] >= bars["open"]).to_numpy(),
-        # Four times the tallest bar: the volume strip reads as a footer
-        # under the candles rather than competing with them.
         "volume_top": float(volume.max()) * 4
         if volume.size and volume.max() > 0
         else 1.0,
@@ -4363,8 +4465,6 @@ def prepare_bars_data(
         return {
             **payload,
             "x_axis": "time",
-            # The span's midpoint, so a candle sits over the span it covers
-            # rather than at the last trade inside it.
             "x": closes.dt.floor(step) + step / 2,
             "bar_width": step * 0.8,
             "ticks": None,
