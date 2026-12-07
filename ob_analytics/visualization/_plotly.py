@@ -2265,6 +2265,86 @@ def plotly_event_rate(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     return fig
 
 
+@renders("time_of_day", L2)
+def plotly_time_of_day(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
+    """Time-of-day profile: one panel per measure over the hours of the day."""
+    from plotly.subplots import make_subplots
+
+    pal = theme.palette
+    go = _import_plotly()
+    title = "Time of day"
+    if data["too_few"]:
+        return _too_few_figure(go, theme, title, data["too_few"])
+    panels = data["panels"]
+    base = _base_figure(go, theme, title=title, notice=data.get("notice"))
+    fig = make_subplots(
+        rows=len(panels),
+        cols=1,
+        shared_xaxes=True,
+        vertical_spacing=0.06,
+        figure=base,
+    )
+    fig.update_layout(height=180 + 230 * len(panels))
+    for row, panel in enumerate(panels, start=1):
+        x = panel["hours"]
+        first = row == 1
+        for low, high, alpha, name in (
+            ("min", "max", 0.15, "lowest to highest day"),
+            ("q25", "q75", 0.4, "middle half of the days"),
+        ):
+            fig.add_trace(
+                go.Scatter(
+                    x=x,
+                    y=panel[low],
+                    mode="lines",
+                    line={"width": 0},
+                    showlegend=False,
+                    legendgroup=name,
+                    hoverinfo="skip",
+                ),
+                row=row,
+                col=1,
+            )
+            fig.add_trace(
+                go.Scatter(
+                    x=x,
+                    y=panel[high],
+                    mode="lines",
+                    line={"width": 0},
+                    fill="tonexty",
+                    fillcolor=_rgba(pal.series, alpha),
+                    name=name,
+                    legendgroup=name,
+                    showlegend=first,
+                    hoverinfo="skip",
+                ),
+                row=row,
+                col=1,
+            )
+        fig.add_trace(
+            go.Scatter(
+                x=x,
+                y=panel["median"],
+                mode="lines",
+                line={"color": pal.series, "width": 1.6},
+                name="median day",
+                legendgroup="median day",
+                showlegend=first,
+                hovertemplate=f"%{{y:.4g}}<extra>{html.escape(panel['label'])}</extra>",
+            ),
+            row=row,
+            col=1,
+        )
+        fig.update_yaxes(title_text=panel["label"], row=row, col=1)
+    fig.update_xaxes(
+        range=list(data["x_range"]),
+        tickvals=data["hour_ticks"],
+        ticktext=data["hour_labels"],
+    )
+    fig.update_xaxes(title_text=f"Time of day ({data['tz']})", row=len(panels), col=1)
+    return fig
+
+
 @renders("order_lifetime", L3)
 def plotly_order_lifetime(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     """Order lifetime: the share of each outcome's orders per lifetime range."""
