@@ -1823,6 +1823,147 @@ def prepare_event_rate_l3_data(
     )
 
 
+TIME_OF_DAY_MIN_DAYS = 2
+"""The fewest days the time-of-day face draws a profile from."""
+
+_TIME_OF_DAY_LABELS = {
+    "spread": "Spread (quote currency)",
+    "volume": "Volume per {window}",
+    "event_rate": "Level changes per second",
+}
+"""The y-axis label of each time-of-day panel."""
+
+_TIME_OF_DAY_TICK_HOURS = (1 / 12, 0.25, 0.5, 1.0, 2.0, 3.0)
+"""The tick spacings of the time-of-day axis, in hours; the face takes the
+smallest that puts at most nine ticks on the axis."""
+
+
+def _time_of_day_panel(
+    rows: pd.DataFrame, step: pd.Timedelta, label: str
+) -> dict[str, Any]:
+    """One measure's rows as steps over the hours of the day.
+
+    Windows from the first to the last are all drawn.  A window that no day
+    has a value for is a gap (``NaN``) in every series.
+    """
+    first, last = rows["time_of_day"].min(), rows["time_of_day"].max()
+    grid = pd.timedelta_range(first, last, freq=step)
+    held = rows.set_index("time_of_day").reindex(grid)
+    edges = np.append(
+        grid / pd.Timedelta(hours=1), (last + step) / pd.Timedelta(hours=1)
+    )
+    panel: dict[str, Any] = {
+        "measure": rows["measure"].iloc[0],
+        "label": label,
+        "hours": np.repeat(edges, 2)[1:-1],
+        "n_days": held["n_days"].fillna(0).astype(int).to_numpy(),
+    }
+    for name in ("median", "q25", "q75", "min", "max"):
+        panel[name] = np.repeat(held[name].to_numpy(dtype=np.float64), 2)
+    return panel
+
+
+def prepare_time_of_day_data(
+    depth_summary: pd.DataFrame,
+    *,
+    trades: pd.DataFrame | None = None,
+    depth: pd.DataFrame | None = None,
+    window: str | pd.Timedelta = "30min",
+    tz: str = "UTC",
+) -> dict[str, Any]:
+    """Time-of-day profile: the spread, volume and event rate by time of day.
+
+    The profile comes from
+    :func:`~ob_analytics.analytics.time_of_day_profile`: the spread from
+    *depth_summary*, the volume from *trades* and the event rate from the
+    changes to each price level of *depth*
+    (:func:`~ob_analytics.depth.price_level_changes`).  A table left out or
+    empty leaves its panel out.
+
+    The time of day is read on the clock of *tz*, and is UTC unless *tz* is
+    given.  For an equity run, pass the exchange's zone, for example
+    ``"America/New_York"``: on the UTC clock the session is shifted, and it
+    moves by an hour at each daylight-saving change.
+
+    The payload holds ``panels``, one dict per measure with rows: ``measure``,
+    ``label`` (the y-axis label), ``hours`` (each window's start and end in
+    hours from midnight, so the face draws steps), ``median``, ``q25``,
+    ``q75``, ``min`` and ``max`` (two values per window, one per point of
+    ``hours``, ``NaN`` in a window no day has a value for) and ``n_days``
+    (one value per window).  It also holds ``window``, ``tz``, ``n_days``
+    (the most days any window has a value for), ``x_range`` (in hours),
+    ``hour_ticks`` and ``hour_labels`` (the x-axis ticks, in hours and as
+    text such as ``"09:30"``) and ``notice``.  With fewer than
+    :data:`TIME_OF_DAY_MIN_DAYS` days, ``too_few`` says so and the face draws
+    that message in place of the chart.
+    """
+    from ob_analytics.analytics import time_of_day_profile
+
+    changes = None if depth is None or depth.empty else price_level_changes(depth)
+    profile = time_of_day_profile(depth_summary, trades, changes, window=window, tz=tz)
+    step = pd.Timedelta(window)
+    n_days = int(profile["n_days"].max()) if not profile.empty else 0
+    payload: dict[str, Any] = {
+        "panels": [],
+        "window": step,
+        "tz": tz,
+        "n_days": n_days,
+        "x_range": None,
+        "hour_ticks": [],
+        "hour_labels": [],
+        "notice": "",
+        "too_few": "",
+    }
+    if n_days < TIME_OF_DAY_MIN_DAYS:
+        covered = "1 day" if n_days == 1 else f"{n_days} days"
+        payload["too_few"] = (
+            f"A time-of-day profile needs {TIME_OF_DAY_MIN_DAYS} days or more.\n"
+            f"No time of day in this run is covered on more than {covered} "
+            f"on the {tz} clock."
+        )
+        return payload
+    window_text = _duration_text(step)
+    panels = [
+        _time_of_day_panel(
+            rows,
+            step,
+            _TIME_OF_DAY_LABELS[str(measure)].format(window=window_text),
+        )
+        for measure, rows in profile.groupby("measure", sort=False)
+    ]
+    starts = min(float(p["hours"][0]) for p in panels)
+    ends = max(float(p["hours"][-1]) for p in panels)
+    clock = (
+        "UTC clock; pass tz with the exchange's zone for an equity run"
+        if tz == "UTC"
+        else f"{tz} clock"
+    )
+    every = next(
+        (h for h in _TIME_OF_DAY_TICK_HOURS if (ends - starts) / h <= 8),
+        _TIME_OF_DAY_TICK_HOURS[-1],
+    )
+    ticks = [
+        k * every
+        for k in range(
+            math.ceil(starts / every - 1e-9), math.floor(ends / every + 1e-9) + 1
+        )
+    ]
+    payload.update(
+        panels=panels,
+        x_range=(starts, ends),
+        hour_ticks=ticks,
+        hour_labels=[
+            f"{m // 60:02d}:{m % 60:02d}" for m in (round(h * 60) for h in ticks)
+        ],
+        notice=(
+            f"{n_days} days, in windows of {window_text}, on the {clock}. "
+            f"Line: median across days; dark band: middle half; light band: "
+            f"lowest to highest."
+        ),
+    )
+    return payload
+
+
 def prepare_order_lifetime_data(
     events: pd.DataFrame,
     *,

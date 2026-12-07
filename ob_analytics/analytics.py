@@ -1,7 +1,7 @@
 """Format-agnostic analytics on a run's frames.
 
 Order aggressiveness, trade impacts, maker resting times, cancelled orders,
-and order type classification.  They work
+event rates, time-of-day profiles and order type classification.  They work
 on the outputs of any pipeline run, whatever the source format.  The book and
 lifecycle frames are in :mod:`ob_analytics.book`; the data-quality checks are
 in :mod:`ob_analytics.quality`.
@@ -21,11 +21,13 @@ from ob_analytics._utils import (
     price_scale,
     require_per_order_events,
     size_scale,
+    to_utc_ns,
     validate_non_empty,
     window_start,
 )
 from ob_analytics._warnings import warn_at_caller
 from ob_analytics.book import order_lifecycles
+from ob_analytics.exceptions import ConfigError
 from ob_analytics.schemas import (
     ORDER_TYPE_DTYPE,
     validate_columns,
@@ -38,6 +40,7 @@ __all__ = [
     "maker_resting_times",
     "order_aggressiveness",
     "set_order_types",
+    "time_of_day_profile",
     "trade_impacts",
 ]
 
@@ -418,6 +421,253 @@ def event_rate(
     out["n_events"] = np.bincount(slot, minlength=count)
     out["events_per_second"] = out["n_events"] / step.total_seconds()
     return out
+
+
+_PROFILE_MEASURES = ("spread", "volume", "event_rate")
+"""The measures :func:`time_of_day_profile` returns, in the order it returns them."""
+
+_PROFILE_COLUMNS = (
+    "measure",
+    "time_of_day",
+    "n_days",
+    "median",
+    "q25",
+    "q75",
+    "min",
+    "max",
+)
+
+
+def _profile_zone(tz: str) -> str:
+    """*tz*, checked to be a time zone pandas can convert to."""
+    try:
+        pd.Timestamp(0, tz="UTC").tz_convert(tz)
+    except (KeyError, ValueError, TypeError) as exc:
+        raise ConfigError(
+            f"time_of_day_profile: tz {tz!r} is not a time zone; pass an IANA "
+            f"name such as 'UTC' or 'America/New_York'."
+        ) from exc
+    return tz
+
+
+def _local_days(frame: pd.DataFrame, tz: str) -> Any:
+    """*frame* grouped by the calendar day of its ``timestamp`` on the *tz* clock.
+
+    A timestamp without a zone counts as UTC, as everywhere in the package.
+    """
+    day = (
+        to_utc_ns(frame["timestamp"])
+        .dt.tz_convert(tz)
+        .dt.tz_localize(None)
+        .dt.normalize()
+    )
+    return frame.groupby(day.to_numpy(), sort=True)
+
+
+def _volume_by_window(trades: pd.DataFrame, step: pd.Timedelta) -> pd.DataFrame:
+    """Size traded in each window from the first trade's to the last's, zeros kept."""
+    starts = window_start(trades["timestamp"], step, "time_of_day_profile: window")
+    summed = trades["volume"].groupby(pd.DatetimeIndex(starts)).sum()
+    grid = pd.date_range(summed.index.min(), summed.index.max(), freq=step)
+    return pd.DataFrame(
+        {"timestamp": grid, "value": summed.reindex(grid, fill_value=0).to_numpy()}
+    )
+
+
+def time_of_day_profile(
+    quotes: pd.DataFrame | None = None,
+    trades: pd.DataFrame | None = None,
+    events: pd.DataFrame | None = None,
+    *,
+    window: str | pd.Timedelta = "30min",
+    tz: str = "UTC",
+) -> pd.DataFrame:
+    """Profile the spread, the volume and the event rate by time of day.
+
+    Each day of a run is cut into windows of the same length, and each
+    window is measured.  The windows that start at the same time of day are
+    then compared across the days: the result gives their median, their
+    quartiles and their range.  So a run of many days shows when in the day
+    the spread is wide, the volume heavy or the book busy, and how much that
+    changes from one day to the next.
+
+    The time of day is read on the clock of *tz*, and is **UTC unless tz is
+    given**.  The tables hold UTC timestamps.  For an equity run, pass the
+    exchange's zone, for example ``"America/New_York"`` for a LOBSTER or
+    Nasdaq run.  On the UTC clock the session is shifted by the zone's
+    offset, and it moves by an hour at each daylight-saving change, so the
+    days do not line up.  A day is a calendar day on the same clock.
+
+    Each table is measured day by day, from its first row of the day to its
+    last.  So the night between two sessions of an equity run is not counted
+    as a stretch with no trades, while a quiet window within the day counts
+    as zero volume and zero events.  A day's first and last windows hold
+    only the part of the window the table covers, so a session that opens
+    part-way into a window shows a low volume and event rate there.
+
+    Windows are cut on the UTC clock, from the Unix epoch, as everywhere in
+    the package, and each is placed by the local time of day it starts at.
+    So the window must divide the zone's offset from UTC: ``"1h"`` suits
+    New York, while India (UTC+5:30) needs a window that divides 5 h 30 min,
+    such as ``"30min"`` or ``"15min"``.  Two
+    windows that land on the same time of day of the same day (the repeated
+    hour when the clocks go back) are merged: their spreads and event rates
+    are averaged and their volumes added.
+
+    Parameters
+    ----------
+    quotes : pandas.DataFrame, optional
+        A depth summary, or any frame with ``timestamp``,
+        ``best_bid_price`` and ``best_ask_price``, for the ``spread``
+        measure.  Prices may be integer ticks with ``tick_size`` on the
+        frame's ``attrs``, or display prices.
+    trades : pandas.DataFrame, optional
+        Trades with ``timestamp`` and ``volume``, for the ``volume``
+        measure.  Sizes may be integer lots with ``lot_size`` on the
+        frame's ``attrs``, or display sizes.
+    events : pandas.DataFrame, optional
+        Events with ``timestamp`` and ``action``, for the ``event_rate``
+        measure: an L3 run's ``events``, or the changes to each price level
+        of a depth table (:func:`~ob_analytics.depth.price_level_changes`).
+    window : str or pandas.Timedelta, optional
+        Length of a window, a fixed duration that divides a day into whole
+        windows, such as ``"5min"``, ``"30min"`` or ``"1h"``.
+        Default ``"30min"``.
+    tz : str, optional
+        The clock the time of day and the days are read on, an IANA zone
+        name.  Default ``"UTC"``.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per measure and time of day, measures in the order
+        ``spread``, ``volume``, ``event_rate``, each in time-of-day order.
+        A table left out or empty gives no rows.  Columns:
+
+        - ``measure``: ``"spread"`` (best ask minus best bid in the quote
+          currency, the window's mean weighted by time, from
+          :func:`~ob_analytics.depth.quoted_spread`), ``"volume"`` (size
+          traded in the window) or ``"event_rate"`` (events per second in
+          the window, from :func:`event_rate`).
+        - ``time_of_day``: the window's start, as a
+          :class:`pandas.Timedelta` from midnight on the *tz* clock.
+        - ``n_days``: the days that have a value for this window.
+        - ``median``, ``q25``, ``q75``, ``min``, ``max``: the median, the
+          25th and 75th percentiles, the smallest and the largest of those
+          values.
+
+    Raises
+    ------
+    ConfigError
+        If a required column is missing, *window* is not a fixed duration
+        that divides a day and the offset of *tz* from UTC on the run's
+        days, *tz* is not a time zone, or a table holds
+        integer prices or sizes and carries no ``tick_size`` or
+        ``lot_size``.
+    """
+    from ob_analytics.depth import quoted_spread
+
+    step = fixed_window(window, "time_of_day_profile: window")
+    if pd.Timedelta(days=1) % step:
+        raise ConfigError(
+            f"time_of_day_profile: window {window!r} does not divide a day into "
+            f"whole windows; use a length such as '5min', '30min' or '1h'."
+        )
+    tz = _profile_zone(tz)
+    measured: list[tuple[str, pd.DataFrame, Any, str]] = []
+    if quotes is not None and not quotes.empty:
+        validate_columns(
+            quotes,
+            {"timestamp", "best_bid_price", "best_ask_price"},
+            "time_of_day_profile",
+        )
+        measured.append(
+            (
+                "spread",
+                quotes,
+                lambda day: quoted_spread(day, window=step).rename(
+                    columns={"spread": "value"}
+                ),
+                "mean",
+            )
+        )
+    if trades is not None and not trades.empty:
+        validate_columns(trades, {"timestamp", "volume"}, "time_of_day_profile")
+        scale = size_scale(trades, "time_of_day_profile")
+        sized = trades[["timestamp"]].assign(
+            volume=trades["volume"].to_numpy(dtype=np.float64) / scale
+        )
+        measured.append(
+            ("volume", sized, lambda day: _volume_by_window(day, step), "sum")
+        )
+    if events is not None and not events.empty:
+        validate_columns(events, {"timestamp", "action"}, "time_of_day_profile")
+        measured.append(
+            (
+                "event_rate",
+                events[["timestamp", "action"]],
+                lambda day: event_rate(day, window=step).rename(
+                    columns={"events_per_second": "value"}
+                ),
+                "mean",
+            )
+        )
+    rows = []
+    for measure, table, by_window, merge in measured:
+        for day, rows_of_day in _local_days(table, tz):
+            values = by_window(rows_of_day)
+            if values.empty:
+                continue
+            utc = to_utc_ns(values["timestamp"])
+            local = utc.dt.tz_convert(tz).dt.tz_localize(None)
+            offset = local - utc.dt.tz_localize(None)
+            misfit = offset[offset % step != pd.Timedelta(0)]
+            if not misfit.empty:
+                minutes = round(misfit.iloc[0] / pd.Timedelta(minutes=1))
+                sign = "-" if minutes < 0 else "+"
+                hours, rest = divmod(abs(minutes), 60)
+                raise ConfigError(
+                    f"time_of_day_profile: window {window!r} does not divide the "
+                    f"offset of {tz} from UTC ({sign}{hours:02d}:{rest:02d}), so "
+                    f"its windows would straddle local midnight; use a window "
+                    f"that divides the offset."
+                )
+            time_of_day = local - local.dt.normalize()
+            rows.append(
+                pd.DataFrame(
+                    {
+                        "measure": measure,
+                        "day": day,
+                        "time_of_day": time_of_day.to_numpy(),
+                        "value": values["value"].to_numpy(dtype=np.float64),
+                    }
+                )
+                .groupby(["measure", "day", "time_of_day"], as_index=False)
+                .agg(value=("value", merge))
+            )
+    if not rows:
+        return pd.DataFrame(
+            {
+                "measure": pd.Series(dtype=object),
+                "time_of_day": pd.Series(dtype="timedelta64[ns]"),
+                "n_days": pd.Series(dtype="int64"),
+                **{name: pd.Series(dtype="float64") for name in _PROFILE_COLUMNS[3:]},
+            }
+        )
+    by_time = pd.concat(rows, ignore_index=True).groupby(
+        ["measure", "time_of_day"], sort=False
+    )["value"]
+    out = by_time.agg(
+        n_days="count",
+        median="median",
+        q25=lambda v: v.quantile(0.25),
+        q75=lambda v: v.quantile(0.75),
+        min="min",
+        max="max",
+    ).reset_index()
+    order = out["measure"].map({name: i for i, name in enumerate(_PROFILE_MEASURES)})
+    out = out.assign(_order=order).sort_values(["_order", "time_of_day"])
+    return out.drop(columns="_order").reset_index(drop=True)[list(_PROFILE_COLUMNS)]
 
 
 def set_order_types(events: pd.DataFrame, trades: pd.DataFrame) -> pd.DataFrame:
