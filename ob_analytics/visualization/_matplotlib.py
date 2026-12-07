@@ -1626,6 +1626,72 @@ def mpl_event_rate(
     return fig
 
 
+def _mpl_time_of_day_panel(
+    ax: Axes, panel: dict, data: dict, pal: Palette, *, legend: bool
+) -> None:
+    """Draw one time-of-day measure on *ax*: the range, the middle half, the median."""
+    x = panel["hours"]
+    ax.fill_between(
+        x,
+        panel["min"],
+        panel["max"],
+        color=mcolors.to_rgba(pal.series, 0.15),
+        linewidth=0,
+        label="lowest to highest day",
+    )
+    ax.fill_between(
+        x,
+        panel["q25"],
+        panel["q75"],
+        color=mcolors.to_rgba(pal.series, 0.4),
+        linewidth=0,
+        label="middle half of the days",
+    )
+    ax.plot(x, panel["median"], color=pal.series, linewidth=1.6, label="median day")
+    ax.set_ylabel(panel["label"])
+    ax.set_xlim(*data["x_range"])
+    ax.set_xticks(data["hour_ticks"], data["hour_labels"])
+    if legend:
+        ax.legend(loc="upper left")
+
+
+@renders("time_of_day", L2)
+@_themed
+def mpl_time_of_day(
+    data: dict, ax: Axes | None = None, *, theme: PlotTheme = DEFAULT_THEME
+) -> Figure:
+    """Time-of-day profile: one panel per measure over the hours of the day.
+
+    Drawn into a caller's *ax*, only the first measure is drawn.
+    """
+    pal = theme.palette
+    title = "Time of day"
+    if data["too_few"]:
+        fig, ax = _create_axes(ax, figsize=(12, 5))
+        _too_few(ax, title, data["too_few"], pal)
+        return fig
+    panels = data["panels"]
+    if ax is None:
+        fig, axes = plt.subplots(
+            len(panels),
+            1,
+            figsize=(12, 1.5 + 2.6 * len(panels)),
+            sharex=True,
+            squeeze=False,
+        )
+        pairs = list(zip(axes[:, 0], panels, strict=True))
+    else:
+        fig, ax = _create_axes(ax)
+        pairs = [(ax, panels[0])]
+    for i, (panel_ax, panel) in enumerate(pairs):
+        _mpl_time_of_day_panel(panel_ax, panel, data, pal, legend=i == 0)
+    pairs[-1][0].set_xlabel(f"Time of day ({data['tz']})")
+    _set_title(pairs[0][0], title, data.get("notice"), pal)
+    if ax is None:
+        fig.tight_layout()
+    return fig
+
+
 @renders("order_lifetime", L3)
 @_themed
 def mpl_order_lifetime(

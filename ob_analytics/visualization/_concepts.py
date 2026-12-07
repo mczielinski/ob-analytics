@@ -397,6 +397,15 @@ def _event_rate_l3(s: Scene) -> Binding:
     return _bound(_data.prepare_event_rate_l3_data, events=s.events)
 
 
+def _time_of_day(s: Scene) -> Binding:
+    return _bound(
+        _data.prepare_time_of_day_data,
+        depth_summary=s.depth_summary,
+        trades=s.trades,
+        depth=s.depth,
+    )
+
+
 def _order_lifetime(s: Scene) -> Binding:
     return _bound(
         _with_scene_tables(_data.prepare_order_lifetime_data, s, "lifecycles"),
@@ -717,6 +726,27 @@ CONCEPTS: tuple[Concept, ...] = (
         "counted in windows of round length and stacked by kind, so the top "
         "edge is the total. L2: the times a price level gained or lost size, "
         "from the depth table. L3: orders created, changed and deleted.",
+    ),
+    Concept(
+        "time_of_day",
+        {
+            L2: Face(
+                _ALL,
+                Needs(("depth_summary",), uses=("trades", "depth")),
+                _time_of_day,
+                points=5_000,
+            )
+        },
+        "Time of Day",
+        "When in the day the book is wide, heavy or busy, over a run of two "
+        "days or more: the spread, the volume traded and the price-level "
+        "changes per second in each 30-minute window, compared across the "
+        "days. The line is the median day, the dark band the middle half of "
+        "the days and the light band the lowest to the highest. The hours "
+        "are UTC: the gallery does not know the venue's zone, so an equity "
+        "session is shifted and moves by an hour at each daylight-saving "
+        "change. Draw it with prepare.time_of_day(..., "
+        'tz="America/New_York") for exchange time.',
     ),
     Concept(
         "order_lifetime",

@@ -629,6 +629,9 @@ class TestL2Gallery:
             # of the chart (test_standard_plots.py, test_mid_response.py).
             assert not drawn(fig)
             return
+        if key == "time_of_day":
+            assert not drawn(fig)
+            return
         assert drawn(fig)
 
     def test_a_card_says_what_an_l3_face_needs(self, toy_l2_result):

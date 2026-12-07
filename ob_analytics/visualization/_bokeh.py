@@ -10,7 +10,9 @@ it in a frame on the gallery page.
 The backend draws ``trade_tape``, ``depth_heatmap``, ``book_snapshot``,
 ``depth_chart``, ``order_outcome``, ``trade_size``, ``volume_profile``,
 ``cumulative_signed_volume``, ``spread``, ``book_shape``, ``event_rate``,
-``order_lifetime`` and ``mid_response``, at each level the other backends draw them.  Every other concept is drawn by the Matplotlib default or the
+``order_lifetime``, ``mid_response`` and ``time_of_day``, at each level
+the other backends draw them.  ``time_of_day`` returns a Bokeh grid of one
+figure per measure.  Every other concept is drawn by the Matplotlib default or the
 Plotly backend.
 
 Install via ``pip install ob-analytics[bokeh]``.
@@ -669,6 +671,66 @@ def bokeh_event_rate(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     _maybe_legend(fig)
     fig.legend.location = "top_left"
     return fig
+
+
+@renders("time_of_day", L2)
+def bokeh_time_of_day(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
+    """Time-of-day profile: one panel per measure over the hours of the day.
+
+    The panels are stacked in a Bokeh grid of one column, with one toolbar,
+    and share the hour axis.
+    """
+    pal = theme.palette
+    bpl = _import_bokeh()
+    from bokeh.layouts import gridplot
+    from bokeh.models import Range1d
+
+    title = "Time of day"
+    if data["too_few"]:
+        return _too_few_figure(bpl, theme, title, data["too_few"])
+    panels = data["panels"]
+    x_range = Range1d(start=data["x_range"][0], end=data["x_range"][1])
+    figures = []
+    for i, panel in enumerate(panels):
+        first, last = i == 0, i == len(panels) - 1
+        fig = _base_figure(
+            bpl,
+            theme,
+            title=title if first else "",
+            notice=data.get("notice") if first else None,
+            x_axis_type="linear",
+            x_axis_label=f"Time of day ({data['tz']})" if last else None,
+            y_axis_label=panel["label"],
+            x_range=x_range,
+            height=320 if first else 240,
+        )
+        x = panel["hours"]
+        for low, high, alpha, name in (
+            ("min", "max", 0.15, "lowest to highest day"),
+            ("q25", "q75", 0.4, "middle half of the days"),
+        ):
+            fig.varea(
+                x=x,
+                y1=panel[low],
+                y2=panel[high],
+                fill_color=pal.series,
+                fill_alpha=alpha,
+                **({"legend_label": name} if first else {}),
+            )
+        fig.line(
+            x=x,
+            y=panel["median"],
+            line_color=pal.series,
+            line_width=1.6,
+            **({"legend_label": "median day"} if first else {}),
+        )
+        _fixed_ticks(fig.xaxis, data["hour_ticks"], data["hour_labels"])
+        _plain_axis(fig.yaxis)
+        if first:
+            _maybe_legend(fig)
+            fig.legend.location = "top_left"
+        figures.append(fig)
+    return gridplot(figures, ncols=1, toolbar_location="above")
 
 
 @renders("order_lifetime", L3)

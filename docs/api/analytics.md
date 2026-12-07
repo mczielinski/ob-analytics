@@ -23,6 +23,10 @@ data-quality checks are on the [Data quality](quality.md) page.
 
 ::: ob_analytics.analytics.event_rate
 
+## Time-of-Day Profile
+
+::: ob_analytics.analytics.time_of_day_profile
+
 ## Cancelled Orders
 
 ::: ob_analytics.analytics.cancelled_orders
