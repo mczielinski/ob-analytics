@@ -406,3 +406,24 @@ class TestTimeOfDayPlot:
         fig = _over_days(bundled_sample_result, 2).plot("time_of_day")
         assert len(fig.axes) == 3
         plt.close(fig)
+
+    @pytest.mark.parametrize(
+        ("session_tz", "clock"),
+        [(None, "UTC clock"), ("America/New_York", "America/New_York clock")],
+    )
+    def test_the_gallery_face_reads_the_clock_of_the_session(
+        self, bundled_sample_result, session_tz, clock
+    ) -> None:
+        from ob_analytics.protocols import Level
+        from ob_analytics.visualization.gallery import build_gallery_model
+
+        run = dataclasses.replace(
+            _over_days(bundled_sample_result, 2), session_tz=session_tz
+        )
+        card = next(
+            c for c in build_gallery_model(run).concepts if c.key == "time_of_day"
+        )
+        spec = card.at(Level.L2)
+        assert spec is not None
+        assert spec.prep_kwargs["tz"] == (session_tz or "UTC")
+        assert clock in spec.prepare(**spec.prep_kwargs)["notice"]
