@@ -692,9 +692,11 @@ class TestSessionTimeZone:
     ):
         from dataclasses import replace
 
+        from ob_analytics.exceptions import ConfigError
+
         result = lobster_day_pipeline.run(lobster_day_dir)
 
-        with pytest.raises(ValueError, match="not a time zone"):
+        with pytest.raises(ConfigError, match="not a time zone"):
             replace(result, session_tz="Eastern")
 
     def test_a_loader_with_a_bad_zone_is_refused(self):

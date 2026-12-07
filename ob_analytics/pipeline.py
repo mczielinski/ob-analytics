@@ -1423,7 +1423,7 @@ def _loader_session_tz(loader: EventLoader | DepthLoader) -> str | None:
         )
     try:
         return checked_session_tz(session_tz)
-    except ValueError as exc:
+    except ConfigError as exc:
         raise ConfigError(f"{type(loader).__name__}.session_tz: {exc}") from exc
 
 

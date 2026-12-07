@@ -324,14 +324,14 @@ def checked_session_tz(session_tz: str) -> str:
 
     Raises
     ------
-    ValueError
+    ConfigError
         If *session_tz* is not an IANA zone name such as
         ``"America/New_York"``.
     """
     try:
         ZoneInfo(session_tz)
     except (ZoneInfoNotFoundError, ValueError, TypeError) as exc:
-        raise ValueError(
+        raise ConfigError(
             f"{session_tz!r} is not a time zone; give an IANA zone name such "
             'as "America/New_York".'
         ) from exc
