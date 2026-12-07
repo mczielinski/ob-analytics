@@ -3286,6 +3286,136 @@ def prepare_depth_bands_data(
     }
 
 
+def _span_text(span: pd.Timedelta) -> str:
+    """*span* in words, rounded: ``"40 s"``, ``"25 min"``, ``"6.5 h"``."""
+    seconds = span.total_seconds()
+    if seconds < 120:
+        return f"{seconds:.0f} s"
+    if seconds < 7200:
+        return f"{seconds / 60:.0f} min"
+    return f"{seconds / 3600:.1f} h"
+
+
+def _bin_text(bps: np.ndarray, i: int) -> str:
+    """Bin *i* of the depth bins reaching *bps*, in words: ``"25 to 50 bps"``."""
+    low = int(bps[i - 1]) if i > 0 else 0
+    return f"{low} to {int(bps[i])} bps"
+
+
+def _book_shape_notice(
+    span: pd.Timedelta, bps: np.ndarray, bid: np.ndarray, ask: np.ndarray
+) -> str:
+    """The book-shape notice: how long it averages over and where most volume rests."""
+    bid_peak, ask_peak = int(np.argmax(bid)), int(np.argmax(ask))
+    if bid_peak == ask_peak:
+        where = f"most volume on each side rests {_bin_text(bps, bid_peak)} out"
+    else:
+        where = (
+            f"most bids rest {_bin_text(bps, bid_peak)} out, most asks "
+            f"{_bin_text(bps, ask_peak)}"
+        )
+    return f"Average over {_span_text(span)}, weighted by time; {where}."
+
+
+def _held_window(
+    depth_summary: pd.DataFrame, start_time: pd.Timestamp, end_time: pd.Timestamp
+) -> pd.DataFrame:
+    """The rows of *depth_summary* that held from *start_time* to *end_time*.
+
+    The row in force at *start_time* is stamped there, and the last row is
+    repeated at *end_time*, so each row counts for the time it held inside
+    the window.
+    """
+    stamps = depth_summary["timestamp"]
+    held = depth_summary[stamps <= start_time].tail(1).assign(timestamp=start_time)
+    inside = depth_summary[(stamps > start_time) & (stamps <= end_time)]
+    rows = pd.concat([held, inside])
+    window = pd.concat([rows, rows.tail(1).assign(timestamp=end_time)])
+    window.attrs = dict(depth_summary.attrs)
+    return window.reset_index(drop=True)
+
+
+def prepare_book_shape_data(
+    depth_summary: pd.DataFrame,
+    start_time: pd.Timestamp | None = None,
+    end_time: pd.Timestamp | None = None,
+    *,
+    level: Level | str | None = _UNSET,
+) -> dict[str, Any]:
+    """Prepare the book shape: the average resting volume at each distance from the touch.
+
+    The volumes come from :func:`~ob_analytics.depth.book_shape`, averaged
+    over the time from *start_time* to *end_time* and weighted by how long
+    each state of the book held.  The window is cut to the time the summary
+    covers, and is the whole summary by default.  Each side's bins are
+    measured from the best price on that side.
+
+    The payload holds ``bps`` (how far each bin reaches, the same on both
+    sides), ``width`` (each bin's width in bps), ``bid_volume`` and
+    ``ask_volume`` (the average volume in each bin, from the touch
+    outward), ``x_range``, ``x_ticks`` (signed: bids below zero, asks
+    above), ``x_tick_labels`` (the distances, unsigned), ``y_range`` and
+    ``notice``.  With no rows in the window, or a book that stayed empty,
+    ``too_few`` says so and the face draws that message in place of the
+    chart.
+    """
+    from ob_analytics.depth import book_shape
+
+    resolve_level("book_shape", level)
+    payload: dict[str, Any] = {
+        "bps": np.array([], dtype=np.int64),
+        "width": np.array([], dtype=np.float64),
+        "bid_volume": np.array([], dtype=np.float64),
+        "ask_volume": np.array([], dtype=np.float64),
+        "x_range": None,
+        "x_ticks": [],
+        "x_tick_labels": [],
+        "y_range": None,
+        "notice": "",
+        "too_few": "",
+    }
+    if depth_summary.empty:
+        payload["too_few"] = "No book shape to draw.\nThe depth summary has no rows."
+        return payload
+    first, last = depth_summary["timestamp"].min(), depth_summary["timestamp"].max()
+    start_time = first if start_time is None else max(start_time, first)
+    end_time = last if end_time is None else min(end_time, last)
+    if start_time > end_time:
+        payload["too_few"] = (
+            "No book shape to draw.\nThe depth summary has no rows in this window."
+        )
+        return payload
+    shape = book_shape(_held_window(depth_summary, start_time, end_time))
+    bid = shape[shape["side"] == "bid"]
+    ask = shape[shape["side"] == "ask"]
+    bid_volume = bid["volume"].to_numpy(dtype=np.float64)
+    ask_volume = ask["volume"].to_numpy(dtype=np.float64)
+    peak = float(np.nanmax(np.r_[bid_volume, ask_volume], initial=0.0))
+    if not peak > 0:
+        payload["too_few"] = (
+            "No book shape to draw.\nNo volume rested in the depth bins in this window."
+        )
+        return payload
+    bps = bid["bps"].to_numpy(dtype=np.int64)
+    width = np.diff(np.r_[0, bps]).astype(np.float64)
+    edge = float(bps[-1])
+    step = _nice_step(edge, ticks=4)
+    half = np.arange(0.0, edge + step / 2, step)
+    ticks = np.r_[-half[:0:-1], half]
+    payload.update(
+        bps=bps,
+        width=width,
+        bid_volume=bid_volume,
+        ask_volume=ask_volume,
+        x_range=(-edge, edge),
+        x_ticks=ticks.tolist(),
+        x_tick_labels=[_plain_number(abs(t)) for t in ticks],
+        y_range=(0.0, peak * 1.08),
+        notice=_book_shape_notice(end_time - start_time, bps, bid_volume, ask_volume),
+    )
+    return payload
+
+
 def prepare_events_histogram_data(
     events: pd.DataFrame,
     start_time: pd.Timestamp | None = None,

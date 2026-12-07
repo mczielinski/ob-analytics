@@ -441,6 +441,10 @@ def _depth_bands(s: Scene) -> Binding:
     )
 
 
+def _book_shape(s: Scene) -> Binding:
+    return _bound(_data.prepare_book_shape_data, depth_summary=s.depth_summary)
+
+
 def _spread(s: Scene) -> Binding:
     # The whole run, not the zoom window: the face reads how the spread
     # changed over the day, and it averages a long run into short windows.
@@ -782,6 +786,16 @@ CONCEPTS: tuple[Concept, ...] = (
         "Book depth through time, stacked by distance from the touch in bps "
         "bands: asks above zero, bids below; band thickness = resting volume "
         "in that bps ring.",
+    ),
+    Concept(
+        "book_shape",
+        {L2: Face(_ALL, Needs(("depth_summary",)), _book_shape, points=1_000)},
+        "Book Shape",
+        "The average shape of the book over the whole run: the resting "
+        "volume in each bps bin from the touch, bids to the left and asks to "
+        "the right. Each side's bins are measured from the best price on that "
+        "side, and the first bin holds the best price. Each state of the book "
+        "counts for as long as it held.",
     ),
     Concept(
         "spread",

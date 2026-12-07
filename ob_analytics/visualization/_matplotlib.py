@@ -1774,6 +1774,39 @@ def mpl_trade_tape_per_order(
     return fig
 
 
+@renders("book_shape", L2)
+@_themed
+def mpl_book_shape(
+    data: dict, ax: Axes | None = None, *, theme: PlotTheme = DEFAULT_THEME
+) -> Figure:
+    """Book shape: the average resting volume in each depth bin, bids left, asks right."""
+    pal = theme.palette
+    own_figure = ax is None
+    fig, ax = _create_axes(ax, figsize=(12, 5))
+    title = "Book shape"
+    if data["too_few"]:
+        _too_few(ax, title, data["too_few"], pal)
+        return fig
+    centre = data["bps"] - data["width"] / 2
+    width = data["width"] * 0.85
+    for sign, volume, color, label in (
+        (-1, data["bid_volume"], pal.bid, "bids"),
+        (1, data["ask_volume"], pal.ask, "asks"),
+    ):
+        ax.bar(sign * centre, volume, width=width, color=color, alpha=0.85, label=label)
+    ax.axvline(0, color=pal.rule, linewidth=1)
+    ax.set_xlim(*data["x_range"])
+    ax.set_ylim(*data["y_range"])
+    ax.set_xticks(data["x_ticks"], data["x_tick_labels"])
+    ax.set_xlabel("Distance from the touch (bps): bids left, asks right")
+    ax.set_ylabel("Average resting volume")
+    _set_title(ax, title, data.get("notice"), pal)
+    ax.legend(loc="upper right")
+    if own_figure:
+        fig.tight_layout()
+    return fig
+
+
 @renders("depth_bands", L2)
 @_themed
 def mpl_depth_bands(
