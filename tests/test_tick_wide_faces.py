@@ -187,6 +187,14 @@ class TestDepthBandsOnATickWideBook:
         assert not any(text.startswith("-") for text in data["y_tick_text"])
         assert any(tick < 0 for tick in data["y_ticks"])
 
+    def test_the_payload_names_the_size_of_each_side(self) -> None:
+        data = prepare.depth_bands(_prediction_market_summary())
+
+        assert data["ask_volume"].max() == data["max_ask"] == 3240.0
+        assert data["bid_volume"].max() == data["max_bid"]
+        assert (data["bid_volume"] >= 0).all()
+        assert len(data["ask_volume"]) == len(data["asks_cumsum"])
+
     def test_the_notice_names_the_window_and_the_step(self) -> None:
         data = prepare.depth_bands(_prediction_market_summary())
         assert data["notice"].startswith(

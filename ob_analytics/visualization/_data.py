@@ -3742,7 +3742,9 @@ def prepare_depth_bands_data(
         from the farthest ask band to the farthest bid band: the bands that
         hold size, or :data:`DEPTH_BAND_LEGEND` of them a side when there
         are more), ``legend_title``, ``unit`` (``"ticks"`` or ``"bps"``),
-        ``max_ask`` / ``max_bid``, ``y_range``, ``y_ticks`` /
+        ``ask_volume`` / ``bid_volume`` (the size of all of a side's bands
+        together at each step, as positive numbers), ``max_ask`` /
+        ``max_bid`` (the largest of each), ``y_range``, ``y_ticks`` /
         ``y_tick_text`` (the volume axis, labelled without a sign),
         ``step``, ``notice`` (the window, the step and what a band is),
         ``edges`` (whether to draw the lines between bands) and
@@ -3823,6 +3825,8 @@ def prepare_depth_bands_data(
         "legend_entries": legend_entries,
         "legend_title": legend_title,
         "unit": unit,
+        "ask_volume": asks_cumsum.iloc[:, -1].to_numpy(),
+        "bid_volume": -bids_cumsum_neg.iloc[:, -1].to_numpy(),
         "max_ask": max_ask,
         "max_bid": max_bid,
         "y_range": y_range,
