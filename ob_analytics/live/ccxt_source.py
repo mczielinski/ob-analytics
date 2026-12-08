@@ -201,6 +201,18 @@ _MAKER_SIDE_VENUES = frozenset({"coinbase"})
 _MIN_WHOLE_BOOK_SNAPSHOT = 1000
 
 
+def _opening_ms(book: dict[str, Any], received: pd.Timestamp) -> int:
+    """Epoch-ms time of the opening book: the venue's, else when it arrived.
+
+    Kalshi's REST book carries no time, so without the fallback no trade
+    would be older than the opening book.
+    """
+    venue_ms = book.get("timestamp")
+    if venue_ms is not None:
+        return int(venue_ms)
+    return received.value // 1_000_000
+
+
 def _size_whole_book_snapshot(
     exchange: Any, exchange_id: str, depth_limit: int
 ) -> None:
@@ -406,9 +418,9 @@ class CcxtSource:
         # raw.jsonl holds the whole book once, on the first book update that
         # changes a level; later frames hold only the changed levels.
         self._full_book_written = False
-        # Epoch-ms time of the opening book. A polled trade tape starts with
-        # the venue's recent history, which can reach back hours; trades
-        # before this are dropped rather than stamped as received now.
+        # Epoch-ms time of the opening book, the venue's or else the time it
+        # arrived. Trades before it are dropped rather than stamped as
+        # received now.
         self._opened_ms: int | None = None
         # Trades already written, oldest first, capped at _SEEN_TRADES_LIMIT.
         # A venue can deliver one trade twice: ccxt's Polymarket websocket
@@ -432,6 +444,7 @@ class CcxtSource:
         self.depth_rows = 0
         self.trade_events = 0
         self.duplicate_trades = 0
+        self.trades_before_opening_book = 0
 
     @property
     def clocks(self) -> Clocks:
@@ -530,8 +543,8 @@ class CcxtSource:
             tick_size=self._market_step("price"),
             lot_size=self._market_step("amount"),
         )
-        self._opened_ms = book.get("timestamp")
         received = pd.Timestamp.now(tz="UTC").as_unit("ns")
+        self._opened_ms = _opening_ms(book, received)
         self.venue_clock.note(book.get("timestamp"))
         venue_ts = _epoch_ms_to_ts(book.get("timestamp"), received)
         # CCXT's per-book monotonic sequence (``None`` when the venue omits it);
@@ -690,6 +703,9 @@ class CcxtSource:
                 raise
             for t in trades or ():
                 ts_ms = t.get("timestamp")
+                if self._before_opening_book(ts_ms):
+                    self.trades_before_opening_book += 1
+                    continue
                 # REST polling can re-serve trades; drop anything <= the cursor.
                 if (
                     not self._use_ws_trades
@@ -716,6 +732,19 @@ class CcxtSource:
                     since = int(ts_ms) + 1
             if not self._use_ws_trades:
                 await asyncio.sleep(self._poll_interval)
+
+    def _before_opening_book(self, ts_ms: Any) -> bool:
+        """Whether a trade happened before the opening book.
+
+        The opening book already shows the effect of such a trade, and a
+        venue's first answer for its trade tape is its recent history, which
+        can reach back hours.  A trade with no time of its own is kept.
+        """
+        return (
+            ts_ms is not None
+            and self._opened_ms is not None
+            and ts_ms < self._opened_ms
+        )
 
     async def shutdown_synthetic_events(self) -> AsyncIterator[EventDict]:
         """L2 price levels have no lifecycle to close: emit nothing."""
@@ -928,6 +957,7 @@ class CcxtSource:
             "depth_rows": self.depth_rows,
             "trade_events": self.trade_events,
             "duplicate_trades": self.duplicate_trades,
+            "trades_before_opening_book": self.trades_before_opening_book,
         }
 
 

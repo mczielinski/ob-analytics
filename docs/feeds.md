@@ -366,14 +366,17 @@ Whether the trade tape can miss or repeat trades.
 
 - **Values:** none; polled; repeated trades removed; trades from before the
   capture.
-- **Sources:** Kalshi through ccxt is polled. Both Kalshi captures drop trades
-  from before the opening book. Polymarket can send a trade twice, and the capture drops the repeat.
-  ccxt's Coinbase tape and cryptofeed's Bitfinex tape start with trades from
-  before the capture.
+- **Sources:** Kalshi through ccxt is polled. Both Kalshi captures and every
+  ccxt capture drop trades from before the opening book. Polymarket can send a
+  trade twice, and the capture drops the repeat. cryptofeed's Bitfinex tape
+  starts with trades from before the capture.
 - **Lets you conclude:** where there are no gaps, trade counts and volumes.
 - **Stops you concluding:** that a trade near the start of a capture happened
   after the book was captured. Check its `exchange_timestamp`.
-- **In the package:** `meta.json` counts `duplicate_trades`.
+- **In the package:** `meta.json` counts `duplicate_trades`. A ccxt capture
+  counts the trades it received from before the opening book as
+  `trades_before_opening_book`; a polled tape asks only for trades since the
+  opening book, so it seldom receives any.
 
 ### Price grid
 
@@ -546,7 +549,7 @@ Notes on this table:
 | cryptofeed, Coinbase L2 | — | — | not checked | — | not checked |
 | cryptofeed, other L2 venues | — | — | not checked | — | not checked |
 | ccxt, Binance | — | — | venue (the `m` flag) | — | none |
-| ccxt, Coinbase | — | — | venue; Coinbase names the maker's side, and ccxt reverses it | — | starts with trades from before the capture |
+| ccxt, Coinbase | — | — | venue; Coinbase names the maker's side, and ccxt reverses it | — | trades from before the opening book dropped |
 | ccxt, Kraken | — | — | venue | — | none |
 | ccxt, Kalshi | — | — | venue (buy = the taker bought Yes) | — | polled; trades from before the opening book dropped |
 | `kalshi` (WebSocket) | — | — | venue (buy = the taker bought Yes) | — | trades from before the opening book dropped; a lost trade is counted in `meta.json` |
