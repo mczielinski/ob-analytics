@@ -56,6 +56,10 @@ describes the same tables.
 
 ::: ob_analytics.schemas.SET_ASIDE_ORDERS_ATTR
 
+::: ob_analytics.schemas.FILLED_TRADE_VOLUME_ATTR
+
+::: ob_analytics.schemas.PRINTED_TRADE_VOLUME_ATTR
+
 ::: ob_analytics.schemas.HIDDEN_ORDER_ID
 
 ## Instrument columns

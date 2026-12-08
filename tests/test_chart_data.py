@@ -679,6 +679,7 @@ class TestPrepareVpin:
         ts = pd.date_range("2015-01-01", periods=5, freq="min")
         vpin_df = pd.DataFrame(
             {
+                "timestamp_start": ts - pd.Timedelta("50s"),
                 "timestamp_end": ts,
                 "vpin": [0.3, 0.5, 0.7, 0.4, 0.6],
                 "vpin_avg": [0.3, 0.4, 0.5, 0.45, 0.5],
@@ -686,7 +687,7 @@ class TestPrepareVpin:
         )
         data = prepare.vpin(_fit(vpin_df), threshold=0.7)
         assert data["threshold"] == 0.7
-        assert "bar_width" in data
+        assert data["threshold_label"] == "Alert level 0.7 (rule of thumb)"
         assert len(data["vpin_df"]) == 5
 
 

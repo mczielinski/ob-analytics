@@ -2484,7 +2484,9 @@ def prepare_trade_size_data(
     instrument's units), ``buy_counts`` and ``sell_counts`` (trades per bin),
     ``x_ticks`` / ``x_tick_labels`` (tick sizes and their plain labels),
     ``y_ticks`` / ``y_tick_labels`` (count positions, sells negative, and
-    their labels without a sign), ``y_range``, ``notice`` and ``too_few``.
+    their labels without a sign), ``y_range``, ``x_range`` (the first and
+    last edge with half a bin of room beyond each, so no bar touches the
+    frame), ``notice`` and ``too_few``.
     With fewer than *min_trades* trades (default :data:`MIN_TRADES`),
     ``too_few`` says so and the face draws that message in place of the bars.
     """
@@ -2517,6 +2519,7 @@ def prepare_trade_size_data(
     if not hi > lo:
         lo, hi = lo - 0.05, hi + 0.05
     edges = np.linspace(lo, hi, size_bins + 1)
+    margin = (hi - lo) / size_bins / 2
     below = int((size < lo).sum())
     shown = size >= lo
     buy = (win["direction"] == "buy").to_numpy()
@@ -2542,6 +2545,7 @@ def prepare_trade_size_data(
         y_ticks=y_ticks,
         y_tick_labels=[f"{abs(v):,}" for v in y_ticks],
         y_range=(-peak * 1.1, peak * 1.1),
+        x_range=(10.0 ** (lo - margin), 10.0 ** (hi + margin)),
     )
     return payload
 
@@ -3736,9 +3740,14 @@ def prepare_vpin_data(
     """Prepare data for a VPIN time-series chart.
 
     *vpin_result* is what :func:`~ob_analytics.flow_toxicity.vpin` returns.
-    The payload's ``note`` says how the buckets were sized when
-    ``bucket_volume="fit"`` sized them from the total volume, and is empty
-    otherwise.  The gallery shows it under the card.
+    Each bucket is drawn as a bar from its ``timestamp_start`` to its
+    ``timestamp_end``, so a bar is as wide as the time the bucket took to
+    fill and no two bars overlap.  A bucket that filled in a single instant
+    has no width, so it is drawn as a thin line.  ``threshold_label`` names
+    the *threshold* line in the legend.  The payload's ``note`` says how to
+    read the bars and the line, and, when ``bucket_volume="fit"`` sized the
+    buckets from the total volume, how big they are.  The gallery shows it
+    under the card.
 
     When the median bucket holds fewer than *min_trades* trades (the
     ``n_trades`` column of :func:`~ob_analytics.flow_toxicity.vpin`), the
@@ -3760,18 +3769,24 @@ def prepare_vpin_data(
                 f"Too few {what} to draw.\nA bucket holds about {per_bucket:g} "
                 f"{held}; the chart needs at least {min_trades}."
             )
-    if len(vpin_df) > 1:
-        bar_width = 0.6 * (
-            (vpin_df["timestamp_end"].iloc[-1] - vpin_df["timestamp_end"].iloc[0])
-            / max(len(vpin_df) - 1, 1)
-        )
-    else:
-        bar_width = 0.001
+    reading = (
+        f"Each bar spans the time its bucket took to fill. The dashed line at "
+        f"{threshold:g} is a rule-of-thumb alert level, not a statistical test."
+    )
+    if not vpin_df.empty:
+        instant = int((vpin_df["timestamp_end"] == vpin_df["timestamp_start"]).sum())
+        if instant:
+            held = "bucket" if instant == 1 else "buckets"
+            reading += (
+                f" {instant} {held} filled in a single instant and are drawn as "
+                "thin lines; buckets that end at the same instant are drawn on "
+                "top of each other."
+            )
     return {
         "vpin_df": vpin_df,
         "threshold": threshold,
-        "bar_width": bar_width,
-        "note": _vpin_note(vpin_result),
+        "threshold_label": f"Alert level {threshold:g} (rule of thumb)",
+        "note": " ".join(filter(None, (_vpin_note(vpin_result), reading))),
         "too_few": too_few,
     }
 
@@ -4149,6 +4164,7 @@ def prepare_trade_imbalance_data(
     neither column is drawn whole.  ``bar_gap``
     is the median time between windows before any are left out, so a bar
     stays as wide as its window; it is ``None`` for fewer than two windows.
+    ``buy_label`` and ``sell_label`` name the two bar colours in the legend.
     """
     resolve_level("trade_imbalance", level)
     bar_gap = (
@@ -4178,6 +4194,8 @@ def prepare_trade_imbalance_data(
         "notice": notice,
         "too_few": too_few,
         "bar_gap": bar_gap,
+        "buy_label": "More buy volume",
+        "sell_label": "More sell volume",
     }
 
 
@@ -4411,7 +4429,15 @@ def prepare_kyle_lambda_data(
 
     A fit through fewer than *min_windows* windows says little, so the face
     draws the windows with no fit line: ``fit_line`` is ``None`` and
-    ``notice`` says why.  The default is
+    ``notice`` says why.  When the fit is drawn, ``lambda_label`` gives λ to
+    three significant figures with its unit, ``subtitle`` the fit's R², t and
+    number of windows, and, when the result has a bootstrap interval,
+    ``fit_line`` also holds ``y_low`` and ``y_high``, the lines through the
+    same point with the interval's two slopes, and ``interval_label`` names
+    them.  ``y_range`` frames the windows and the fit line, not the
+    interval, which can be far wider.  ``note`` names the one window whose
+    removal would move λ by more than a quarter of itself, and is empty when
+    there is none.  The default *min_windows* is
     :data:`~ob_analytics.flow_toxicity.KYLE_MIN_WINDOWS`, the floor below
     which :attr:`~ob_analytics.flow_toxicity.KyleLambdaResult.diagnostics`
     says the fit means little.  ``notice`` is empty when the line is drawn.
@@ -4434,8 +4460,38 @@ def prepare_kyle_lambda_data(
     elif not np.isnan(lambda_):
         flow = reg_df["signed_volume"]
         x = np.linspace(flow.min(), flow.max(), 100)
-        intercept = reg_df["delta_price"].mean() - lambda_ * flow.mean()
-        fit_line = pd.DataFrame({"x": x, "y": intercept + lambda_ * x})
+        centre_x, centre_y = flow.mean(), reg_df["delta_price"].mean()
+        fit_line = pd.DataFrame({"x": x, "y": centre_y + lambda_ * (x - centre_x)})
+        if np.isfinite(kyle_result.ci_low) and np.isfinite(kyle_result.ci_high):
+            fit_line["y_low"] = centre_y + kyle_result.ci_low * (x - centre_x)
+            fit_line["y_high"] = centre_y + kyle_result.ci_high * (x - centre_x)
+    lambda_label = ""
+    interval_label = ""
+    subtitle = ""
+    note = ""
+    if fit_line is not None:
+        lambda_label = f"λ = {_three_figures(lambda_)} ΔPrice per unit of net volume"
+        if "y_low" in fit_line:
+            interval_label = (
+                f"{kyle_result.ci_level:.0%} interval: λ from "
+                f"{_three_figures(kyle_result.ci_low)} to "
+                f"{_three_figures(kyle_result.ci_high)}"
+            )
+        parts = [f"{len(reg_df):,} windows"]
+        if not np.isnan(kyle_result.r_squared):
+            parts = [
+                f"R² = {kyle_result.r_squared:.3f}",
+                f"t = {kyle_result.t_stat:.2f}",
+                *parts,
+            ]
+        subtitle = ", ".join(parts)
+        note = _kyle_influence_note(reg_df, lambda_)
+    y_range = None
+    if not reg_df.empty:
+        heights = reg_df["delta_price"]
+        if fit_line is not None:
+            heights = pd.concat([heights, fit_line["y"]])
+        y_range = padded_range((float(heights.min()), float(heights.max())), 0.06)
     shown, thinned = thin_points(
         reg_df.assign(_flow=reg_df["signed_volume"].abs()),
         x="signed_volume",
@@ -4452,8 +4508,56 @@ def prepare_kyle_lambda_data(
         "r_squared": kyle_result.r_squared,
         "t_stat": kyle_result.t_stat,
         "fit_line": fit_line,
+        "lambda_label": lambda_label,
+        "interval_label": interval_label,
+        "subtitle": subtitle,
+        "note": note,
         "notice": notice,
+        "y_range": y_range,
     }
+
+
+def _three_figures(value: float) -> str:
+    """*value* to three significant figures, with a power of ten when it is very small or large."""
+    mantissa, exponent = f"{value:.2e}".split("e")
+    power = int(exponent)
+    if -3 <= power <= 3:
+        return f"{float(mantissa) * 10.0**power:.{max(2 - power, 0)}f}"
+    return f"{mantissa}×10{str(power).translate(_SUPERSCRIPT)}"
+
+
+_SUPERSCRIPT = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
+
+_KYLE_ONE_WINDOW_SHIFT = 0.25
+
+
+def _kyle_influence_note(reg_df: pd.DataFrame, lambda_: float) -> str:
+    """Name the window whose removal moves λ most, when it moves λ a lot, or return ``""``."""
+    n = len(reg_df)
+    if n < 3 or lambda_ == 0:
+        return ""
+    x = reg_df["signed_volume"].to_numpy(dtype=np.float64)
+    y = reg_df["delta_price"].to_numpy(dtype=np.float64)
+    m = n - 1
+    sx, sy = x.sum() - x, y.sum() - y
+    sxx, sxy = (x * x).sum() - x * x, (x * y).sum() - x * y
+    denominator = m * sxx - sx * sx
+    with np.errstate(divide="ignore", invalid="ignore"):
+        without = np.where(denominator > 0, (m * sxy - sx * sy) / denominator, np.nan)
+    shift = np.abs(without - lambda_)
+    if not np.isfinite(shift).any():
+        return ""
+    worst = int(np.nanargmax(shift))
+    if shift[worst] < _KYLE_ONE_WINDOW_SHIFT * abs(lambda_):
+        return ""
+    when = pd.Timestamp(reg_df["timestamp"].iloc[worst])
+    flow = float(f"{x[worst]:.3g}")
+    flow_text = f"{flow:,.0f}" if abs(flow) >= 1000 else _plain_number(flow)
+    return (
+        f"One window carries much of the fit: without the window at "
+        f"{when:%Y-%m-%d %H:%M %Z} (net volume {flow_text}), "
+        f"λ would be {_three_figures(float(without[worst]))}."
+    )
 
 
 def prepare_hidden_executions_data(

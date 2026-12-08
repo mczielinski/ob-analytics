@@ -2168,7 +2168,7 @@ def plotly_trade_size(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
         type="log",
         tickvals=data["x_ticks"],
         ticktext=data["x_tick_labels"],
-        range=[float(np.log10(edges[0])), float(np.log10(edges[-1]))],
+        range=[float(np.log10(bound)) for bound in data["x_range"]],
     )
     fig.update_yaxes(
         title_text="Trades (buys up, sells down)",
@@ -2856,23 +2856,46 @@ def plotly_vpin(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
 
     fig = _base_figure(go, theme, title="VPIN — Probability of Informed Trading")
 
-    # Honour the computed bucket width (was ignored, so plotly auto-sized bars
-    # and overlapped at sub-second cadence).  bar_width is a Timedelta on a date
-    # axis; go.Bar.width wants milliseconds.
-    bw = data.get("bar_width")
-    width_ms = bw.total_seconds() * 1000.0 if hasattr(bw, "total_seconds") else None
-
+    # go.Bar centres a bar on its x and takes its width in milliseconds on a
+    # date axis, so each bucket is placed at the middle of its span and is as
+    # wide as the time it took to fill.
+    span = vpin_df["timestamp_end"] - vpin_df["timestamp_start"]
     fig.add_trace(
         go.Bar(
-            x=vpin_df["timestamp_end"],
+            x=vpin_df["timestamp_start"] + span / 2,
             y=vpin_df["vpin"],
-            width=width_ms,
-            marker_color=pal.series,
-            opacity=0.4,
+            width=span.dt.total_seconds().to_numpy() * 1000.0,
+            marker={"color": pal.series, "line": {"width": 0}},
             name="Per-bucket VPIN",
-            hovertemplate="Time: %{x}<br>VPIN: %{y:.3f}<extra></extra>",
+            customdata=np.column_stack(
+                [
+                    vpin_df["timestamp_start"].astype(str),
+                    vpin_df["timestamp_end"].astype(str),
+                ]
+            ),
+            hovertemplate=(
+                "%{customdata[0]} to %{customdata[1]}<br>VPIN: %{y:.3f}<extra></extra>"
+            ),
         )
     )
+    instant = vpin_df[span == pd.Timedelta(0)]
+    if not instant.empty:
+        fig.add_trace(
+            go.Scatter(
+                x=np.repeat(instant["timestamp_end"].to_numpy(), 3),
+                y=np.column_stack(
+                    [
+                        np.zeros(len(instant)),
+                        instant["vpin"],
+                        np.full(len(instant), None),
+                    ]
+                ).ravel(),
+                mode="lines",
+                line={"color": pal.series, "width": 1},
+                showlegend=False,
+                hoverinfo="skip",
+            )
+        )
 
     if "vpin_avg" in vpin_df.columns:
         fig.add_trace(
@@ -2885,13 +2908,15 @@ def plotly_vpin(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
             )
         )
 
-    fig.add_hline(
-        y=threshold,
-        line_dash="dash",
-        line_color=pal.threshold,
-        line_width=2,
-        annotation_text=f"Threshold ({threshold})",
-        annotation_position="top left",
+    fig.add_trace(
+        go.Scatter(
+            x=[vpin_df["timestamp_start"].iloc[0], vpin_df["timestamp_end"].iloc[-1]],
+            y=[threshold, threshold],
+            mode="lines",
+            line={"color": pal.threshold, "width": 2, "dash": "dash"},
+            name=data["threshold_label"],
+            hoverinfo="skip",
+        )
     )
 
     fig.update_yaxes(range=[0, 1.05], title_text="VPIN")
@@ -2912,27 +2937,29 @@ def plotly_trade_imbalance(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> A
         _hide_axes(fig)
         _add_notice(fig, too_few or "No windows to draw.", pal)
         return fig
-    colors = np.where(
-        imbalance_df["trade_imbalance"].to_numpy() >= 0, pal.buy, pal.sell
-    )
-
     fig = _base_figure(go, theme, title="Trade Imbalance", notice=data.get("notice"))
 
     # Plotly sizes bars from the closest pair; with thin windows left out
     # that pair can be far apart, so use 80% of the gap between all windows.
     gap = data.get("bar_gap")
     width_ms = gap.total_seconds() * 800.0 if gap is not None else None
-    fig.add_trace(
-        go.Bar(
-            x=imbalance_df["timestamp"],
-            y=imbalance_df["trade_imbalance"],
-            width=width_ms,
-            marker_color=colors,
-            opacity=0.7,
-            name="Trade imbalance",
-            hovertemplate="Time: %{x}<br>Trade imbalance: %{y:.3f}<extra></extra>",
+    buying = imbalance_df["trade_imbalance"] >= 0
+    for side, color, label in (
+        (imbalance_df[buying], pal.buy, data["buy_label"]),
+        (imbalance_df[~buying], pal.sell, data["sell_label"]),
+    ):
+        fig.add_trace(
+            go.Bar(
+                x=side["timestamp"],
+                y=side["trade_imbalance"],
+                width=width_ms,
+                marker={"color": color, "line": {"width": 0}},
+                name=label,
+                hovertemplate=(
+                    "Time: %{x}<br>Trade imbalance: %{y:.3f}<extra></extra>"
+                ),
+            )
         )
-    )
 
     fig.add_hline(y=0, line_color=pal.rule, line_width=0.5, opacity=0.6)
     fig.update_yaxes(range=[-1.05, 1.05], title_text="Trade imbalance")
@@ -3172,13 +3199,10 @@ def plotly_kyle_lambda(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     pal = theme.palette
     go = _import_plotly()
     reg_df = data["reg_df"]
-    lambda_ = data["lambda_"]
-    r_squared = data["r_squared"]
-    t_stat = data["t_stat"]
 
     title = "Kyle's Lambda — Price Impact Regression"
-    if data["fit_line"] is not None and not np.isnan(r_squared):
-        title += f"<br><sub>R² = {r_squared:.3f}, t = {t_stat:.2f}</sub>"
+    if data["subtitle"]:
+        title += f"<br><sub>{data['subtitle']}</sub>"
 
     fig = _base_figure(go, theme, title=title, notice=data.get("notice"))
 
@@ -3202,20 +3226,36 @@ def plotly_kyle_lambda(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
 
     fit_line = data["fit_line"]
     if fit_line is not None:
+        if "y_low" in fit_line:
+            fig.add_trace(
+                go.Scatter(
+                    x=np.r_[fit_line["x"].to_numpy(), fit_line["x"].to_numpy()[::-1]],
+                    y=np.r_[
+                        fit_line["y_low"].to_numpy(),
+                        fit_line["y_high"].to_numpy()[::-1],
+                    ],
+                    mode="lines",
+                    line={"width": 0},
+                    fill="toself",
+                    fillcolor=_rgba(pal.emphasis, 0.15),
+                    name=data["interval_label"],
+                    hoverinfo="skip",
+                )
+            )
         fig.add_trace(
             go.Scatter(
                 x=fit_line["x"],
                 y=fit_line["y"],
                 mode="lines",
                 line={"color": pal.emphasis, "width": 2.5},
-                name=f"λ = {lambda_:.6f}",
+                name=data["lambda_label"],
             )
         )
 
     fig.add_hline(y=0, line_color=pal.rule, line_width=0.3, opacity=0.5)
     fig.add_vline(x=0, line_color=pal.rule, line_width=0.3, opacity=0.5)
     fig.update_xaxes(title_text="Signed Order Flow (net volume)")
-    fig.update_yaxes(title_text="ΔPrice")
+    fig.update_yaxes(title_text="ΔPrice", range=data["y_range"])
     return fig
 
 

@@ -1485,7 +1485,7 @@ def mpl_trade_size(
     ax.set_xticks(data["x_ticks"], data["x_tick_labels"])
     ax.xaxis.set_minor_formatter(mticker.NullFormatter())
     ax.set_yticks(data["y_ticks"], data["y_tick_labels"])
-    ax.set_xlim(edges[0], edges[-1])
+    ax.set_xlim(data["x_range"])
     ax.set_ylim(data["y_range"])
     ax.set_xlabel("Trade size (log scale)")
     ax.set_ylabel("Trades (buys up, sells down)")
@@ -2154,13 +2154,16 @@ def mpl_vpin(
         return fig
 
     ax.bar(
-        vpin_df["timestamp_end"],
+        vpin_df["timestamp_start"],
         vpin_df["vpin"],
-        width=data["bar_width"],
+        width=vpin_df["timestamp_end"] - vpin_df["timestamp_start"],
+        align="edge",
         color=pal.series,
-        alpha=0.35,
+        linewidth=0,
         label="Per-bucket VPIN",
     )
+    instant = vpin_df[vpin_df["timestamp_end"] == vpin_df["timestamp_start"]]
+    ax.vlines(instant["timestamp_end"], 0, instant["vpin"], color=pal.series, lw=1)
 
     if "vpin_avg" in vpin_df.columns:
         ax.plot(
@@ -2176,7 +2179,7 @@ def mpl_vpin(
         color=pal.threshold,
         linewidth=1.5,
         linestyle="--",
-        label=f"Threshold ({threshold})",
+        label=data["threshold_label"],
     )
 
     if "vpin_avg" in vpin_df.columns:
@@ -2352,10 +2355,6 @@ def mpl_trade_imbalance(
         ax.set_title("Trade Imbalance")
         _draw_notice(ax, too_few or "No windows to draw.", pal)
         return fig
-    colors = np.where(
-        imbalance_df["trade_imbalance"].to_numpy() >= 0, pal.buy, pal.sell
-    )
-
     # Bar width in matplotlib date-number units (days): 80% of the median
     # inter-bar gap. Computed here because it is backend-specific to the
     # date-number x-axis.
@@ -2372,15 +2371,21 @@ def mpl_trade_imbalance(
     own_figure = ax is None
     fig, ax = _create_axes(ax, figsize=(12, 5))
 
-    ax.bar(
-        imbalance_df["timestamp"],
-        imbalance_df["trade_imbalance"],
-        width=bar_width,
-        color=colors,
-        alpha=0.7,
-        edgecolor="white",
-        linewidth=0.3,
-    )
+    buying = imbalance_df["trade_imbalance"] >= 0
+    for side, color, label in (
+        (imbalance_df[buying], pal.buy, data["buy_label"]),
+        (imbalance_df[~buying], pal.sell, data["sell_label"]),
+    ):
+        if side.empty:
+            continue
+        ax.bar(
+            side["timestamp"],
+            side["trade_imbalance"],
+            width=bar_width,
+            color=color,
+            linewidth=0,
+            label=label,
+        )
 
     ax.axhline(y=0, color=pal.rule, linewidth=0.8, alpha=0.6)
     ax.set_ylim(-1.05, 1.05)
@@ -2389,18 +2394,22 @@ def mpl_trade_imbalance(
     _set_title(ax, "Trade Imbalance", data.get("notice"), pal)
     format_time_axis(ax)
 
+    handles, labels = ax.get_legend_handles_labels()
+    legend_ax = ax
     if trades is not None and "price" in trades.columns:
-        ax2 = ax.twinx()
-        ax2.plot(
+        ax2 = legend_ax = ax.twinx()
+        (price,) = ax2.plot(
             trades["timestamp"],
             trades["price"],
-            color=pal.secondary_axis,
+            color=pal.price_line,
             linewidth=1.2,
             alpha=0.8,
             label="Price",
         )
-        ax2.set_ylabel("Price", color=pal.secondary_axis)
-        ax2.tick_params(axis="y", labelcolor=pal.secondary_axis)
+        ax2.set_ylabel("Price", color=pal.price_line)
+        ax2.tick_params(axis="y", labelcolor=pal.price_line)
+        handles, labels = [*handles, price], [*labels, "Price"]
+    legend_ax.legend(handles, labels, loc="upper left", fontsize=9)
 
     if own_figure:
         fig.tight_layout()
@@ -2484,9 +2493,6 @@ def mpl_kyle_lambda(
     """Render Kyle's Lambda regression scatter."""
     pal = theme.palette
     reg_df = data["reg_df"]
-    lambda_ = data["lambda_"]
-    r_squared = data["r_squared"]
-    t_stat = data["t_stat"]
 
     own_figure = ax is None
     fig, ax = _create_axes(ax, figsize=(8, 6))
@@ -2504,26 +2510,39 @@ def mpl_kyle_lambda(
 
     fit_line = data["fit_line"]
     if fit_line is not None:
+        if "y_low" in fit_line:
+            ax.fill_between(
+                fit_line["x"],
+                fit_line["y_low"],
+                fit_line["y_high"],
+                color=pal.emphasis,
+                alpha=0.15,
+                linewidth=0,
+                label=data["interval_label"],
+                zorder=2,
+            )
         ax.plot(
             fit_line["x"],
             fit_line["y"],
             color=pal.emphasis,
             linewidth=2,
-            label=f"λ = {lambda_:.6f}",
+            label=data["lambda_label"],
             zorder=4,
         )
 
     ax.axhline(y=0, color=pal.rule, linewidth=0.5, alpha=0.5)
     ax.axvline(x=0, color=pal.rule, linewidth=0.5, alpha=0.5)
 
+    if data["y_range"] is not None:
+        ax.set_ylim(data["y_range"])
     ax.set_xlabel("Signed Order Flow (net volume)")
     ax.set_ylabel("ΔPrice")
     title = "Kyle's Lambda — Price Impact Regression"
-    if fit_line is not None and not np.isnan(r_squared):
-        title += f"\nR² = {r_squared:.3f}, t = {t_stat:.2f}"
+    if data["subtitle"]:
+        title += f"\n{data['subtitle']}"
     _set_title(ax, title, data.get("notice"), pal)
-    if fit_line is not None:  # the fit line is the only labelled artist
-        ax.legend(loc="upper left")
+    if fit_line is not None:  # the fit line and its interval are the labelled artists
+        ax.legend(loc="upper left", fontsize=9)
     if own_figure:
         fig.tight_layout()
     return fig

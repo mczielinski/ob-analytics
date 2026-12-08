@@ -1065,10 +1065,44 @@ def generate_gallery(
             if extra:
                 card.note = f"{card.note} {extra}" if card.note else extra
 
+    coverage = _fill_coverage_card(result)
+    if coverage is not None:
+        cards.insert(0, coverage)
     html_path = out / "gallery.html"
     _write_gallery_html(html_path, cards, title)
     logger.info("Gallery: {} cards ({} view) saved to {}", len(cards), view, out)
     return html_path
+
+
+def _fill_coverage_card(result: PipelineResult | None) -> _Card | None:
+    """A card saying what share of the printed trade volume the trades hold.
+
+    A Databento run builds its trades from the fills, and a trade with no
+    fill behind it (an auction, say) is not among them.  When the fills hold
+    less volume than the trade prints, every trade plot shows only part of
+    what traded, and this card, placed first, says how much.  Otherwise it
+    is ``None``.
+    """
+    from ob_analytics.schemas import FILLED_TRADE_VOLUME_ATTR, PRINTED_TRADE_VOLUME_ATTR
+
+    if result is None:
+        return None
+    attrs = result.events.attrs
+    filled = int(attrs.get(FILLED_TRADE_VOLUME_ATTR, 0))
+    printed = int(attrs.get(PRINTED_TRADE_VOLUME_ATTR, 0))
+    if not 0 < filled < printed:
+        return None
+    share = filled / printed
+    shown = f"{share:.0%}" if 0.01 <= share <= 0.99 else f"{share:.2%}"
+    return _Card(
+        "Trades shown",
+        [],
+        note=(
+            f"The trade plots show {shown} of the printed trade "
+            "volume: they are built from the fills, and trades with no fill "
+            "behind them (auctions, trades against hidden orders) are left out."
+        ),
+    )
 
 
 def _misplaced(panel: _Panel, backends: frozenset[str]) -> str:
