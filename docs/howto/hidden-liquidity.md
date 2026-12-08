@@ -189,9 +189,13 @@ plot_result(result, "order_activity", level="L3")
 Diamonds mark iceberg refills, joined by a line per iceberg (opacity =
 `confidence`); stars mark `hidden_trades` rows, with a thin line to the
 standing best bid and best ask so a print reads as *inside* that spread. Both
-overlays clip to the
-gallery's zoom window, since a full day can carry hundreds of icebergs and
-thousands of hidden trades.
+overlays cover the whole time axis of the plot. A full day can carry hundreds
+of icebergs and thousands of hidden trades, so where several marks fall on
+the same spot of the screen only the largest is drawn, and the gallery card
+says how many are shown.
+
+The gallery's Hidden Executions card draws the same `hidden_trades` rows over
+the trade price line.
 
 To draw the same overlay elsewhere, build it with
 `prepare.hidden_liquidity_overlay` and pass the three frames it returns

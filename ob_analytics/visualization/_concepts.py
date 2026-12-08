@@ -86,8 +86,10 @@ class Scene:
         gallery reads them from the result's own accessors, so a table the
         result already holds, built or loaded from disk, is not built again.
     build_overlay : callable
-        Returns the hidden-liquidity overlay for the depth heatmap and the
-        per-order activity map, or an empty dict when there is none.
+        Returns the hidden-liquidity overlay of the whole run, or an empty
+        dict when there is none.  The depth heatmap and the per-order
+        activity map cut it to the window they draw, and the hidden
+        executions card draws its trades.
     build_audit : callable
         Takes a level and returns a data quality summary.  At L2 it is the
         audit of the depth table alone; at L3 it is the run's own audit,
@@ -306,11 +308,24 @@ def _with_overlay(prepare: Callable[..., dict], s: Scene) -> Callable[..., dict]
     """*prepare*, handed the scene's hidden-liquidity overlay when the card is drawn.
 
     The overlay is read from *s* only then, so the detectors run only for a
-    card that draws it.
+    card that draws it.  It is cut to the times and prices the card draws
+    (:func:`~ob_analytics.visualization._data.overlay_in_window`), so its
+    marks cover the whole time axis of the card.  The payload's ``thinned``
+    says so when marks were left out.
     """
 
     def call(**kwargs: Any) -> dict:
-        return prepare(**{**s.overlay, **kwargs})
+        window = {
+            name: kwargs[name]
+            for name in ("start_time", "end_time", "price_from", "price_to")
+            if name in kwargs
+        }
+        if "time_bins" in kwargs:
+            window["time_bins"] = kwargs["time_bins"]
+        overlay, marks_thinned = _data.overlay_in_window(s.overlay, **window)
+        payload = prepare(**{**overlay, **kwargs})
+        payload["thinned"] = _data.join_thinned(payload.get("thinned"), marks_thinned)
+        return payload
 
     return call
 
@@ -593,11 +608,13 @@ def _cumulative_signed_volume(s: Scene) -> Binding:
 
 
 def _hidden_executions(s: Scene) -> Binding:
-    # LOBSTER marks executions against hidden orders as event type 5; a run
-    # with none draws the trade price only.
-    return _bound(
-        _data.prepare_hidden_executions_data, events=s.events, trades=s.trades
-    )
+    # The trades the depth heatmap marks with stars, so the card and the
+    # stars agree; a run with none draws the trade price only.
+    def prepare(**kwargs: Any) -> dict:
+        kwargs.setdefault("hidden_trades", s.overlay.get("hidden_trades"))
+        return _data.prepare_hidden_executions_data(**kwargs)
+
+    return _bound(prepare, events=s.events, trades=s.trades)
 
 
 def _bars(result: Any) -> Binding:
@@ -670,7 +687,7 @@ CONCEPTS: tuple[Concept, ...] = (
         "means the level held no size. Pass col_bias=1.0 for a linear scale "
         "from zero. On a per-order run, diamonds mark suspected "
         "iceberg refills (joined by a line per iceberg) and stars mark trades "
-        f"against hidden orders, inside the zoom window. {_HIDDEN_LEVELS_NOTE}",
+        f"against hidden orders. {_HIDDEN_LEVELS_NOTE}",
     ),
     Concept(
         "order_activity",
@@ -1018,9 +1035,10 @@ CONCEPTS: tuple[Concept, ...] = (
             )
         },
         "Hidden Executions",
-        "LOBSTER-only: executions against hidden orders (type 5) scattered "
-        "over the trade price line - liquidity that never showed in the "
-        "visible book.",
+        "Executions against hidden orders scattered over the trade price "
+        "line - liquidity that never showed in the visible book. They are the "
+        "trades that printed inside the visible spread, the same trades the "
+        "depth heatmap marks with stars.",
     ),
     Concept(
         "data_quality",

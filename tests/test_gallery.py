@@ -40,7 +40,6 @@ from ob_analytics.visualization.gallery import (
     _project,
     _render_panel,
     _write_gallery_html,
-    _zoom_window,
     build_gallery_model,
     generate_gallery,
     kyle_lambda_card,
@@ -945,15 +944,17 @@ class TestBuildGalleryModel:
         assert "the capture&#x27;s total ÷ 100" in html
         assert 'class="card-note"' in html
 
-    def test_hidden_liquidity_overlay_is_clipped_to_the_zoom_and_price_window(
+    def test_hidden_liquidity_overlay_is_cut_to_the_price_band_of_its_face(
         self, bundled_sample_result
     ) -> None:
-        # #272: a full day can have hundreds of icebergs / thousands of hidden
-        # trades; the overlay handed to the faces must be the subset inside the
-        # shared zoom window and mid-anchored price band, not the raw detection.
-        # The clipping of hidden trades is checked on the hand-built result of
-        # the next test: the bundled sample has none (below).
-        from ob_analytics.hidden_liquidity import hidden_trades as find_hidden_trades
+        # #640: the scene keeps the overlay of the whole run, and each face
+        # gets the part inside the times and prices it draws.
+        # The depth heatmap draws the whole run, so only the price band
+        # cuts it.
+        from ob_analytics.hidden_liquidity import (
+            hidden_trades as find_hidden_trades,
+            iceberg_slices,
+        )
         from ob_analytics.schemas import HIDDEN_ORDER_ID
 
         result = bundled_sample_result
@@ -978,9 +979,16 @@ class TestBuildGalleryModel:
         overlay = _overlay(result)
         assert overlay["hidden_trades"].empty
 
-        zoom_start, zoom_end = _zoom_window(result.trades, result.events)
-        for frame in (overlay["iceberg_lines"], overlay["iceberg_refills"]):
-            assert frame["timestamp"].between(zoom_start, zoom_end).all()
+        slices = iceberg_slices(result.events, result.trades)
+        refills = overlay["iceberg_refills"]
+        assert len(refills) == int((slices["slice"] > 1).sum())
+
+        drawn = heatmap.prepare(**heatmap.prep_kwargs)
+        low, high = heatmap.prep_kwargs["price_from"], heatmap.prep_kwargs["price_to"]
+        in_band = refills[refills["price"].between(low, high)]
+        assert not drawn["iceberg_refills"].empty
+        assert set(drawn["iceberg_refills"].index) <= set(in_band.index)
+        assert drawn["iceberg_refills"]["timestamp"].min() >= in_band["timestamp"].min()
 
     def test_a_failed_hidden_liquidity_overlay_warns_and_is_left_out(
         self, tiny_bitstamp_orders_csv, monkeypatch
@@ -1165,10 +1173,10 @@ class TestBuildGalleryModel:
 
         assert not refills.empty
         assert refills["price"].iloc[0] == pytest.approx(236.50)
-        # The trade at 0.05s is outside the zoom window, so only one is left.
-        assert len(hidden) == 1
-        assert hidden["price"].iloc[0] == pytest.approx(236.60)
-        assert hidden["best_bid_price"].iloc[0] == pytest.approx(236.50)
+        # #640: the overlay covers the whole run, so the trade at 0.05s,
+        # outside the zoom window, is kept too.
+        assert hidden["price"].tolist() == pytest.approx([236.70, 236.60])
+        assert hidden["best_bid_price"].tolist() == pytest.approx([236.50, 236.50])
 
 
 def _draw(card: PlotSpec):

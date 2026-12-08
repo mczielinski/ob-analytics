@@ -4,6 +4,10 @@ A plot is about :data:`SERIES_BINS` pixel columns wide, so a series of a
 million rows draws the same picture from a few thousand of them.  Each
 function here keeps the rows that hold what shows in a column: its first,
 last, lowest and highest values, or its largest marker.
+
+:func:`long_gaps` and :func:`break_at_gaps` do the opposite for a stretch
+of time with no rows: they add a blank row there, so a line is not drawn
+through time the data does not cover.
 """
 
 from __future__ import annotations
@@ -291,3 +295,154 @@ def step_envelope(
     top = np.maximum(np.maximum.reduceat(above, first), above[nxt])
     bottom = np.minimum(np.minimum.reduceat(below, first), below[nxt])
     return edges, np.append(top, top[-1]), np.append(bottom, bottom[-1])
+
+
+GAP_STEPS = 1000
+"""The number of time steps :func:`long_gaps` splits a series' span into."""
+
+GAP_QUANTILE = 0.75
+"""The share of a series' gaps that are no longer than its usual gap."""
+
+GAP_FACTOR = 10
+"""How many times the usual gap a gap must exceed for :func:`long_gaps` to
+call it long."""
+
+GAP_MIN_SHARE = 0.02
+"""The share of a series' span a gap must exceed for :func:`long_gaps` to
+call it long."""
+
+
+def long_gaps(
+    timestamp: pd.Series | pd.DatetimeIndex | np.ndarray,
+) -> list[tuple[pd.Timestamp, pd.Timestamp]]:
+    """The gaps between the times of *timestamp* that are much longer than the usual one.
+
+    A market that closes for the night, or a capture that stopped and
+    started again, leaves a stretch of time with no sample.  A line drawn
+    through it shows values the data does not hold.  This finds those
+    stretches, so that a face can break its line there
+    (:func:`break_at_gaps`).
+
+    The rule is the same for every face:
+
+    1. The span from the first to the last time is split into
+       :data:`GAP_STEPS` equal time steps, about one per pixel column of a
+       plot.  Samples in the same step count as one, since a gap inside a
+       step cannot be seen.
+    2. The usual gap is the gap, from one step that holds a sample to the
+       next one that does, that three of every four such gaps are no longer
+       than (:data:`GAP_QUANTILE`).  It is never less than one step.
+    3. A gap between two samples is long when it is more than
+       :data:`GAP_FACTOR` times the usual gap and more than
+       :data:`GAP_MIN_SHARE` of the span.
+
+    A market that trades in bursts with long quiet times between them has a
+    long usual gap, so its quiet times are not breaks.  Nights between
+    trading days are, on a run of one day or of a month.
+
+    Returns one ``(start, end)`` pair per long gap, in time order: the last
+    sample before the gap and the first one after it.  Missing times are
+    left out.  The list is empty when the times span no time.
+    """
+    stamps = pd.DatetimeIndex(timestamp).dropna()
+    t = np.unique(stamps.as_unit("ns").asi8)
+    if len(t) < 2:
+        return []
+    span = t[-1] - t[0]
+    step = np.minimum(((t - t[0]) / span * GAP_STEPS).astype(np.int64), GAP_STEPS - 1)
+    between = np.diff(np.unique(step))
+    usual = float(np.quantile(between, GAP_QUANTILE, method="lower"))
+    limit = max(GAP_FACTOR * usual, GAP_MIN_SHARE * GAP_STEPS) * span / GAP_STEPS
+    longer = np.flatnonzero(np.diff(t) > limit)
+
+    def as_time(ns: int) -> pd.Timestamp:
+        stamp = pd.Timestamp(ns)
+        if stamps.tz is None:
+            return stamp
+        return stamp.tz_localize("UTC").tz_convert(stamps.tz)
+
+    return [(as_time(t[i]), as_time(t[i + 1])) for i in longer]
+
+
+def break_at_gaps(
+    frame: pd.DataFrame,
+    on: str = "timestamp",
+    *,
+    clock: pd.Series | pd.DatetimeIndex | np.ndarray | None = None,
+    held: bool = False,
+    window: pd.Timedelta | None = None,
+) -> pd.DataFrame:
+    """*frame* with a blank row in each long gap, so a line through it breaks there.
+
+    *frame* holds a line: one row per point, in the time order of its *on*
+    column.  The line breaks at the long gaps (:func:`long_gaps`) of *clock*;
+    by default that is the line's own times.  Pass the times of a fuller
+    table when the line holds only some of its samples: a line with one
+    point per change of a quote has no point while the quote stands, and
+    that is not a gap in the data.
+
+    In each gap the result has one blank row: the time of the last sample
+    before the gap, and a missing value in every other column.  Every
+    renderer breaks a line at a missing value.  Rows inside a gap are left
+    out.  A gap with no row of *frame* before it gets no blank row.
+
+    With *held*, the line is a value held until the next point, drawn as
+    steps.  The last value before the gap is then repeated at the start of
+    the gap and again at its end, so the line runs level up to the gap and
+    starts again at the same value after it.
+
+    With *window*, each row is a window of that length that starts at its
+    time.  A window that starts inside a gap and ends after it holds the
+    first samples after the gap, so it is kept and starts at the gap's end.
+
+    Returns *frame* itself when there is no gap to break at.  Otherwise the
+    rows are numbered from 0.
+    """
+    if frame.empty:
+        return frame
+    gaps = long_gaps(frame[on] if clock is None else clock)
+    if not gaps:
+        return frame
+    times = frame[on]
+    kept: list[np.ndarray] = []
+    added_at: list[int] = []
+    added_time: list[pd.Timestamp] = []
+    blank_at: list[int] = []
+
+    def add(position: int, time: pd.Timestamp, *, blank: bool = False) -> None:
+        at = sum(len(part) for part in kept)
+        added_at.append(at)
+        added_time.append(time)
+        if blank:
+            blank_at.append(at)
+        kept.append(np.array([position]))
+
+    done = 0
+    for start, end in gaps:
+        before = int(times.searchsorted(start, side="right"))
+        after = int(times.searchsorted(end, side="left"))
+        if before < done:
+            continue
+        kept.append(np.arange(done, before))
+        done = max(after, before)
+        if before > 0:
+            if held and times.iloc[before - 1] != start:
+                add(before - 1, start)
+            add(before - 1, start, blank=True)
+            if held and (after == len(frame) or times.iloc[after] != end):
+                add(before - 1, end)
+        straddles = window is not None and after > before
+        if straddles and times.iloc[after - 1] + window > end:
+            add(after - 1, end)
+    kept.append(np.arange(done, len(frame)))
+
+    out = frame.iloc[np.concatenate(kept)].reset_index(drop=True)
+    if added_at:
+        stamps = out[on].copy()
+        stamps.iloc[added_at] = pd.DatetimeIndex(added_time).as_unit(stamps.dt.unit)
+        out[on] = stamps
+    is_blank = np.zeros(len(out), dtype=bool)
+    is_blank[blank_at] = True
+    for column in out.columns.drop(on):
+        out[column] = out[column].mask(is_blank)
+    return out

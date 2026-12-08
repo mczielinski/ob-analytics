@@ -301,19 +301,15 @@ def _display(result: PipelineResult) -> PipelineResult:
     return result._keep("display", lambda: display_result(result))
 
 
-def _hidden_liquidity_overlay(
-    raw_result: PipelineResult,
-    zoom_start: pd.Timestamp,
-    zoom_end: pd.Timestamp,
-    focus: _viz_data.FocusWindow,
-) -> dict[str, pd.DataFrame]:
+def _hidden_liquidity_overlay(raw_result: PipelineResult) -> dict[str, pd.DataFrame]:
     """Iceberg refills and trades against hidden orders, in display units.
 
     They are overlaid on the depth heatmap and the per-order activity map, so
-    hidden liquidity shows without reading the tables.  They are clipped to
-    the zoom window: a full LOBSTER day has about 900 suspected icebergs and
-    9,600 hidden trades, which would flood a face meant to show a few
-    minutes.  A failed detector run, unit conversion or clip must not stop
+    hidden liquidity shows without reading the tables, and the hidden
+    executions card draws the trades.  They cover the whole run: each face
+    cuts them to the window it draws and thins them to what the screen can
+    show, so the marks stop only where the face's own window does.
+    A failed detector run, unit conversion or clip must not stop
     the gallery (as a failed metric fails only its own card), so any failure
     drops the overlay and gives a warning.  A run with no per-order events has
     no overlay.
@@ -356,12 +352,7 @@ def _hidden_liquidity_overlay(
             ),
         )
         return _viz_data.prepare_hidden_liquidity_overlay(
-            slices_display,
-            hidden_display,
-            start_time=zoom_start,
-            end_time=zoom_end,
-            price_from=focus.price_from,
-            price_to=focus.price_to,
+            slices_display, hidden_display
         )
     except Exception as e:  # noqa: BLE001 -- one bad overlay must not sink the gallery
         warnings.warn(
@@ -465,9 +456,7 @@ def _scene(raw_result: PipelineResult) -> _concepts.Scene:
         build_queue=lambda: display_result(
             raw_result.queue(), table="queue", config=raw_result.config
         ),
-        build_overlay=lambda: _hidden_liquidity_overlay(
-            raw_result, zoom_start, zoom_end, focus
-        ),
+        build_overlay=lambda: _hidden_liquidity_overlay(raw_result),
         build_audit=lambda level: _audit_at(raw_result, level),
     )
 
