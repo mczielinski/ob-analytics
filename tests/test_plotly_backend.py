@@ -543,6 +543,7 @@ class TestPlotlyVpin:
         ts = pd.date_range("2015-01-01", periods=5, freq="min")
         vpin_df = pd.DataFrame(
             {
+                "timestamp_start": ts - pd.Timedelta("50s"),
                 "timestamp_end": ts,
                 "vpin": [0.3, 0.5, 0.7, 0.4, 0.6],
                 "vpin_avg": [0.3, 0.4, 0.5, 0.45, 0.5],
@@ -553,16 +554,22 @@ class TestPlotlyVpin:
         assert isinstance(fig, go.Figure)
         assert len(fig.data) >= 2  # bar + rolling avg line
 
-    def test_bar_honours_computed_width(self) -> None:
-        # The Bar ignored the computed bucket width and auto-sized,
-        # overlapping at sub-second cadence.  width is set in ms (60s bucket).
+    def test_bar_spans_its_bucket(self) -> None:
+        # The Bar ignored the bucket's span and auto-sized, overlapping at
+        # sub-second cadence.  width is set in ms: each bucket took 50s.
         ts = pd.date_range("2015-01-01", periods=5, freq="min")
-        vpin_df = pd.DataFrame({"timestamp_end": ts, "vpin": [0.3, 0.5, 0.7, 0.4, 0.6]})
+        vpin_df = pd.DataFrame(
+            {
+                "timestamp_start": ts - pd.Timedelta("50s"),
+                "timestamp_end": ts,
+                "vpin": [0.3, 0.5, 0.7, 0.4, 0.6],
+            }
+        )
         data = prepare.vpin(_fit(vpin_df))
         fig = plotly_vpin(data)
         bar = next(tr for tr in fig.data if tr.type == "bar")
-        # 0.6 * 60s bucket = 36s = 36_000 ms.
-        assert bar.width == pytest.approx(36_000.0)
+        # One width per bucket, not one shared by all.
+        assert list(bar.width) == pytest.approx([50_000.0] * 5)
 
     def test_empty_draws_no_buckets(self) -> None:
         # A capture shorter than one bucket gives vpin zero rows.

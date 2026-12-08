@@ -302,6 +302,8 @@ def test_trade_imbalance_price_line_reads_on_the_theme() -> None:
         ),
         "trades": pd.DataFrame({"timestamp": times, "price": [10.0, 11, 12, 11]}),
         "bar_gap": pd.Timedelta("1min"),
+        "buy_label": "More buy volume",
+        "sell_label": "More sell volume",
     }
     fig = plot("trade_imbalance", None, backend="plotly", **data)
     price = next(t for t in fig.data if t.name == "Price")

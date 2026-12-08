@@ -147,9 +147,11 @@ if TYPE_CHECKING:
 
 __all__ = [
     "EVENT_DTYPES",
+    "FILLED_TRADE_VOLUME_ATTR",
     "HIDDEN_ORDER_ID",
     "MAYBE_BAD_BOOK_ATTR",
     "PRICE",
+    "PRINTED_TRADE_VOLUME_ATTR",
     "SET_ASIDE_ORDERS_ATTR",
     "SIZE",
     "SYMBOL_COLUMN",
@@ -482,7 +484,32 @@ SUB_DOLLAR_SETTING: str = "PipelineConfig(tick_size=0.0001, price_decimals=4)"
 The loader's warning and the audit both name it."""
 
 
-LOADER_COUNT_ATTRS: tuple[str, ...] = (MAYBE_BAD_BOOK_ATTR, SET_ASIDE_ORDERS_ATTR)
+FILLED_TRADE_VOLUME_ATTR: str = "filled_trade_volume"
+"""Events ``attrs`` key for the volume, in integer lots, of the fills the
+trades frame is built from.
+
+A publisher can send both fills and trade prints.  When
+:class:`~ob_analytics.databento.DatabentoLoader` builds the trades from the
+fills, it puts their volume here and the volume of the prints under
+:data:`PRINTED_TRADE_VOLUME_ATTR`.  When the fills hold less, some printed
+volume (an auction, a trade against a hidden order) is not in the trades
+frame, and the gallery says what share is.  When the input has no fills,
+the trades come from the prints and this volume is 0.  A frame without the
+key comes from a source that does not count them, or whose trades were built
+from the prints."""
+
+
+PRINTED_TRADE_VOLUME_ATTR: str = "printed_trade_volume"
+"""Events ``attrs`` key for the volume, in integer lots, of the venue's trade
+prints, set next to :data:`FILLED_TRADE_VOLUME_ATTR`."""
+
+
+LOADER_COUNT_ATTRS: tuple[str, ...] = (
+    MAYBE_BAD_BOOK_ATTR,
+    SET_ASIDE_ORDERS_ATTR,
+    FILLED_TRADE_VOLUME_ATTR,
+    PRINTED_TRADE_VOLUME_ATTR,
+)
 """The ``attrs`` keys that hold a count a loader made while it read the input.
 
 Each one is saved under :data:`LOADER_COUNTS_KEY`.  A count covers the rows

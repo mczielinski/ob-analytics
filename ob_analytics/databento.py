@@ -129,7 +129,9 @@ from ob_analytics.protocols import (
     WriteTarget,
 )
 from ob_analytics.schemas import (
+    FILLED_TRADE_VOLUME_ATTR,
     MAYBE_BAD_BOOK_ATTR,
+    PRINTED_TRADE_VOLUME_ATTR,
     SEQUENCE_COLUMN,
     SET_ASIDE_ORDERS_ATTR,
     SUB_DOLLAR_SETTING,
@@ -603,6 +605,10 @@ class DatabentoLoader:
             record's own ``size`` field).  ``attrs[MAYBE_BAD_BOOK_ATTR]``
             holds :attr:`maybe_bad_book_records`, and
             ``attrs[SET_ASIDE_ORDERS_ATTR]`` holds :attr:`set_aside_orders`.
+            When the trades are built from the fills (the default),
+            ``attrs[FILLED_TRADE_VOLUME_ATTR]`` and
+            ``attrs[PRINTED_TRADE_VOLUME_ATTR]`` hold the volume of the
+            fills and of the trade prints.
         """
         logger.info("DatabentoLoader: reading {}", path)
         self.session_tz = _session_tz_of(path)
@@ -735,6 +741,8 @@ class DatabentoLoader:
         events = cast_events(events)
         events.attrs[MAYBE_BAD_BOOK_ATTR] = flagged
         events.attrs[SET_ASIDE_ORDERS_ATTR] = set_aside
+        if self._settings.trades_from == "fills":
+            events.attrs.update(_trade_volumes(records))
         return events, records
 
     def _to_working_frame(
@@ -1902,6 +1910,15 @@ class DatabentoTradeReader:
         return ACTION_FILL if (kinds == ACTION_FILL).any() else ACTION_TRADE
 
 
+def _trade_volumes(records: pd.DataFrame) -> dict[str, int]:
+    """The volume of the fills and of the trade prints in *records*, in lots."""
+    by_kind = records.groupby("raw_event_type", observed=True)["volume"].sum()
+    return {
+        FILLED_TRADE_VOLUME_ATTR: int(by_kind.get(ACTION_FILL, 0)),
+        PRINTED_TRADE_VOLUME_ATTR: int(by_kind.get(ACTION_TRADE, 0)),
+    }
+
+
 def _warn_on_volume_gap(records: pd.DataFrame) -> None:
     """Warn when the fills do not account for all the traded volume.
 
@@ -1911,9 +1928,9 @@ def _warn_on_volume_gap(records: pd.DataFrame) -> None:
     a print against a non-displayed order — have no fills behind them and are
     not in the trades frame.
     """
-    by_kind = records.groupby("raw_event_type", observed=True)["volume"].sum()
-    filled = int(by_kind.get(ACTION_FILL, 0))
-    printed = int(by_kind.get(ACTION_TRADE, 0))
+    volumes = _trade_volumes(records)
+    filled = volumes[FILLED_TRADE_VOLUME_ATTR]
+    printed = volumes[PRINTED_TRADE_VOLUME_ATTR]
     if printed and filled != printed:
         warnings.warn(
             f"DatabentoTradeReader: fills account for {filled} of {printed} "

@@ -221,7 +221,10 @@ chooses which one the trades frame is built from.
 The difference matters for trades the publisher sent no fill for: an opening
 or closing auction, a trade against a non-displayed order, an off-exchange
 print. With fills they are not in the frame, and the loader warns with the
-volume left out. On a US equity day the auctions alone can be a large share of
+volume left out. The events frame keeps both volumes, in
+`events.attrs["filled_trade_volume"]` and `events.attrs["printed_trade_volume"]`
+(a saved run keeps them too), and the gallery page says what share of the
+printed volume its trade plots show. On a US equity day the auctions alone can be a large share of
 the volume, so for a question about the tape — VWAP, bars, flow toxicity,
 transaction costs — use prints:
 

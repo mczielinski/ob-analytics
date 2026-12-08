@@ -358,8 +358,8 @@ class TestKyleLambdaDiagnostics:
         fit = vpin(trades, bucket_volume="fit")
         assert fit.bucket_volume_rule == "adv/50"
         assert fit.bucket_volume == pytest.approx(vpin_bucket_volume(trades))
-        # Nothing changed, so the gallery card has nothing to explain.
-        assert prepare.vpin(fit)["note"] == ""
+        # Nothing changed, so the gallery card does not explain the bucket size.
+        assert "Each bucket holds" not in prepare.vpin(fit)["note"]
 
     def test_fit_sizes_a_short_capture_from_its_total(self):
         trades = _trades(["buy", "sell"] * 50)  # 100 trades over 99 seconds

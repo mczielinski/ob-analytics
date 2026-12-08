@@ -351,7 +351,7 @@ def bokeh_trade_size(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
         x_axis_type="log",
         x_axis_label="Trade size (log scale)",
         y_axis_label="Trades (buys up, sells down)",
-        x_range=Range1d(start=edges[0], end=edges[-1]),
+        x_range=Range1d(start=data["x_range"][0], end=data["x_range"][1]),
         y_range=Range1d(start=data["y_range"][0], end=data["y_range"][1]),
     )
     renderers = []

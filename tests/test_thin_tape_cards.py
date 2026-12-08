@@ -146,7 +146,10 @@ def _vpin(n_trades: list[int]) -> VpinResult:
     n = len(n_trades)
     table = pd.DataFrame(
         {
-            "timestamp_end": pd.date_range("2020-01-01", periods=n, freq="1min"),
+            "timestamp_start": pd.date_range("2020-01-01", periods=n, freq="1min"),
+            "timestamp_end": pd.date_range(
+                "2020-01-01 00:00:50", periods=n, freq="1min"
+            ),
             "n_trades": n_trades,
             "vpin": np.linspace(0.2, 0.6, n),
             "vpin_avg": np.linspace(0.2, 0.4, n),
