@@ -172,6 +172,66 @@ ONE_DOLLAR = DBN_PRICE_DIVISOR
 SUB_DOLLAR_STEP = DBN_PRICE_DIVISOR // 10_000
 
 
+_US_EASTERN = "America/New_York"
+
+_VENUE_ZONES: dict[str, str] = {
+    **dict.fromkeys(
+        (
+            "ARCX",
+            "BATS",
+            "BATY",
+            "DBEQ",
+            "EDGA",
+            "EDGX",
+            "EPRL",
+            "EQUS",
+            "IEXG",
+            "MEMX",
+            "XASE",
+            "XBOS",
+            "XCHI",
+            "XCIS",
+            "XNAS",
+            "XNYS",
+            "XPSX",
+        ),
+        _US_EASTERN,
+    ),
+    "GLBX": "America/Chicago",
+    "IFEU": "Europe/London",
+    "NDEX": "Europe/Amsterdam",
+    "XEEE": "Europe/Berlin",
+    "XEUR": "Europe/Berlin",
+}
+"""The time zone of each venue whose trading session a run records, keyed by
+the venue code that starts a Databento dataset id (``XNAS`` of
+``XNAS.ITCH``).  A dataset whose venue is not here records no zone."""
+
+
+def _dataset_session_tz(dataset: str | None) -> str | None:
+    """The session time zone of the venue a Databento *dataset* id names.
+
+    ``"XNAS.ITCH"`` gives ``"America/New_York"`` and ``"GLBX.MDP3"`` gives
+    ``"America/Chicago"``.  ``None`` for a dataset whose venue is not known,
+    such as the ``OB.ANALYTICS`` id :class:`DatabentoWriter` stamps.
+    """
+    if not dataset:
+        return None
+    return _VENUE_ZONES.get(dataset.split(".", 1)[0].upper())
+
+
+def _session_tz_of(data: Any) -> str | None:
+    """The session time zone of the dataset in *data*'s DBN metadata.
+
+    Takes what :func:`read_mbo_frame` takes.  A frame carries no metadata, so
+    it gives ``None``.  Opening a file reads its metadata header only.
+    """
+    if isinstance(data, pd.DataFrame):
+        return None
+    with _mbo_store(data) as store:
+        return _dataset_session_tz(getattr(store.metadata, "dataset", None))
+
+
 UNDEF_PRICE = 9_223_372_036_854_775_807
 
 #: ``flags`` bits.  The loader reads three of them.  ``F_TOB`` and ``F_MBP``
@@ -483,6 +543,16 @@ class DatabentoLoader:
         Optional instrument identity.  When either is supplied the
         loaded frame gains per-row ``venue`` / ``symbol`` columns; ``venue``
         falls back to ``"databento"``.
+
+    Attributes
+    ----------
+    session_tz : str or None
+        The time zone of the venue the last :meth:`load` read, from the
+        dataset id in the file's metadata: ``"America/New_York"`` for a US
+        equity venue such as ``XNAS.ITCH``.  A pipeline run records it as
+        :attr:`~ob_analytics.pipeline.PipelineResult.session_tz`.  ``None``
+        before the first load, for a frame, and for a dataset whose venue is
+        not known.
     """
 
     _VENUE = "databento"
@@ -511,6 +581,7 @@ class DatabentoLoader:
         #: entered the book under $1.00 at a price off the tick grid.  ``0``
         #: before the first load.
         self.set_aside_orders: int = 0
+        self.session_tz: str | None = None
 
     read_size: int = 250_000
 
@@ -534,6 +605,7 @@ class DatabentoLoader:
             ``attrs[SET_ASIDE_ORDERS_ATTR]`` holds :attr:`set_aside_orders`.
         """
         logger.info("DatabentoLoader: reading {}", path)
+        self.session_tz = _session_tz_of(path)
         book = _BookFilter(self._settings)
         raw = book.narrow(read_mbo_frame(path))
         book.finish()
@@ -591,6 +663,7 @@ class DatabentoLoader:
         """
         logger.info("DatabentoLoader: reading {} one window at a time", path)
         self.trade_records = None
+        self.session_tz = _session_tz_of(path)
         book = _BookFilter(self._settings)
         parts = (book.narrow(raw) for raw in _mbo_parts(path, self.read_size))
         reading = _Reading()

@@ -458,6 +458,7 @@ def _scene(raw_result: PipelineResult) -> _concepts.Scene:
         summary_start=summary_start,
         summary_end=summary_end,
         focus=focus,
+        session_tz=raw_result.session_tz,
         build_lifecycles=lambda: display_result(
             raw_result.lifecycles(), table="lifecycles", config=raw_result.config
         ),

@@ -140,6 +140,7 @@ class BitstampLoader:
         self._config = config or PipelineConfig()
         self._venue = venue
         self._symbol = symbol
+        self.session_tz: str | None = None
         #: The trades of ``trades.csv`` and the events they name, as the last
         #: :meth:`load_windows` matched them, for :class:`BitstampTradeReader`.
         #: ``None`` before its last window is read, and after :meth:`load`.

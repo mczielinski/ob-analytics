@@ -147,7 +147,9 @@ class LobsterLoader:
         The venue's local time zone, used to place the session's seconds after
         midnight on the shared UTC clock.  Defaults to
         :data:`LOBSTER_DEFAULT_TZ` (``"America/New_York"``), correct for LOBSTER's
-        US equity data.
+        US equity data.  Kept as the :attr:`session_tz` attribute, which a
+        pipeline run records as
+        :attr:`~ob_analytics.pipeline.PipelineResult.session_tz`.
     venue, symbol : str, optional
         Optional instrument identity.  When either is supplied, the loaded
         frame gains per-row ``venue`` / ``symbol`` columns; ``venue`` falls
@@ -190,6 +192,11 @@ class LobsterLoader:
         #: event type included: the number of rows its orderbook file must
         #: have.
         self.message_rows: int | None = None
+
+    @property
+    def session_tz(self) -> str | None:
+        """The venue's time zone the session's seconds are placed in."""
+        return self._session_tz
 
     def load(self, path: Any) -> pd.DataFrame:
         """Load LOBSTER message data and return a cleaned events DataFrame.

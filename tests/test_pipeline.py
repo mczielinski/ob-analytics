@@ -85,6 +85,7 @@ class TestPipelineWithMocks:
 
         mock_loader = MagicMock(spec=EventLoader)
         mock_loader.load.return_value = events
+        mock_loader.session_tz = None
 
         mock_trade_reader = MagicMock(spec=TradeReader)
         mock_trade_reader.load.return_value = trades
@@ -264,13 +265,14 @@ class TestPipelineEndToEnd:
 
 
 def test_pipeline_result_is_slim(tmp_path: Path):
-    """PipelineResult carries only the core tables plus config, level and
-    declarations.
+    """PipelineResult carries only the core tables plus config, level,
+    declarations and the session time zone.
 
     Analytic outputs (VPIN/trade imbalance/Kyle's λ) and the old
     metadata/extras/metrics bags are gone — compute them post-pipeline from ``result.trades``.
     ``level`` records which order-book level the run was produced at (L2 vs L3),
-    and ``declarations`` what the run's data is declared to show.  The tables
+    ``declarations`` what the run's data is declared to show, and
+    ``session_tz`` the clock of its trading session.  The tables
     the accessors keep are not a field of the run: the constructor does not
     take them.
     """
@@ -282,6 +284,7 @@ def test_pipeline_result_is_slim(tmp_path: Path):
         "config",
         "level",
         "declarations",
+        "session_tz",
     }
 
     orders = pd.DataFrame(

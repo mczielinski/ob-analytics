@@ -1342,6 +1342,46 @@ class TestDbnFiles:
         ]
         assert len(result.trades) == 2
 
+    @pytest.mark.parametrize(
+        ("dataset", "zone"),
+        [
+            ("XNAS.ITCH", "America/New_York"),
+            ("GLBX.MDP3", "America/Chicago"),
+            ("OB.ANALYTICS", None),
+        ],
+    )
+    def test_a_run_records_the_zone_of_the_files_venue(self, tmp_path, dataset, zone):
+        path = tmp_path / "lifecycle.mbo.dbn"
+        path.write_bytes(dbn_bytes(LIFECYCLE, dataset=dataset))
+
+        result = Pipeline(source=DatabentoSource()).run(path)
+
+        assert result.session_tz == zone
+
+    def test_a_windowed_run_records_the_zone_of_the_files_venue(self, tmp_path):
+        from ob_analytics.data import load_result
+
+        path = tmp_path / "lifecycle.mbo.dbn"
+        path.write_bytes(dbn_bytes(LIFECYCLE))
+        middle = pd.Timestamp(T0 + 2_000_000, unit="ns", tz="UTC")
+
+        Pipeline(source=DatabentoSource()).run_windows(path, [middle], tmp_path / "out")
+
+        assert load_result(tmp_path / "out").session_tz == "America/New_York"
+
+    def test_a_frame_clears_the_zone_of_an_earlier_file(self, tmp_path):
+        from ob_analytics.databento import DatabentoLoader
+
+        path = tmp_path / "lifecycle.mbo.dbn"
+        path.write_bytes(dbn_bytes(LIFECYCLE))
+        loader = DatabentoLoader()
+        loader.load(path)
+        assert loader.session_tz == "America/New_York"
+
+        loader.load(read_mbo_frame(path))
+
+        assert loader.session_tz is None
+
     def test_audit_passes_a_complete_file(self, tmp_path, cli_runner):
         # Every record is numbered and none is missing, so the file is sound;
         # audit used to report the trade and fill records' numbers as lost.

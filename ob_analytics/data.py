@@ -1,10 +1,10 @@
 """Data I/O: Parquet serialization and writer registry.
 
-``checked_version``, ``canonical_frame``, ``saved_config``, ``recorded_level``
-and ``recorded_declarations`` are shared with :mod:`ob_analytics.scan`, which
-reads the same files in parts. They have names without ``_`` so that ``scan``
-imports nothing private, but they are not in ``__all__`` and are not part of
-the promised API.
+``checked_version``, ``canonical_frame``, ``saved_config``, ``recorded_level``,
+``recorded_declarations`` and ``recorded_session_tz`` are shared with
+:mod:`ob_analytics.scan`, which reads the same files in parts. They have names
+without ``_`` so that ``scan`` imports nothing private, but they are not in
+``__all__`` and are not part of the promised API.
 """
 
 from __future__ import annotations
@@ -39,11 +39,13 @@ from ob_analytics.schemas import (
     ORDER_TYPE_DTYPE,
     SCHEMA_VERSION,
     SCHEMA_VERSION_KEY,
+    SESSION_TZ_KEY,
     TICK_SIZE_KEY,
     TRADE_DTYPES,
     UNIT_ATTRS,
     cast_columns,
     check_schema_version,
+    checked_session_tz,
     decode_loader_counts,
     decode_lot_sizes,
     decode_tick_sizes,
@@ -151,6 +153,7 @@ def _write_versioned_parquet(
     config: Any = None,
     declarations: FeedDeclarations | None = None,
     level: Level | None = None,
+    session_tz: str | None = None,
 ) -> None:
     """Write *df* to *path* as Parquet, tagging the version, tick and lot size.
 
@@ -162,8 +165,9 @@ def _write_versioned_parquet(
     integer ticks.  *lot_sizes* does the same for the integer sizes under
     :data:`LOT_SIZE_KEY`, *config* records the whole run configuration
     under :data:`CONFIG_KEY`, *declarations* the run's declarations under
-    :data:`DECLARATIONS_KEY`, and *level* the run's level under
-    :data:`LEVEL_KEY`.  The loader's counts on *df*'s ``attrs`` go
+    :data:`DECLARATIONS_KEY`, *level* the run's level under
+    :data:`LEVEL_KEY`, and *session_tz* the run's session time zone under
+    :data:`SESSION_TZ_KEY`.  The loader's counts on *df*'s ``attrs`` go
     under :data:`LOADER_COUNTS_KEY`.  The index is dropped,
     matching the previous ``df.to_parquet(..., index=False)`` behaviour.
     """
@@ -175,6 +179,7 @@ def _write_versioned_parquet(
             config=config,
             declarations=declarations,
             level=level,
+            session_tz=session_tz,
             loader_counts=loader_counts(df.attrs),
         ),
         path,
@@ -215,6 +220,9 @@ class OutputTables(dict[str, pd.DataFrame]):
     level : Level, optional
         The run's level, recorded so :func:`load_result` gives it back.
         ``None`` when the tables are not a run's.
+    session_tz : str, optional
+        The run's session time zone, recorded in the same way.  ``None`` when
+        the run's source knows no zone, or the tables are not a run's.
     """
 
     def __init__(
@@ -226,6 +234,7 @@ class OutputTables(dict[str, pd.DataFrame]):
         config: PipelineConfig | None = None,
         declarations: FeedDeclarations | None = None,
         level: Level | None = None,
+        session_tz: str | None = None,
     ) -> None:
         super().__init__(tables)
         self._tick_sizes = tick_sizes
@@ -233,13 +242,15 @@ class OutputTables(dict[str, pd.DataFrame]):
         self._config = config
         self.declarations = declarations
         self.level = level
+        self.session_tz = session_tz
 
     def arrow(self) -> dict[str, pa.Table]:
         """Return the same tables as canonical Arrow, keyed the same way.
 
         Each table carries the schema version and, when the run declared one,
         the tick size, the lot size, the configuration, the
-        :attr:`declarations`, the :attr:`level` and the loader's counts — the
+        :attr:`declarations`, the :attr:`level`, the :attr:`session_tz` and
+        the loader's counts — the
         same key-value metadata a canonical Parquet file carries, so a writer
         building one is no worse off than :class:`ParquetWriter`.
         """
@@ -251,6 +262,7 @@ class OutputTables(dict[str, pd.DataFrame]):
                 config=self._config,
                 declarations=self.declarations,
                 level=self.level,
+                session_tz=self.session_tz,
                 loader_counts=loader_counts(df.attrs),
             )
             for name, df in self.items()
@@ -287,13 +299,15 @@ class ParquetWriter:
         the tick size, the lot size and the config itself, so
         :func:`load_data` can check the first and restore prices and sizes,
         and :func:`load_result` can rebuild the run.  When *data* is a run's
-        :class:`OutputTables`, its declarations and level are recorded too.
+        :class:`OutputTables`, its declarations, level and session time zone
+        are recorded too.
         """
         p = Path(dest)
         p.mkdir(parents=True, exist_ok=True)
         run = data if isinstance(data, OutputTables) else None
         declarations = run.declarations if run is not None else None
         level = run.level if run is not None else None
+        session_tz = run.session_tz if run is not None else None
         with TemporaryDirectory(dir=p, prefix=".parquet-") as temporary:
             staging = Path(temporary)
             files = []
@@ -307,6 +321,7 @@ class ParquetWriter:
                     config=self._config,
                     declarations=declarations,
                     level=level,
+                    session_tz=session_tz,
                 )
                 files.append((staged, p / f"{name}.parquet"))
             _install_files(files)
@@ -409,6 +424,7 @@ def _to_arrow_table(
     config: Any = None,
     declarations: FeedDeclarations | None = None,
     level: Level | None = None,
+    session_tz: str | None = None,
     loader_counts: dict[str, int] | None = None,
 ) -> pa.Table:
     """Convert *df* to an Arrow table tagged with the canonical metadata.
@@ -436,6 +452,9 @@ def _to_arrow_table(
         The run's declarations, recorded under :data:`DECLARATIONS_KEY`.
     level : Level, optional
         The run's level, recorded under :data:`LEVEL_KEY`.
+    session_tz : str, optional
+        The run's session time zone, recorded under :data:`SESSION_TZ_KEY`.
+        ``None`` records no zone.
     loader_counts : dict of str to int, optional
         The loader's counts, recorded under :data:`LOADER_COUNTS_KEY`.  The
         caller passes them, rather than this function reading them from
@@ -466,6 +485,8 @@ def _to_arrow_table(
         metadata[DECLARATIONS_KEY] = json.dumps(declarations.to_dict()).encode()
     if level is not None:
         metadata[LEVEL_KEY] = Level(level).value.encode()
+    if session_tz is not None:
+        metadata[SESSION_TZ_KEY] = session_tz.encode()
     if loader_counts:
         metadata[LOADER_COUNTS_KEY] = encode_loader_counts(loader_counts)
     return table.replace_schema_metadata(metadata)
@@ -668,7 +689,8 @@ def save_data(
     data : PipelineResult or dict of str to pandas.DataFrame
         A pipeline result, or the DataFrames to save (keys become file
         stems).  A result is saved as its four tables, with its own config
-        unless *config* is given, and with its declarations and level.
+        unless *config* is given, and with its declarations, level and
+        session time zone.
         :func:`load_result` reads a Parquet folder back as the same result.
     path : str or Path
         A folder for this package's own formats (``"parquet"``,
@@ -726,6 +748,7 @@ def save_data(
     p = Path(path)
     declarations = None
     level = None
+    session_tz = None
     # One name on its own is one table, not its letters.
     names = [extra_tables] if isinstance(extra_tables, str) else extra_tables
     extra = list(dict.fromkeys(names))
@@ -742,6 +765,7 @@ def save_data(
             config = result.config
         declarations = result.declarations
         level = result.level
+        session_tz = result.session_tz
         frames = {
             **result.tables(),
             **{name: getattr(result, name)() for name in extra},
@@ -763,6 +787,7 @@ def save_data(
         config=config if isinstance(config, PipelineConfig) else None,
         declarations=declarations,
         level=level,
+        session_tz=session_tz,
     )
 
     if writer is None:
@@ -861,6 +886,11 @@ def load_result(path: str | Path, *, source: Any = None) -> PipelineResult:
     :meth:`~ob_analytics.pipeline.PipelineResult.queue` (at the touch)
     return them without building them again.
 
+    The run's session time zone
+    (:attr:`~ob_analytics.pipeline.PipelineResult.session_tz`) comes back as
+    the Parquet files record it.  A folder written by an older version, or by
+    a run whose source knows no zone, gives ``None``.
+
     The run's declarations (:attr:`PipelineResult.declarations`) come back
     too.  A folder written by an older version does not record them; it gets
     those of the capture record ``ob-analytics process`` keeps beside the
@@ -909,6 +939,7 @@ def load_result(path: str | Path, *, source: Any = None) -> PipelineResult:
         config=saved_config(p, data),
         level=_saved_level(p, data),
         declarations=_saved_declarations(p, source),
+        session_tz=recorded_session_tz(p),
     )
     for name, key in _SAVABLE_TABLES.items():
         if name in data:
@@ -948,6 +979,27 @@ def recorded_level(path: Path) -> Level | None:
     except (ValueError, UnicodeDecodeError) as exc:
         warn_at_caller(
             f"{file}: the saved level cannot be read by this version ({exc}); "
+            "ignoring the saved value.",
+            UserWarning,
+        )
+        return None
+
+
+def recorded_session_tz(path: Path) -> str | None:
+    """The session time zone the saved run in *path* recorded, or ``None``.
+
+    ``None`` when no table file records a zone, or the one recorded is not a
+    zone this machine knows; the second case warns.
+    """
+    found = _recorded(path, SESSION_TZ_KEY)
+    if found is None:
+        return None
+    file, raw = found
+    try:
+        return checked_session_tz(raw.decode())
+    except (ValueError, UnicodeDecodeError) as exc:
+        warn_at_caller(
+            f"{file}: the saved session time zone cannot be read ({exc}); "
             "ignoring the saved value.",
             UserWarning,
         )

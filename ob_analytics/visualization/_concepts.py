@@ -77,6 +77,10 @@ class Scene:
         a summary row, else the whole summary.
     focus : FocusWindow
         The price band the clipped faces share.
+    session_tz : str or None
+        The time zone of the run's trading session
+        (:attr:`~ob_analytics.pipeline.PipelineResult.session_tz`), or
+        ``None`` when the source knows none.
     build_lifecycles, build_queue : callable
         Return the run's lifecycles and touch queue in display units.  The
         gallery reads them from the result's own accessors, so a table the
@@ -101,6 +105,7 @@ class Scene:
     summary_start: pd.Timestamp
     summary_end: pd.Timestamp
     focus: _data.FocusWindow
+    session_tz: str | None
     build_lifecycles: Callable[[], pd.DataFrame] = field(repr=False, compare=False)
     build_queue: Callable[[], pd.DataFrame] = field(repr=False, compare=False)
     build_overlay: Callable[[], dict[str, pd.DataFrame]] = field(
@@ -431,6 +436,7 @@ def _time_of_day(s: Scene) -> Binding:
         depth_summary=s.depth_summary,
         trades=s.trades,
         depth=s.depth,
+        tz=s.session_tz or "UTC",
     )
 
 
@@ -800,10 +806,9 @@ CONCEPTS: tuple[Concept, ...] = (
         "changes per second in each 30-minute window, compared across the "
         "days. The line is the median day, the dark band the middle half of "
         "the days and the light band the lowest to the highest. The hours "
-        "are UTC: the gallery does not know the venue's zone, so an equity "
-        "session is shifted and moves by an hour at each daylight-saving "
-        "change. Draw it with prepare.time_of_day(..., "
-        'tz="America/New_York") for exchange time.',
+        "are on the clock of the run's session time zone when the source "
+        "records one, such as LOBSTER or a Databento equity file, and on the "
+        "UTC clock otherwise; the chart names its clock.",
     ),
     Concept(
         "order_lifetime",

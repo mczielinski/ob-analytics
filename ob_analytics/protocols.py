@@ -446,8 +446,10 @@ class RunContext:
         The venue's local time zone for a session-relative feed (LOBSTER),
         used to place its seconds-after-midnight on the shared UTC clock.
         ``None`` lets the loader use its own default
-        (``ob_analytics.lobster.LOBSTER_DEFAULT_TZ``).  Ignored by venues that
-        already carry an absolute clock (Bitstamp, CCXT).
+        (``ob_analytics.lobster.LOBSTER_DEFAULT_TZ``).  The result records
+        the zone the loader used as
+        :attr:`~ob_analytics.pipeline.PipelineResult.session_tz`.  Ignored by
+        venues that already carry an absolute clock (Bitstamp, CCXT).
     symbol : str, optional
         The instrument this run covers (e.g. ``"BTC/USD"``).  When supplied,
         loaders tag each row with an optional ``symbol`` column so cross-venue
@@ -471,7 +473,21 @@ class EventLoader(Protocol):
 
     The returned DataFrame must contain at least the columns required by
     ``ob_analytics.schemas.validate_events_df``.
+
+    Attributes
+    ----------
+    session_tz : str or None
+        The IANA time zone of the venue's trading session, such as
+        ``"America/New_York"``, or ``None`` when the loader knows no zone.
+        Every loader sets it, ``None`` included.  The pipeline reads it once
+        :meth:`load` returns and records it as
+        :attr:`~ob_analytics.pipeline.PipelineResult.session_tz`.
     """
+
+    @property
+    def session_tz(self) -> str | None:
+        """The IANA time zone of the venue's trading session, or ``None``."""
+        ...
 
     def load(self, path: Any) -> pd.DataFrame:
         """Load events from *path* and return a DataFrame.
@@ -559,7 +575,18 @@ class DepthLoader(Protocol):
       integer lots (× ``lot_size`` for the base asset) after the update (``0``
       removes the level); *not* a signed delta
     * ``direction``  — categorical ``bid``/``ask``
+
+    Attributes
+    ----------
+    session_tz : str or None
+        The IANA time zone of the venue's trading session, or ``None``, as for
+        :class:`EventLoader`.
     """
+
+    @property
+    def session_tz(self) -> str | None:
+        """The IANA time zone of the venue's trading session, or ``None``."""
+        ...
 
     def load(self, path: Any) -> pd.DataFrame:
         """Load a price-level depth stream from *path* and return the frame.

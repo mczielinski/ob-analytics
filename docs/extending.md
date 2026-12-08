@@ -51,6 +51,10 @@ from settings of that class or from `None` for the defaults (see
   loader (`EventLoader` for L3, `DepthLoader` for L2) and a trade reader
   (`TradeReader`). The pipeline calls them once for each run, with that run's
   config and `RunContext`, so a source keeps nothing from one run to the next.
+  Each loader declares a `session_tz` attribute: the IANA time zone of the
+  venue's trading session, or `None` when it knows none. The run records it
+  as `PipelineResult.session_tz`, and a loader without it is refused with a
+  `TypeError` before the run reads anything.
   Three more capabilities are optional, each its own small protocol:
   `SupportsWriter` (`create_writer`, a writer in the venue's own format),
   `SupportsComputeDepth` (`compute_depth`, depth the venue ships, as LOBSTER
@@ -89,6 +93,10 @@ class CoinbaseLoader:
 
     def __init__(self, config: PipelineConfig) -> None:
         self.config = config
+        # The venue's session time zone, or None: Coinbase trades all day
+        # on the UTC clock.  A venue with a local session, such as a US
+        # equity exchange, gives its IANA zone ("America/New_York").
+        self.session_tz: str | None = None
 
     def load(self, path: Any) -> pd.DataFrame:
         # Parse the venue feed into the canonical event columns (listed
