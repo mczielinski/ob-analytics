@@ -57,6 +57,7 @@ from ob_analytics.visualization._palette import iceberg_opacity
 from ob_analytics.visualization._thinning import (
     SERIES_BINS,
     Thinned,
+    break_at_gaps,
     join_thinned,
     thin_frame,
     thin_payload,
@@ -755,6 +756,11 @@ def prepare_trade_tape_l2_data(
         what="mid-line points",
     )
     thinned = join_thinned(tape_thinned, mid_thinned)
+    mid_line = break_at_gaps(
+        mid_line,
+        clock=_clock_between(start_time, end_time, filtered, spread),
+        held=True,
+    )
 
     y_range = padded_range(
         price_y_range(filtered["price"]) if not filtered.empty else None
@@ -919,6 +925,9 @@ def prepare_depth_heatmap_data(
             "timestamp",
             ["midprice", "best_bid_price", "best_ask_price"],
             time_bins,
+        )
+        spread = break_at_gaps(
+            spread, clock=_clock_between(start_time, end_time, depth), held=True
         )
 
     if trades is not None:
@@ -1113,6 +1122,93 @@ def prepare_hidden_liquidity_overlay(
         "iceberg_refills": iceberg_refills,
         "hidden_trades": _clip(hidden, "price"),
     }
+
+
+def overlay_in_window(
+    overlay: Mapping[str, pd.DataFrame],
+    *,
+    start_time: pd.Timestamp | None = None,
+    end_time: pd.Timestamp | None = None,
+    price_from: float | None = None,
+    price_to: float | None = None,
+    time_bins: int | None = SERIES_BINS,
+) -> tuple[dict[str, pd.DataFrame], Thinned | None]:
+    """The hidden-liquidity overlay of a run, cut to the window one face draws.
+
+    *overlay* is what :func:`prepare_hidden_liquidity_overlay` returns for
+    the whole run.  It is cut to the times and prices the face draws, so the
+    marks cover the whole time axis of the face and stop only where the face
+    does.  A bound that is ``None`` is open.  An iceberg with fewer than two
+    slices left in the window loses its line.
+
+    Of the refills of one side, and of the hidden trades, that fall on the
+    same spot of the screen, the largest is kept (:func:`thin_points` over
+    *time_bins* time steps), so a long run does not cover the face with
+    marks.  The lines are not thinned.
+
+    Returns the overlay, with the same keys, and how the marks were thinned
+    (``None`` when none was left out).  An empty *overlay* comes back empty.
+    """
+    if not overlay:
+        return {}, None
+
+    def clip(df: pd.DataFrame) -> pd.DataFrame:
+        if start_time is not None:
+            df = df[df["timestamp"] >= start_time]
+        if end_time is not None:
+            df = df[df["timestamp"] <= end_time]
+        if price_from is not None:
+            df = df[df["price"] >= price_from]
+        if price_to is not None:
+            df = df[df["price"] <= price_to]
+        return df
+
+    lines = clip(overlay["iceberg_lines"])
+    lines = lines[lines.groupby("iceberg")["slice"].transform("size") >= 2]
+    refills, refills_thinned = _largest_marks(
+        clip(overlay["iceberg_refills"]), ["direction"], time_bins, "iceberg refills"
+    )
+    hidden, hidden_thinned = _largest_marks(
+        clip(overlay["hidden_trades"]), [], time_bins, "hidden-order trades"
+    )
+    cut = {"iceberg_lines": lines, "iceberg_refills": refills, "hidden_trades": hidden}
+    return cut, join_thinned(refills_thinned, hidden_thinned)
+
+
+def _largest_marks(
+    marks: pd.DataFrame, by: list[str], time_bins: int | None, what: str
+) -> tuple[pd.DataFrame, Thinned | None]:
+    """Of the *marks* on one spot of the screen, the one with the largest ``volume``.
+
+    A table with no ``volume`` column comes back whole.
+    """
+    if "volume" not in marks.columns:
+        return marks, None
+    return thin_points(
+        marks, y="price", by=by, size="volume", bins=time_bins, what=what
+    )
+
+
+def _clock_between(
+    start_time: pd.Timestamp | None,
+    end_time: pd.Timestamp | None,
+    *tables: pd.DataFrame | None,
+) -> pd.Series:
+    """The times of *tables* from *start_time* to *end_time*, as one series.
+
+    This is the clock a face hands to :func:`break_at_gaps` for a line that
+    holds only some of the samples of its tables.  A table that is ``None``
+    is left out, and a bound that is ``None`` is open.
+    """
+    times = [table["timestamp"] for table in tables if table is not None]
+    if not times:
+        return pd.Series([], dtype="datetime64[ns]")
+    clock = pd.concat(times, ignore_index=True)
+    if start_time is not None:
+        clock = clock[clock >= start_time]
+    if end_time is not None:
+        clock = clock[clock <= end_time]
+    return clock
 
 
 ACTIVITY_TIME_BINS = 240
@@ -1741,6 +1837,12 @@ def prepare_spread_data(
     at the end of the last window, so the last window is drawn its full
     length.  With no readable quote, ``too_few`` says so and the face draws
     that message in place of the line.
+
+    Where the depth summary has no row for much longer than usual, as while
+    a market is closed, the line and the band stop at the last quote before
+    the gap and start again after it (:func:`break_at_gaps`).  In the gap
+    ``spread`` is missing and the band has no height: a filled band cannot
+    hold a missing value in every backend.
     """
     from ob_analytics.depth import quoted_spread
 
@@ -1788,6 +1890,18 @@ def prepare_spread_data(
                 "The band is its range."
             ),
         )
+    windowed_keys = [] if payload["window"] is None else ["spread_min", "spread_max"]
+    lines = break_at_gaps(
+        pd.DataFrame(
+            {key: payload[key] for key in ("timestamp", "spread", *windowed_keys)}
+        ),
+        clock=win["timestamp"],
+        held=payload["window"] is None,
+        window=payload["window"],
+    )
+    payload["timestamp"] = lines["timestamp"]
+    payload["spread"] = lines["spread"].to_numpy(dtype=float)
+    payload.update({key: lines[key].fillna(0.0).to_numpy() for key in windowed_keys})
     highest = payload["spread_max"]
     top = float(np.nanmax(payload["spread"] if highest is None else highest))
     payload["y_range"] = (0.0, top * 1.08 if top > 0 else 1.0)
@@ -2255,6 +2369,9 @@ def prepare_l1_ticker_data(
         level lines with a break at each change (:func:`_held_segments`).
         ``clipped`` lists where a quote leaves the price axis
         (:func:`_clipped_quotes`), and ``notice`` says so when it does.
+        Where the table has no row for much longer than usual, as while a
+        market is closed, each line stops at the last row before the gap and
+        starts again at the first row after it (:func:`break_at_gaps`).
     """
     resolve_level("l1_ticker", level)
     tz = getattr(l1["timestamp"].dtype, "tz", None)
@@ -2302,6 +2419,14 @@ def prepare_l1_ticker_data(
         "y_range": _l1_y_range(win),
     }
     payload = thin_payload(payload, time_bins)
+    series = ["best_bid_price", "best_ask_price", "last_price"]
+    lines = break_at_gaps(
+        pd.DataFrame({key: payload[key] for key in ("timestamp", *series)}),
+        clock=win["timestamp"],
+        held=True,
+    )
+    payload["timestamp"] = lines["timestamp"]
+    payload.update({key: lines[key].to_numpy(dtype=float) for key in series})
     payload["last_held_time"], payload["last_held_price"] = _held_segments(
         payload["timestamp"], payload["last_price"]
     )
@@ -3187,6 +3312,8 @@ def prepare_trade_tape_l3_data(
     its lowest and highest value in each step.  ``None`` keeps every trade.
     The payload's ``thinned`` says how many trades were kept, and ``dense``
     is true when the tape was thinned, so the spans are drawn fainter.
+    The mid line breaks where the gap between two trades is much longer than
+    usual, as while a market is closed (:func:`break_at_gaps`).
     """
     from ob_analytics.analytics import maker_resting_times
 
@@ -3220,6 +3347,7 @@ def prepare_trade_tape_l3_data(
         time_bins,
         what="mid-line points",
     )
+    mid_line = break_at_gaps(mid_line)
     thinned = join_thinned(tape_thinned, mid_thinned)
     buys = tr[tr["direction"] == "buy"]
     sells = tr[tr["direction"] == "sell"]
@@ -4420,7 +4548,10 @@ def prepare_vpin_data(
     Each bucket is drawn as a bar from its ``timestamp_start`` to its
     ``timestamp_end``, so a bar is as wide as the time the bucket took to
     fill and no two bars overlap.  A bucket that filled in a single instant
-    has no width, so it is drawn as a thin line.  ``threshold_label`` names
+    has no width, so it is drawn as a thin line.  ``rolling`` is the rolling
+    average as a line with a point at each bucket's end, broken where the
+    gap between two buckets is much longer than usual
+    (:func:`_vpin_rolling_line`).  ``threshold_label`` names
     the *threshold* line in the legend.  The payload's ``note`` says how to
     read the bars and the line, and, when ``bucket_volume="fit"`` sized the
     buckets from the total volume, how big they are.  The gallery shows it
@@ -4461,11 +4592,27 @@ def prepare_vpin_data(
             )
     return {
         "vpin_df": vpin_df,
+        "rolling": _vpin_rolling_line(vpin_df),
         "threshold": threshold,
         "threshold_label": f"Alert level {threshold:g} (rule of thumb)",
         "note": " ".join(filter(None, (_vpin_note(vpin_result), reading))),
         "too_few": too_few,
     }
+
+
+def _vpin_rolling_line(vpin_df: pd.DataFrame) -> pd.DataFrame | None:
+    """The rolling VPIN as a line: ``timestamp`` (a bucket's end) and ``vpin_avg``.
+
+    The line breaks where the gap between the ends of two buckets is much
+    longer than usual (:func:`break_at_gaps`).  ``None`` when the table has
+    no ``vpin_avg`` column.
+    """
+    if "vpin_avg" not in vpin_df.columns:
+        return None
+    line = vpin_df[["timestamp_end", "vpin_avg"]].rename(
+        columns={"timestamp_end": "timestamp"}
+    )
+    return break_at_gaps(line.sort_values("timestamp", kind="stable"))
 
 
 def _vpin_note(vpin_result: VpinResult) -> str:
@@ -4850,6 +4997,19 @@ def _band_range(*series: np.ndarray, floor: float = 3.0) -> tuple[float, float] 
     return low - margin, high + margin
 
 
+def _trade_price_line(trades: pd.DataFrame | None) -> pd.DataFrame | None:
+    """The ``timestamp`` and ``price`` of *trades* as a line with a break at each long gap.
+
+    The line breaks where the gap between two trades is much longer than
+    usual, as while a market is closed (:func:`break_at_gaps`).  *trades*
+    comes back as it is when it is ``None`` or has no ``price`` column.
+    """
+    if trades is None or "price" not in trades.columns:
+        return trades
+    line = trades[["timestamp", "price"]].sort_values("timestamp", kind="stable")
+    return break_at_gaps(line)
+
+
 def prepare_trade_imbalance_data(
     imbalance_df: pd.DataFrame,
     trades: pd.DataFrame | None = None,
@@ -4873,6 +5033,8 @@ def prepare_trade_imbalance_data(
     is the median time between windows before any are left out, so a bar
     stays as wide as its window; it is ``None`` for fewer than two windows.
     ``buy_label`` and ``sell_label`` name the two bar colours in the legend.
+    ``trades`` holds the ``timestamp`` and ``price`` of *trades* for the
+    price line, with a break at each long gap (:func:`_trade_price_line`).
     """
     resolve_level("trade_imbalance", level)
     bar_gap = (
@@ -4898,7 +5060,7 @@ def prepare_trade_imbalance_data(
         imbalance_df = imbalance_df[enough]
     return {
         "imbalance_df": imbalance_df,
-        "trades": trades,
+        "trades": _trade_price_line(trades),
         "notice": notice,
         "too_few": too_few,
         "bar_gap": bar_gap,
@@ -5268,20 +5430,65 @@ def _kyle_influence_note(reg_df: pd.DataFrame, lambda_: float) -> str:
     )
 
 
+LOBSTER_HIDDEN_EXECUTION = 5
+"""The ``raw_event_type`` LOBSTER gives an execution against a hidden order."""
+
+
+def _feed_marked_hidden(events: pd.DataFrame) -> pd.DataFrame:
+    """The events the feed itself marks as executions against hidden orders.
+
+    Only LOBSTER marks them (:data:`LOBSTER_HIDDEN_EXECUTION`).  Empty for
+    any other feed, whose ``raw_event_type`` holds other codes or none.
+    """
+    if "raw_event_type" not in events.columns:
+        return events.iloc[:0]
+    codes = pd.to_numeric(events["raw_event_type"].astype(object), errors="coerce")
+    return events[codes == LOBSTER_HIDDEN_EXECUTION].copy()
+
+
+def _resting_side(hidden_trades: pd.DataFrame) -> pd.DataFrame:
+    """*hidden_trades* with ``direction`` as the side of the resting hidden order.
+
+    A trade's ``direction`` is its aggressor side.  A buy lifted a hidden
+    ask and a sell hit a hidden bid.  A trade with no known aggressor side
+    gets no side.
+    """
+    if "direction" not in hidden_trades.columns:
+        return hidden_trades.copy()
+    side = hidden_trades["direction"].astype(object).map({"buy": "ask", "sell": "bid"})
+    return hidden_trades.assign(direction=side)
+
+
 def prepare_hidden_executions_data(
     events: pd.DataFrame,
     trades: pd.DataFrame,
     start_time: pd.Timestamp | None = None,
     end_time: pd.Timestamp | None = None,
     *,
+    hidden_trades: pd.DataFrame | None = None,
     level: Level | str | None = _UNSET,
     time_bins: int | None = SERIES_BINS,
 ) -> dict[str, Any]:
     """Prepare data for a hidden-executions overlay chart.
 
-    Shows hidden execution volume (``raw_event_type == 5``) scattered
-    over the trade price time series.  Degrades to an empty plot with a
-    message when no hidden execution data is present.
+    Shows executions against hidden orders scattered over the trade price
+    line.  Which executions those are depends on *hidden_trades*:
+
+    * With *hidden_trades*, the ``table`` of
+      :func:`~ob_analytics.hidden_liquidity.hidden_trades` in the units of
+      *trades*, they are the trades that printed inside the visible spread.
+      They are the trades the depth heatmap marks with stars, so the two
+      plots show the same trades.  The table needs ``timestamp``, ``price``
+      and ``volume`` columns.
+    * Without it, they are the executions the feed itself marks as hidden.
+      Only LOBSTER marks them.
+
+    When there is none to draw, the payload's ``none_text`` says so in
+    words, and the face draws the trade price line alone with that message.
+    ``source`` is ``"inside_spread"`` or ``"feed"``.
+
+    The trade price line breaks where the gap between two trades is much
+    longer than usual, as while a market is closed (:func:`break_at_gaps`).
 
     A long run is thinned to *time_bins* time steps: the trade price line
     keeps its lowest and highest price in each step (:func:`thin_frame`),
@@ -5295,16 +5502,17 @@ def prepare_hidden_executions_data(
     colours by side and does not encode volume twice.
     """
     resolve_level("hidden_executions", level)
-    has_hidden = (
-        "raw_event_type" in events.columns
-        and events["raw_event_type"].notna().any()
-        and (events["raw_event_type"] == 5).any()
-    )
-
-    if has_hidden:
-        hidden = events[events["raw_event_type"] == 5].copy()
+    if hidden_trades is not None:
+        source = "inside_spread"
+        hidden = _resting_side(hidden_trades)
+        none_text = "No trade printed inside the spread\nin this window"
     else:
-        hidden = pd.DataFrame(columns=events.columns)
+        source = "feed"
+        hidden = _feed_marked_hidden(events)
+        none_text = "This feed does not mark executions\nagainst hidden orders"
+        if not hidden.empty:
+            none_text = "No execution against a hidden order\nin this window"
+    has_hidden = not hidden.empty
 
     start_time, end_time = _default_start_end(trades, start_time, end_time)
     trades_f = trades[
@@ -5341,9 +5549,11 @@ def prepare_hidden_executions_data(
         )
 
     return {
-        "trades": trades_f,
+        "trades": break_at_gaps(trades_f),
         "hidden": hidden,
         "has_hidden": has_hidden and not hidden.empty,
+        "source": source,
+        "none_text": none_text,
         "y_range": y_range,
         "thinned": join_thinned(trades_thinned, hidden_thinned),
         "marker_area": normalized_marker_areas(hidden["volume"])

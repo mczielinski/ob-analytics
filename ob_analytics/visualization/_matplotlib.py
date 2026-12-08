@@ -2255,12 +2255,15 @@ def mpl_vpin(
     instant = vpin_df[vpin_df["timestamp_end"] == vpin_df["timestamp_start"]]
     ax.vlines(instant["timestamp_end"], 0, instant["vpin"], color=pal.series, lw=1)
 
-    if "vpin_avg" in vpin_df.columns:
+    rolling = data["rolling"]
+    if rolling is not None:
         ax.plot(
-            vpin_df["timestamp_end"],
-            vpin_df["vpin_avg"],
+            rolling["timestamp"],
+            rolling["vpin_avg"],
             color=pal.emphasis,
             linewidth=2,
+            marker="o",
+            markersize=3,
             label="VPIN (rolling avg)",
         )
 
@@ -2272,12 +2275,12 @@ def mpl_vpin(
         label=data["threshold_label"],
     )
 
-    if "vpin_avg" in vpin_df.columns:
-        above = vpin_df["vpin_avg"] >= threshold
+    if rolling is not None:
+        above = rolling["vpin_avg"] >= threshold
         ax.fill_between(
-            vpin_df["timestamp_end"],
+            rolling["timestamp"],
             threshold,
-            vpin_df["vpin_avg"],
+            rolling["vpin_avg"],
             where=above,
             color=pal.emphasis,
             alpha=0.15,
@@ -2693,12 +2696,8 @@ def mpl_hidden_executions(
     if has_hidden and not hidden.empty:
         ax.set_title("Hidden Order Executions")
     else:
-        ax.set_title("Hidden Order Executions (no hidden execution data)")
-        _draw_notice(
-            ax,
-            "No hidden execution events\n(raw_event_type == 5)\nin this dataset",
-            pal,
-        )
+        ax.set_title("Hidden Order Executions (none to draw)")
+        _draw_notice(ax, data["none_text"], pal)
 
     ax.set_xlabel("Time")
     ax.set_ylabel("Price")

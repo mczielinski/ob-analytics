@@ -3029,12 +3029,14 @@ def plotly_vpin(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
             )
         )
 
-    if "vpin_avg" in vpin_df.columns:
+    rolling = data["rolling"]
+    if rolling is not None:
         fig.add_trace(
             go.Scatter(
-                x=vpin_df["timestamp_end"],
-                y=vpin_df["vpin_avg"],
-                mode="lines",
+                x=rolling["timestamp"],
+                y=rolling["vpin_avg"],
+                mode="lines+markers",
+                marker={"size": 4},
                 line={"color": pal.emphasis, "width": 2.5},
                 name="VPIN (rolling avg)",
             )
@@ -3403,7 +3405,7 @@ def plotly_hidden_executions(data: dict, *, theme: PlotTheme = DEFAULT_THEME) ->
     title = (
         "Hidden Order Executions"
         if has_hidden
-        else "Hidden Order Executions (no hidden execution data)"
+        else "Hidden Order Executions (none to draw)"
     )
     fig = _base_figure(go, theme, title=title)
 
@@ -3474,7 +3476,7 @@ def plotly_hidden_executions(data: dict, *, theme: PlotTheme = DEFAULT_THEME) ->
         )
 
     if not has_hidden:
-        _add_notice(fig, "No hidden execution events (raw_event_type == 5)", pal)
+        _add_notice(fig, data["none_text"].replace("\n", " "), pal)
 
     fig.update_xaxes(title_text="Time")
     fig.update_yaxes(title_text="Price")
