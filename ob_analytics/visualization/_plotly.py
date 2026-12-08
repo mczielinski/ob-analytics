@@ -2079,17 +2079,27 @@ def _plotly_l1_card(data: dict, theme: PlotTheme) -> Any:
 
 @renders("book_signals", None)
 def plotly_book_signals(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
-    """Predictive touch signals: micro-price vs mid, with an OBI strip.
+    """Predictive touch signals: micro-price vs mid, over an OBI panel.
 
-    Micro-price vs mid (over the spread ribbon) on the price axis; the
-    order-book-imbalance strip -- touch OBI as green/red stepped fills from the
-    payload's ``obi_strip``, cumulative-depth OBI as a line -- on a twin
-    ``[-1, +1]`` axis behind them.
+    The upper panel holds the prices: the spread as a band between the best
+    bid and the best ask, the mid as a dotted line and the micro-price as a
+    solid line.  Its axis is the payload's ``y_axis``; a triangle at its top
+    or bottom edge marks each time in ``past_axis``, where a quote lies
+    outside it.
+
+    The lower panel holds the order book imbalance (OBI) from -1 to +1 on
+    the same time axis: the touch OBI as stepped fills from zero, from the
+    payload's ``obi_strip``, and the OBI over several levels as a line.
+    The legend sits under the panels.
     """
+    from ob_analytics.visualization._data import stepped_band
+
     pal = theme.palette
     go = _import_plotly()
     fig = _base_figure(
-        go, theme, title="Book signals — micro-price vs mid, with OBI strip"
+        go,
+        theme,
+        title="Book signals — micro-price vs mid, and order book imbalance (OBI)",
     )
     ts = data["timestamp"]
 
@@ -2106,7 +2116,7 @@ def plotly_book_signals(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
                 line={"width": 0, "shape": "hv"},
                 fill="tozeroy",
                 fillcolor=_rgba(color, 0.3),
-                name="OBI (touch)",
+                name=strip.get("label", "OBI, best quotes"),
                 legendgroup="obi",
                 showlegend=shown,
                 yaxis="y2",
@@ -2118,30 +2128,23 @@ def plotly_book_signals(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
             x=ts,
             y=data["obi_depth"],
             mode="lines",
-            line={"color": pal.imbalance, "width": 1.4},
-            name=f"OBI (depth x{data['levels']})",
+            line={"color": pal.imbalance, "width": 1.2, "shape": "hv"},
+            name=f"OBI, {data['levels']} levels",
             yaxis="y2",
         )
     )
 
+    band_x, band_y = stepped_band(ts, data["best_bid_price"], data["best_ask_price"])
     fig.add_trace(
         go.Scatter(
-            x=ts,
-            y=data["best_bid_price"],
+            x=band_x,
+            y=band_y,
             mode="lines",
-            line={"color": pal.bid, "width": 1, "shape": "hv"},
-            name="best bid",
-        )
-    )
-    fig.add_trace(
-        go.Scatter(
-            x=ts,
-            y=data["best_ask_price"],
-            mode="lines",
-            line={"color": pal.ask, "width": 1, "shape": "hv"},
-            fill="tonexty",
-            fillcolor="rgba(154,160,166,0.2)",
-            name="best ask",
+            line={"width": 0},
+            fill="toself",
+            fillcolor=_rgba(pal.spread_fill, 0.2),
+            name="spread (best bid to best ask)",
+            hoverinfo="skip",
         )
     )
     fig.add_trace(
@@ -2168,18 +2171,46 @@ def plotly_book_signals(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
         )
     )
 
-    fig.update_xaxes(title_text="Time")
-    fig.update_yaxes(title_text="Price")
-    _apply_y_range(fig, data.get("y_range"))
+    y_axis = data.get("y_axis") or data.get("y_range")
+    past = data.get("past_axis") or {}
+    shown = True
+    for side, edge, symbol in (
+        ("above", 1, "triangle-up"),
+        ("below", 0, "triangle-down"),
+    ):
+        times = past.get(side)
+        if y_axis is None or times is None or not len(times):
+            continue
+        fig.add_trace(
+            go.Scatter(
+                x=times,
+                y=np.full(len(times), y_axis[edge]),
+                mode="markers",
+                marker={"symbol": symbol, "size": 8, "color": pal.reference_line},
+                cliponaxis=False,
+                name="quote past the axis",
+                legendgroup="past",
+                showlegend=shown,
+                hoverinfo="x+name",
+            )
+        )
+        shown = False
+
     fig.update_layout(
+        xaxis={"title": {"text": "Time"}, "anchor": "y2"},
+        yaxis={"title": {"text": "Price"}, "domain": [0.36, 1.0]},
         yaxis2={
             "title": {"text": "OBI"},
-            "overlaying": "y",
-            "side": "right",
+            "domain": [0.0, 0.3],
             "range": [-1.05, 1.05],
-            "showgrid": False,
+            "tickvals": [-1, -0.5, 0, 0.5, 1],
+            "zeroline": True,
+            "zerolinecolor": pal.rule,
         },
+        legend=LEGEND_BELOW,
     )
+    if y_axis is not None:
+        fig.update_layout(yaxis={"range": list(y_axis)})
     return fig
 
 

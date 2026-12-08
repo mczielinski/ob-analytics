@@ -1052,7 +1052,6 @@ CONCEPTS: tuple[Concept, ...] = (
         for key, points in (
             ("time_series", 10_000),
             ("l1_ticker", 40_000),
-            ("book_signals", 100_000),
             ("vpin", 5_000),
             ("trade_imbalance", 10_000),
             ("transaction_costs", 10_000),
@@ -1063,6 +1062,7 @@ CONCEPTS: tuple[Concept, ...] = (
             ("roll_spread", 5_000),
         )
     ),
+    Concept("book_signals", {None: Face(_ALL, points=100_000)}),
     Concept(
         "bars",
         {None: Face(_MPL_PLOTLY, Needs(("trades",)), _bars, points=10_000)},

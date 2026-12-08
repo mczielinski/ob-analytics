@@ -153,7 +153,7 @@ def test_no_plotly_face_of_the_sample_has_an_si_axis(specs: dict) -> None:
     assert not unformatted
 
 
-@pytest.mark.parametrize("key", ["trade_imbalance", "book_signals"])
+@pytest.mark.parametrize("key", ["trade_imbalance"])
 def test_legend_is_clear_of_the_right_axis(specs: dict, key: str) -> None:
     from ob_analytics.visualization._plotly import LEGEND_BELOW
 
