@@ -36,7 +36,8 @@ class TestBokehTrades:
         fig = bokeh_trade_tape_aggregate(data)
         # The price step, and a volume stem and a marker for each trade.
         n = len(plot_trades)
-        assert drawn(fig) == {"step": n, "segment": n, "scatter": n}
+        keys = 2 + len(data["size_key"])
+        assert drawn(fig) == {"step": n, "segment": n, "scatter": n, "line": keys}
 
     def test_l2_ylabel_is_price(self, plot_trades: pd.DataFrame) -> None:
         data = prepare.trade_tape(plot_trades, level="L2")

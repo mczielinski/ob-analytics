@@ -34,6 +34,7 @@ from ob_analytics.visualization._data import (
     check_book_payload_level,
     level_alpha,
     mpl_marker_area_to_plotly_size,
+    trade_tape_layers,
 )
 from ob_analytics.visualization._palette import Palette
 from ob_analytics.visualization._theme import DEFAULT_THEME, PlotTheme
@@ -157,15 +158,19 @@ def _apply_y_range(fig: Any, y_range: tuple[float, float] | None) -> None:
         fig.y_range.start, fig.y_range.end = y_range
 
 
-def _bokeh_mid_line(fig: Any, mid_line: Any, pal: Palette) -> None:
+def _bokeh_mid_line(
+    fig: Any, mid_line: Any, pal: Palette, label: str | None = None
+) -> None:
     """Reference mid/microprice line, held constant until the next sample.
 
     "after" steps: the mid holds until the book changes; linear
     interpolation would paint a ramp between sparse samples.
     """
-    if mid_line is None or mid_line.empty:
+    if mid_line is None or not mid_line["mid"].notna().any():
         return
+    legend = {} if label is None else {"legend_label": label}
     fig.step(
+        **legend,
         x=mid_line["timestamp"],
         y=mid_line["mid"],
         mode="after",
@@ -175,7 +180,15 @@ def _bokeh_mid_line(fig: Any, mid_line: Any, pal: Palette) -> None:
     )
 
 
-def _bokeh_lollipops(fig: Any, side: Any, color: str, label: str) -> None:
+def _bokeh_lollipops(
+    fig: Any,
+    side: Any,
+    color: str,
+    label: str,
+    *,
+    stems: bool = True,
+    markers: bool = True,
+) -> None:
     """Stems (mid -> price) plus volume-sized markers for one tape side."""
     from bokeh.models import ColumnDataSource
 
@@ -189,54 +202,83 @@ def _bokeh_lollipops(fig: Any, side: Any, color: str, label: str) -> None:
             "size": mpl_marker_area_to_plotly_size(side["marker_area"].to_numpy()),
         }
     )
-    fig.segment(
-        x0="timestamp",
-        y0="mid",
-        x1="timestamp",
-        y1="price",
-        source=source,
-        line_color=color,
-        line_width=1,
-        line_alpha=0.5,
-    )
-    fig.scatter(
-        x="timestamp",
-        y="price",
-        source=source,
-        size="size",
-        fill_color=color,
-        line_color=None,
-        fill_alpha=0.9,
-        legend_label=label,
-    )
+    if stems:
+        fig.segment(
+            x0="timestamp",
+            y0="mid",
+            x1="timestamp",
+            y1="price",
+            source=source,
+            line_color=color,
+            line_width=1,
+            line_alpha=0.5,
+        )
+    if markers:
+        fig.scatter(
+            x="timestamp",
+            y="price",
+            source=source,
+            size="size",
+            fill_color=color,
+            line_color=None,
+            fill_alpha=0.9,
+            legend_label=label,
+        )
 
 
 @renders("trade_tape", L2)
 def bokeh_trade_tape_aggregate(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     """Render the L2 signed-lollipop trade tape.
 
-    Each trade is a stem from the mid line to its execution price, tipped by
-    a volume-sized marker and coloured by aggressor side.  The price axis
-    spans the full data extent (no quantile clip), so spike prints stay
-    visible.
+    Each trade is a stem from the reference line to its execution price,
+    tipped by a volume-sized marker and coloured by aggressor side.  The
+    legend says what the line is and what the marker sizes stand for; a size
+    entry is a round line end, because bokeh draws every legend marker at one
+    size.  The price axis spans the full data extent (no quantile clip), so
+    spike prints stay visible.
     """
     pal = theme.palette
     bpl = _import_bokeh()
     fig = _base_figure(
         bpl, theme, title="Trade Prices", x_axis_label="Time", y_axis_label="Price"
     )
+    sides = {
+        "buy": (data["buys"], pal.buy, "buy (lifts ask)"),
+        "sell": (data["sells"], pal.sell, "sell (hits bid)"),
+    }
 
-    _bokeh_mid_line(fig, data.get("mid_line"), pal)
-    for side, color, label in (
-        (data["buys"], pal.buy, "buy (lifts ask)"),
-        (data["sells"], pal.sell, "sell (hits bid)"),
-    ):
-        if side.empty:
-            continue
-        _bokeh_lollipops(fig, side, color, label)
+    def key(label: str, color: str, size: float) -> None:
+        fig.line(
+            x=[np.nan],
+            y=[np.nan],
+            line_color=color,
+            line_width=size,
+            line_cap="round",
+            line_dash=[1, 100],
+            line_dash_offset=-10,
+            legend_label=label,
+        )
+
+    for rows, color, label in sides.values():
+        if not rows.empty:
+            key(label, color, 8)
+    _bokeh_mid_line(fig, data.get("mid_line"), pal, data["mid_label"])
+    for label, area in data["size_key"]:
+        key(label, pal.label, float(mpl_marker_area_to_plotly_size(np.array(area))))
+
+    for rows, color, label in sides.values():
+        if not rows.empty:
+            _bokeh_lollipops(fig, rows, color, label, markers=False)
+    for side, rows in trade_tape_layers(data["buys"], data["sells"]):
+        _, color, label = sides[side]
+        _bokeh_lollipops(fig, rows, color, label, stems=False)
 
     _apply_y_range(fig, data.get("y_range"))
     _maybe_legend(fig)
+    if fig.legend:
+        legend = fig.legend[0]
+        legend.orientation = "horizontal"
+        _move_below(fig, legend)
     return fig
 
 

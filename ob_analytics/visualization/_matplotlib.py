@@ -39,6 +39,7 @@ from ob_analytics.visualization._data import (
     check_book_payload_level,
     l1_card_texts,
     level_alpha,
+    trade_tape_layers,
 )
 from ob_analytics.visualization._palette import Palette
 from ob_analytics.visualization._theme import DEFAULT_THEME, PlotTheme
@@ -211,19 +212,30 @@ def mpl_trade_tape_aggregate(
 ) -> Figure:
     """Render the L2 signed-lollipop trade tape.
 
-    Each trade is a stem from the mid line to its execution price, tipped by a
-    volume-sized marker and coloured by aggressor side.  The price axis spans
-    the full data extent (no quantile clip), so spike prints stay visible.
+    Each trade is a stem from the reference line to its execution price,
+    tipped by a volume-sized marker and coloured by aggressor side.  The
+    legend says what the line is and what the marker sizes stand for.  The
+    price axis spans the full data extent (no quantile clip), so spike prints
+    stay visible.
     """
     pal = theme.palette
     own_figure = ax is None
     fig, ax = _create_axes(ax, figsize=(10, 6))
+    colors = {"buy": pal.buy, "sell": pal.sell}
+    handles = [
+        Line2D([], [], linestyle="none", marker="o", color=color, label=label)
+        for side, color, label in (
+            ("buys", pal.buy, "buy (lifts ask)"),
+            ("sells", pal.sell, "sell (hits bid)"),
+        )
+        if not data[side].empty
+    ]
 
     mid_line = data.get("mid_line")
-    if mid_line is not None and not mid_line.empty:
+    if mid_line is not None and mid_line["mid"].notna().any():
         # The mid holds until the book changes; steps-post avoids painting a
         # diagonal ramp between sparse samples that never existed.
-        ax.plot(
+        handles += ax.plot(
             mdates.date2num(mid_line["timestamp"]),
             mid_line["mid"].to_numpy(),
             color=pal.reference_line,
@@ -231,18 +243,26 @@ def mpl_trade_tape_aggregate(
             alpha=0.8,
             zorder=1,
             drawstyle="steps-post",
+            label=data["mid_label"],
         )
 
-    any_pts = False
-    for side, color, label in (
-        (data["buys"], pal.buy, "buy (lifts ask)"),
-        (data["sells"], pal.sell, "sell (hits bid)"),
-    ):
-        if side.empty:
-            continue
-        any_pts = True
-        _draw_lollipops(ax, side, color, label)
+    for side, rows in trade_tape_layers(data["buys"], data["sells"]):
+        _draw_lollipops(ax, rows, colors[side], "_nolegend_")
 
+    handles += [
+        Line2D(
+            [],
+            [],
+            linestyle="none",
+            marker="o",
+            markersize=area**0.5,
+            color=pal.label,
+            label=label,
+        )
+        for label, area in data["size_key"]
+    ]
+
+    ax.set_title("Trade Prices")
     ax.set_xlabel("Time")
     ax.set_ylabel("Price")
     y_range = data.get("y_range")
@@ -250,8 +270,15 @@ def mpl_trade_tape_aggregate(
         ax.set_ylim(y_range)
     format_time_axis(ax)
     ax.grid(True)
-    if any_pts:
-        ax.legend(loc="upper right")
+    if handles:
+        ax.legend(
+            handles=handles,
+            loc="upper center",
+            bbox_to_anchor=(0.5, -0.12),
+            ncol=len(handles),
+            columnspacing=1.2,
+            handletextpad=0.4,
+        )
     if own_figure:
         fig.tight_layout()
     return fig
