@@ -2397,9 +2397,9 @@ def _obi_strip(
     times = pd.DatetimeIndex(timestamp).as_unit("ns")
     x = times.asi8.astype(np.float64)
     obi = np.asarray(obi, dtype=float)
-    averaged = columns is not None and len(x) > columns and bool(x[-1] > x[0])
-    if averaged:
-        assert columns is not None
+    averaged = False
+    if columns is not None and len(x) > columns and x[-1] > x[0]:
+        averaged = True
         held = np.diff(x)
         readable = np.isfinite(obi[:-1])
         area = np.concatenate(
@@ -2526,9 +2526,11 @@ def prepare_book_signals_data(
     no spread, and no part in the price range: an empty side is a price of
     0, which would stretch the axis down to zero.
 
-    ``y_range`` is the price range to show, the bulk of the readable quotes
-    (see :func:`_book_signals_y_range`), and ``y_axis`` is that range with
-    a margin, for the axis limits.  ``past_axis`` holds the times at which
+    ``y_range`` is the price range to show, the bulk of the readable quotes:
+    from the bids' 0.5th percentile to the asks' 99.5th, widened on each
+    side by half its own length, and never past the lowest bid or the
+    highest ask.  ``y_axis`` is that range with a margin, for the axis
+    limits.  ``past_axis`` holds the times at which
     a kept quote lies outside ``y_range``, for a mark at the axis edge.
 
     A long series is thinned to *time_bins* time steps by
