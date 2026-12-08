@@ -335,7 +335,7 @@ def _with_overlay(prepare: Callable[..., dict], s: Scene) -> Callable[..., dict]
 
 
 def _trade_tape_l2(s: Scene) -> Binding:
-    return _bound(_data.prepare_trade_tape_l2_data, trades=s.trades)
+    return _bound(_data.prepare_trade_tape_l2_data, trades=s.trades, spread=s.spread)
 
 
 def _trade_tape_l3(s: Scene) -> Binding:
@@ -657,7 +657,12 @@ CONCEPTS: tuple[Concept, ...] = (
     Concept(
         "trade_tape",
         {
-            L2: Face(_ALL, Needs(("trades",)), _trade_tape_l2, points=40_000),
+            L2: Face(
+                _ALL,
+                Needs(("trades",), uses=("depth_summary",)),
+                _trade_tape_l2,
+                points=40_000,
+            ),
             L3: Face(
                 _ALL,
                 Needs(("events", "trades")),
@@ -666,9 +671,12 @@ CONCEPTS: tuple[Concept, ...] = (
             ),
         },
         "Trade Tape",
-        "Executions over time. L2: price as a step line. L3: each execution "
-        "dot sits at the end of a bar tracing how long the consumed maker "
-        "order had rested; color = aggressor side.",
+        "Executions over time: each dot sits at the trade price, sized by "
+        "volume and coloured by aggressor side, with a stem to a reference "
+        "line. L2: the line is the mid, and a stem starts at the mid before "
+        "its trade; a run with no best bid and ask gets a rolling median of "
+        "trade prices instead. L3: the line is that rolling median, and a bar "
+        "traces how long the consumed maker order had rested.",
     ),
     Concept(
         "depth_heatmap",

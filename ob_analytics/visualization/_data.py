@@ -51,7 +51,7 @@ from ob_analytics.flow_toxicity import (
 from ob_analytics.protocols import Level, SequenceKind
 from ob_analytics.quality import DataQualitySummary
 from ob_analytics.schemas import depth_bins, validate_columns
-from ob_analytics.trade_sign import resolve_direction
+from ob_analytics.trade_sign import mid_before, resolve_direction
 from ob_analytics.visualization import _levels
 from ob_analytics.visualization._palette import iceberg_opacity
 from ob_analytics.visualization._thinning import (
@@ -666,35 +666,32 @@ def prepare_time_series_data(
     return {"df": df, "title": title, "y_label": y_label, "thinned": thinned}
 
 
+def _has_book_mid(spread: pd.DataFrame | None) -> bool:
+    """Whether any quote of *spread* can be read as a mid price."""
+    return (
+        spread is not None
+        and not spread.empty
+        and bool(np.isfinite(_readable_mid(spread)).any())
+    )
+
+
 def _trade_tape_mid(
     trades: pd.DataFrame,
     spread: pd.DataFrame | None,
 ) -> pd.DataFrame:
-    """Reference mid line for the trade tape, one row per trade timestamp.
+    """The value each trade's stem starts from, one row per row of *trades*.
 
-    Lollipop stems hang off a mid/microprice line.  When a *spread* frame is
-    available (``best_bid_price`` / ``best_ask_price``), the anchor is the true
-    ``(bid + ask) / 2`` sampled as-of each trade, from the quotes that can be
-    read as a price (:func:`~ob_analytics.depth.readable_quotes`).  Otherwise
-    the tape is self-contained and the anchor is a rolling-median proxy of the
-    trade price itself -- a smooth spine that still lets buys sit above and
-    sells below without pretending to be the book mid.
+    With a *spread* frame (``best_bid_price`` / ``best_ask_price``) that holds
+    a readable quote, this is the mid each trade arrived into
+    (:func:`~ob_analytics.trade_sign.mid_before`): the last readable mid
+    strictly before the trade, so a trade does not move the mid it is compared
+    with.  A trade with no quote before it gets ``NaN``.  Without such a frame
+    it is a rolling median of the trade prices, which is not the mid.
     """
     out = trades[["timestamp"]].copy()
-    if spread is not None and not spread.empty:
-        sp = spread[["timestamp", "best_bid_price", "best_ask_price"]].dropna()
-        sp = sp.assign(mid=_readable_mid(sp)).dropna(subset=["mid"])
-        if not sp.empty:
-            sp = sp.sort_values("timestamp", kind="stable")
-            merged = pd.merge_asof(
-                out.sort_values("timestamp", kind="stable"),
-                sp[["timestamp", "mid"]],
-                on="timestamp",
-                direction="nearest",
-            )
-            out["mid"] = merged.set_index(out.sort_values("timestamp").index)["mid"]
-            if out["mid"].notna().any():
-                return out
+    if spread is not None and _has_book_mid(spread):
+        out["mid"] = mid_before(trades, spread, context="trade_tape")
+        return out
     n = len(out)
     window = max(3, min(21, n // 5 or 1))
     out["mid"] = (
@@ -704,6 +701,83 @@ def _trade_tape_mid(
         .to_numpy()
     )
     return out
+
+
+def _book_mid_line(
+    spread: pd.DataFrame,
+    start_time: pd.Timestamp,
+    end_time: pd.Timestamp,
+) -> pd.DataFrame:
+    """The mid of the book from *start_time* to *end_time*, to draw as steps.
+
+    One row where the mid changes, starting with the mid standing at
+    *start_time* and ending at *end_time*.  A quote that cannot be read as a
+    price (:func:`~ob_analytics.depth.readable_quotes`) is skipped, so the
+    line holds the last readable mid, as the stems do.
+    """
+    quotes = spread.assign(mid=_readable_mid(spread))[["timestamp", "mid"]]
+    quotes = quotes.dropna().sort_values("timestamp", kind="stable")
+    times = quotes["timestamp"]
+    line = pd.concat(
+        [
+            quotes[times < start_time].tail(1).assign(timestamp=start_time),
+            quotes[(times >= start_time) & (times <= end_time)],
+        ]
+    )
+    if not line.empty and line["timestamp"].iloc[-1] < end_time:
+        line = pd.concat([line, line.tail(1).assign(timestamp=end_time)])
+    line = line.reset_index(drop=True)
+    changed = line["mid"] != line["mid"].shift()
+    changed.iloc[-1:] = True
+    return line[changed]
+
+
+def _trade_size_key(volume: pd.Series) -> list[tuple[str, float]]:
+    """Legend entries for the marker sizes of :func:`lollipop_marker_areas`.
+
+    Up to three ``(label, marker area)`` pairs, smallest first.  The largest
+    marker stands for every trade at or above the 95th percentile of *volume*.
+    """
+    arr = np.asarray(volume, dtype=float)
+    arr = arr[np.isfinite(arr)]
+    if arr.size == 0:
+        return []
+    top = float(np.quantile(arr, 0.95))
+    if not top > 0:
+        return []
+    step = 10.0 ** (math.floor(math.log10(top)) - 1)
+    rounded = (float(f"{q:.2g}") for q in np.quantile(arr, [0.1, 0.5]))
+    smaller = [value for value in rounded if 0 < value < top]
+    areas = lollipop_marker_areas(np.array([*smaller, top]), ref_quantile=1.0)
+    capped = bool(arr.max() > top)
+    shown = math.ceil(top / step - 1e-9) * step if capped else float(f"{top:.2g}")
+    key = [("size ≥ " if capped else "size ", shown, float(areas[-1]))]
+    for value, area in zip(reversed(smaller), reversed(areas[:-1]), strict=True):
+        if key[0][2] - area >= 8.0:
+            key.insert(0, ("size ", value, float(area)))
+    return [
+        (prefix + f"{value:,.10f}".rstrip("0").rstrip("."), area)
+        for prefix, value, area in key
+    ]
+
+
+def trade_tape_layers(
+    buys: pd.DataFrame, sells: pd.DataFrame, batches: int = 8
+) -> list[tuple[str, pd.DataFrame]]:
+    """The order to draw the markers in, so that neither side covers the other.
+
+    Each side is split into *batches* parts that run over the whole window.
+    The parts are returned as ``(side, rows)`` pairs, and the side drawn first
+    changes from one batch to the next.
+    """
+    layers: list[tuple[str, pd.DataFrame]] = []
+    for batch in range(batches):
+        pair = (("buy", buys), ("sell", sells))
+        for side, rows in pair if batch % 2 == 0 else pair[::-1]:
+            part = rows.iloc[batch::batches]
+            if not part.empty:
+                layers.append((side, part))
+    return layers
 
 
 def prepare_trade_tape_l2_data(
@@ -716,15 +790,18 @@ def prepare_trade_tape_l2_data(
 ) -> dict[str, Any]:
     """Prepare data for the L2 signed-lollipop trade tape.
 
-    Each trade is one lollipop: a stem from the mid/microprice line up to the
-    execution price (buys lift the ask, so they sit above; sells hit the bid,
-    below), tipped by a marker whose size encodes the trade volume on a
+    Each trade is one lollipop: a stem from a reference line to the execution
+    price, tipped by a marker whose size encodes the trade volume on a
     rank-3 (cube-root) scale.  The price axis is padded to the *data extent*
     within the time window -- trade prices are **never** quantile-clipped, so a
     rare spike print stays fully visible.
 
-    Pass *spread* (e.g. :func:`ob_analytics.depth.get_spread`) to anchor stems
-    on the true book mid; without it, a rolling-median price proxy is used.
+    Pass *spread* (e.g. :func:`ob_analytics.depth.get_spread`) to draw the mid
+    of the book as the line, with each stem starting at the mid the trade
+    arrived into.  Without it, or when no quote of it can be read, the line is
+    a rolling median of the trade prices, which is not the mid.  The payload's
+    ``mid_label`` says which of the two ``mid_line`` is, and ``size_key``
+    lists ``(label, marker area)`` pairs for the legend.
 
     A long tape is thinned to *time_bins* time steps: of the trades of one
     side that fall on the same spot of the screen, the largest is kept
@@ -741,19 +818,20 @@ def prepare_trade_tape_l2_data(
         filtered["price"].max() if not filtered.empty else 1.0,
     )
 
-    mid_line = _trade_tape_mid(filtered, spread)
+    mid_at_trade = _trade_tape_mid(filtered, spread)
     tape = filtered[["timestamp", "price", "volume", "direction"]].copy()
-    tape["mid"] = mid_line["mid"].to_numpy()
+    tape["mid"] = mid_at_trade["mid"].to_numpy()
     tape["marker_area"] = lollipop_marker_areas(tape["volume"])
+    from_book = _has_book_mid(spread)
+    if spread is not None and from_book and not filtered.empty:
+        mid_line = _book_mid_line(spread, start_time, end_time)
+    else:
+        mid_line = mid_at_trade.sort_values("timestamp", kind="stable")
     tape, tape_thinned = thin_points(
         tape, y="price", by=["direction"], size="volume", bins=time_bins, what="trades"
     )
     mid_line, mid_thinned = thin_frame(
-        mid_line.sort_values("timestamp", kind="stable"),
-        "timestamp",
-        ["mid"],
-        time_bins,
-        what="mid-line points",
+        mid_line, "timestamp", ["mid"], time_bins, what="reference-line points"
     )
     thinned = join_thinned(tape_thinned, mid_thinned)
     mid_line = break_at_gaps(
@@ -763,7 +841,9 @@ def prepare_trade_tape_l2_data(
     )
 
     y_range = padded_range(
-        price_y_range(filtered["price"]) if not filtered.empty else None
+        price_y_range(filtered["price"], mid_at_trade["mid"])
+        if not filtered.empty
+        else None
     )
 
     return {
@@ -772,6 +852,8 @@ def prepare_trade_tape_l2_data(
         "buys": tape[tape["direction"] == "buy"],
         "sells": tape[tape["direction"] == "sell"],
         "mid_line": mid_line,
+        "mid_label": "mid" if from_book else "rolling median of trade prices",
+        "size_key": _trade_size_key(filtered["volume"]),
         "y_range": y_range,
         "thinned": thinned,
     }

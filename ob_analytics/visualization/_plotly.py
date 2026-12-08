@@ -28,6 +28,7 @@ from ob_analytics.visualization._data import (
     l1_card_texts,
     level_alpha,
     mpl_marker_area_to_plotly_size,
+    trade_tape_layers,
 )
 from ob_analytics.visualization._palette import Palette
 from ob_analytics.visualization._theme import DEFAULT_THEME, PlotTheme
@@ -261,13 +262,35 @@ def plotly_time_series(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
 def plotly_trade_tape_aggregate(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     """Render the L2 signed-lollipop trade tape.
 
-    Each trade is a stem from the mid line to its execution price, tipped by a
-    volume-sized marker and coloured by aggressor side.  The price axis spans
-    the full data extent (no quantile clip), so spike prints stay visible.
+    Each trade is a stem from the reference line to its execution price,
+    tipped by a volume-sized marker and coloured by aggressor side.  The
+    legend says what the line is and what the marker sizes stand for.  The
+    price axis spans the full data extent (no quantile clip), so spike prints
+    stay visible.
     """
     pal = theme.palette
     go = _import_plotly()
     fig = _base_figure(go, theme, title="Trade Prices")
+    sides = {
+        "buy": (data["buys"], pal.buy, "buy (lifts ask)"),
+        "sell": (data["sells"], pal.sell, "sell (hits bid)"),
+    }
+
+    def key(label: str, color: str, size: float, group: str) -> None:
+        fig.add_trace(
+            go.Scatter(
+                x=[None],
+                y=[None],
+                mode="markers",
+                marker={"size": size, "color": color},
+                name=label,
+                legendgroup=group,
+            )
+        )
+
+    for side, (rows, color, label) in sides.items():
+        if not rows.empty:
+            key(label, color, 8, side)
 
     mid_line = data.get("mid_line")
     if mid_line is not None and not mid_line.empty:
@@ -280,19 +303,23 @@ def plotly_trade_tape_aggregate(data: dict, *, theme: PlotTheme = DEFAULT_THEME)
                 mode="lines",
                 line={"color": pal.reference_line, "width": 1, "shape": "hv"},
                 opacity=0.8,
-                name="mid",
+                name=data["mid_label"],
                 hoverinfo="skip",
             )
         )
-    for side, color, label in (
-        (data["buys"], pal.buy, "buy (lifts ask)"),
-        (data["sells"], pal.sell, "sell (hits bid)"),
-    ):
-        if side.empty:
-            continue
-        _plotly_lollipops(fig, go, side, color, label)
 
-    fig.update_xaxes(title_text="Time")
+    for label, area in data["size_key"]:
+        size = float(mpl_marker_area_to_plotly_size(np.array(area)))
+        key(label, pal.label, size, "size")
+
+    for side, (rows, color, label) in sides.items():
+        if not rows.empty:
+            _plotly_lollipops(fig, go, rows, color, label, group=side, markers=False)
+    for side, rows in trade_tape_layers(data["buys"], data["sells"]):
+        _, color, label = sides[side]
+        _plotly_lollipops(fig, go, rows, color, label, group=side, stems=False)
+
+    fig.update_xaxes(title_text="Time", type="date")
     fig.update_yaxes(title_text="Price")
     _apply_y_range(fig, data.get("y_range"))
     return fig
@@ -1388,36 +1415,57 @@ def _vstem_xy(x: Any, y0: Any, y1: Any) -> tuple[Any, Any]:
     return xs, ys
 
 
-def _plotly_lollipops(fig: Any, go: Any, side: Any, color: str, label: str) -> None:
-    """Stems (mid -> price) plus volume-sized markers for one tape side."""
-    xs, ys = _vstem_xy(side["timestamp"], side["mid"], side["price"])
-    fig.add_trace(
-        go.Scattergl(
-            x=xs,
-            y=ys,
-            mode="lines",
-            line={"color": color, "width": 1},
-            opacity=0.5,
-            name=label,
-            hoverinfo="skip",
-            showlegend=False,
+def _plotly_lollipops(
+    fig: Any,
+    go: Any,
+    side: Any,
+    color: str,
+    label: str,
+    *,
+    group: str | None = None,
+    stems: bool = True,
+    markers: bool = True,
+) -> None:
+    """Stems (reference line -> price) plus volume-sized markers for one side.
+
+    With a *group*, the traces join that legend group and add no legend entry
+    of their own.
+    """
+    if stems:
+        xs, ys = _vstem_xy(side["timestamp"], side["mid"], side["price"])
+        fig.add_trace(
+            go.Scattergl(
+                x=xs,
+                y=ys,
+                mode="lines",
+                line={"color": color, "width": 1},
+                opacity=0.5,
+                name=label,
+                legendgroup=group,
+                hoverinfo="skip",
+                showlegend=False,
+            )
         )
-    )
-    fig.add_trace(
-        go.Scattergl(
-            x=side["timestamp"],
-            y=side["price"],
-            mode="markers",
-            marker={
-                "size": mpl_marker_area_to_plotly_size(side["marker_area"].to_numpy()),
-                "color": color,
-                "opacity": 0.9,
-                "line": {"width": 0},
-            },
-            name=label,
-            hovertemplate="Time: %{x}<br>Price: %{y:.2f}<extra></extra>",
+    if markers:
+        fig.add_trace(
+            go.Scattergl(
+                x=side["timestamp"],
+                y=side["price"],
+                mode="markers",
+                marker={
+                    "size": mpl_marker_area_to_plotly_size(
+                        side["marker_area"].to_numpy()
+                    ),
+                    "color": color,
+                    "opacity": 0.9,
+                    "line": {"width": 0},
+                },
+                name=label,
+                legendgroup=group,
+                showlegend=group is None,
+                hovertemplate="Time: %{x}<br>Price: %{y:.10~g}<extra></extra>",
+            )
         )
-    )
 
 
 # Hidden-liquidity overlay (#272): iceberg refills + trades against hidden

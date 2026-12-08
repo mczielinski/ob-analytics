@@ -77,7 +77,7 @@ class TestPlotlyTrades:
         # paint a diagonal ramp between sparse samples that never existed.
         data = prepare.trade_tape(plot_trades, level="L2")
         fig = plotly_trade_tape_aggregate(data)
-        mid = next(tr for tr in fig.data if tr.name == "mid")
+        mid = next(tr for tr in fig.data if tr.name == data["mid_label"])
         assert mid.line.shape == "hv"
 
 
