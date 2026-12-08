@@ -1788,8 +1788,10 @@ def plotly_price_view(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
             x=ts,
             y=data["best_bid_price"],
             mode="lines",
-            line={"color": pal.bid, "width": 1, "shape": "hv"},
+            line={"color": pal.bid, "width": 1.1, "shape": "hv"},
+            opacity=0.9,
             name="best bid",
+            legendrank=5,
         )
     )
     fig.add_trace(
@@ -1797,10 +1799,27 @@ def plotly_price_view(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
             x=ts,
             y=data["best_ask_price"],
             mode="lines",
-            line={"color": pal.ask, "width": 1, "shape": "hv"},
+            line={"color": pal.ask, "width": 1.1, "shape": "hv"},
+            opacity=0.9,
             fill="tonexty",
-            fillcolor="rgba(154,160,166,0.25)",
+            fillcolor=_rgba(pal.spread_fill, 0.2),
             name="best ask",
+            legendrank=1,
+        )
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=[None],
+            y=[None],
+            mode="markers",
+            marker={
+                "size": 12,
+                "symbol": "square",
+                "color": _rgba(pal.spread_fill, 0.2),
+            },
+            name="spread",
+            legendrank=2,
+            hoverinfo="skip",
         )
     )
     fig.add_trace(
@@ -1810,23 +1829,25 @@ def plotly_price_view(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
             mode="lines",
             line={
                 "color": pal.reference_line,
-                "width": 1,
+                "width": 1.6,
                 "shape": "hv",
-                "dash": "dot",
+                "dash": "dash",
             },
             name="mid",
+            legendrank=3,
         )
     )
+
     fig.add_trace(
         go.Scatter(
             x=ts,
             y=data["microprice"],
             mode="lines",
-            line={"color": pal.price_line, "width": 2, "shape": "hv"},
+            line={"color": pal.price_line, "width": 1, "shape": "hv"},
             name="microprice",
+            legendrank=4,
         )
     )
-
     trades = data.get("trades")
     if trades is not None and not trades.empty:
         for side, color, label in (
@@ -1847,6 +1868,7 @@ def plotly_price_view(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
 
     fig.update_xaxes(title_text="Time")
     fig.update_yaxes(title_text="Price")
+    fig.update_layout(legend={"traceorder": "normal"})
     _apply_y_range(fig, data.get("y_range"))
     return fig
 
@@ -1950,20 +1972,36 @@ def plotly_l1_ticker(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     if len(ts) == 0:
         return _base_figure(go, theme, title="Level 1 quote (no data)")
     fig = _base_figure(
-        go, theme, title="Level 1 quote — best bid, best ask, last trade"
+        go,
+        theme,
+        title="Level 1 quote — best bid, best ask, last trade",
+        notice=data.get("notice"),
     )
-    for key, color, width, name in (
-        ("best_ask_price", pal.ask, 1, "best ask"),
-        ("last_price", pal.price_line, 2, "last trade"),
-        ("best_bid_price", pal.bid, 1, "best bid"),
+    fig.add_trace(
+        go.Scatter(
+            x=data["last_held_time"],
+            y=data["last_held_price"],
+            mode="lines",
+            line={"color": pal.price_line, "width": 4},
+            opacity=0.45,
+            connectgaps=False,
+            name="last trade",
+            legendrank=2,
+        )
+    )
+    for key, color, name, rank in (
+        ("best_ask_price", pal.ask, "best ask", 1),
+        ("best_bid_price", pal.bid, "best bid", 3),
     ):
         fig.add_trace(
             go.Scatter(
                 x=ts,
                 y=data[key],
                 mode="lines",
-                line={"color": color, "width": width, "shape": "hv"},
+                line={"color": color, "width": 1.5, "shape": "hv"},
+                opacity=0.85,
                 name=name,
+                legendrank=rank,
             )
         )
     fig.update_xaxes(title_text="Time")
@@ -1971,6 +2009,31 @@ def plotly_l1_ticker(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     y_range = data.get("y_range")
     if y_range is not None and y_range[0] < y_range[1]:
         fig.update_yaxes(range=list(y_range))
+        clipped = data["clipped"]
+        shown = False
+        for edge, symbol, y in (
+            ("high", "triangle-up", y_range[1]),
+            ("low", "triangle-down", y_range[0]),
+        ):
+            for side, color in (("ask", pal.ask), ("bid", pal.bid)):
+                marks = clipped[(clipped["edge"] == edge) & (clipped["side"] == side)]
+                if marks.empty:
+                    continue
+                fig.add_trace(
+                    go.Scatter(
+                        x=marks["timestamp"],
+                        y=[y] * len(marks),
+                        mode="markers",
+                        marker={"symbol": symbol, "size": 9, "color": color},
+                        cliponaxis=False,
+                        name="quote off the axis",
+                        legendgroup="clipped",
+                        showlegend=not shown,
+                        legendrank=4,
+                        hovertemplate=f"best {side} off the axis<extra></extra>",
+                    )
+                )
+                shown = True
     return fig
 
 
@@ -2705,52 +2768,57 @@ def plotly_book_shape(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
 
 @renders("depth_bands", L2)
 def plotly_depth_bands(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
-    """Render depth-band stacked area chart."""
+    """Depth bands: resting size over time, stacked by distance from the best price.
+
+    Asks stack upward from zero and bids downward, each from the best price
+    outward.  The values are averages over time steps, drawn as steps.
+    """
     pal = theme.palette
     go = _import_plotly()
     asks_cumsum = data["asks_cumsum"]
     bids_cumsum_neg = data["bids_cumsum_neg"]
-    asks_cols = data["asks_cols"]
-    bids_cols = data["bids_cols"]
     colors_dict = data["colors_dict"]
-    legend_entries = data["legend_entries"]
-    max_ask = data["max_ask"]
-    max_bid = data["max_bid"]
-    perc_line = data["perc_line"]
-    side_line = data["side_line"]
 
     if asks_cumsum.empty:
         return _base_figure(go, theme, title="Depth Bands (no data)")
-    fig = _base_figure(go, theme, title="Depth Bands")
+    fig = _base_figure(go, theme, title="Depth Bands", notice=data.get("notice"))
 
     def _to_rgb(c: Any) -> str:
         if isinstance(c, tuple):
             return f"rgba({int(c[0] * 255)},{int(c[1] * 255)},{int(c[2] * 255)},{c[3]:.2f})"
         return str(c)
 
-    # Fill traces carry no legend entries (2N would swamp the legend); the
-    # collapsed per-side legend is drawn from legend_entries below.  Columns
-    # are touch-first, so fill from the near-touch band (tozeroy) outward.
-    for cols, cumsum in ((asks_cols, asks_cumsum), (bids_cols, bids_cumsum_neg)):
+    # The band traces carry no legend entries; the legend is drawn from
+    # legend_entries below.  Columns run from the best price outward, so the
+    # first band fills to zero (tozeroy) and each next one to the band before.
+    # A line between bands only when the payload asks for it.
+    line = {"shape": "hv", "width": 0.3 if data["edges"] else 0, "color": pal.rule}
+    for cols, cumsum in (
+        (data["asks_cols"], asks_cumsum),
+        (data["bids_cols"], bids_cumsum_neg),
+    ):
+        previous = np.zeros(len(cumsum))
         for col in cols:
+            total = cumsum[col].to_numpy()
             fig.add_trace(
                 go.Scatter(
                     x=cumsum.index,
-                    y=cumsum[col].values,
+                    y=total,
                     mode="lines",
-                    # A black edge between bands only with perc_line.
-                    line={"width": 0.5 if perc_line else 0, "color": "black"},
+                    line=line,
                     fill="tozeroy" if col == cols[0] else "tonexty",
                     fillcolor=_to_rgb(colors_dict[col]),
                     name=str(col),
                     showlegend=False,
-                    hovertemplate=f"{col}: %{{y:.4f}}<extra></extra>",
+                    customdata=np.abs(total - previous),
+                    hovertemplate=f"{col}: %{{customdata:,.6g}}<extra></extra>",
                 )
             )
+            previous = total
 
-    # Collapsed legend: representative depths per side (touch -> far).  Hue =
-    # side, luminance = distance to touch.  Marker-only, no data on the axes.
-    for label, color in legend_entries:
+    # The legend: the payload's choice of bands.  Hue = side, luminance =
+    # distance from the best price.  Marker-only, no data on the axes.
+    for label, color in data["legend_entries"]:
         fig.add_trace(
             go.Scatter(
                 x=[None],
@@ -2763,18 +2831,22 @@ def plotly_depth_bands(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
             )
         )
 
-    if side_line:
+    if data["side_line"]:
         fig.add_hline(y=0, line_color=pal.rule, line_width=0.5)
 
-    y_range = max(max_ask, max_bid)
-    fig.update_yaxes(
-        range=[-y_range, y_range],
-        title_text="Cumulative volume (bid -/ ask +)",
-    )
+    fig.update_yaxes(title_text="Resting volume (asks above zero, bids below)")
+    if data["y_range"] is not None:
+        fig.update_yaxes(
+            range=list(data["y_range"]),
+            tickmode="array",
+            tickvals=data["y_ticks"],
+            ticktext=data["y_tick_text"],
+        )
     fig.update_xaxes(title_text="Time")
     fig.update_layout(
         legend={
-            "title_text": "depth from touch",
+            "title_text": data["legend_title"].replace("\n", "<br>"),
+            "traceorder": "normal",
             "orientation": "v",
             "yanchor": "middle",
             "y": 0.5,
@@ -3096,7 +3168,7 @@ def plotly_transaction_costs(data: dict, *, theme: PlotTheme = DEFAULT_THEME) ->
             y=band_y,
             mode="none",
             fill="toself",
-            fillcolor=_rgba(pal.buy, 0.25),
+            fillcolor=_rgba(pal.spread_fill, 0.35),
             name="Price impact",
             hoverinfo="skip",
         )

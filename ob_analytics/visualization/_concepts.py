@@ -894,9 +894,11 @@ CONCEPTS: tuple[Concept, ...] = (
             )
         },
         "Depth Bands",
-        "Book depth through time, stacked by distance from the touch in bps "
-        "bands: asks above zero, bids below; band thickness = resting volume "
-        "in that bps ring.",
+        "Resting size over time, stacked by distance from the best price: "
+        "asks above zero, bids below, the band nearest the best price "
+        "darkest. A band is one depth bin. On a book only a few ticks wide, "
+        "where a bin is narrower than a tick, a band is one tick. Each value "
+        "is the average over a short time step.",
     ),
     Concept(
         "book_shape",

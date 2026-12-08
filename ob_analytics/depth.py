@@ -33,7 +33,7 @@ from ob_analytics._utils import (
 from ob_analytics._warnings import warn_at_caller
 from ob_analytics.book import BookSnapshot
 from ob_analytics.config import PipelineConfig
-from ob_analytics.engine import PriceLevelBook
+from ob_analytics.engine import PriceLevelBook, _depth_replay
 from ob_analytics.exceptions import ConfigError
 from ob_analytics.schemas import (
     DEPTH_BIN_SIDES,
@@ -1278,6 +1278,98 @@ def depth_bands(
     averaged = frame.groupby(pd.DatetimeIndex(frame.index).floor(step)).mean()
     averaged.index = pd.DatetimeIndex(averaged.index) + step
     return averaged.rename_axis("timestamp").reset_index()
+
+
+def _bin_window_ticks(best: np.ndarray, side: str, bps: int, bins: int) -> np.ndarray:
+    """How many ticks the depth bins of *side* reach over, from each *best* price.
+
+    *best* is in integer ticks.  The count is the window
+    :class:`DepthSummaryEngine` shares out among the bins, by the same
+    arithmetic.  The last tick of the window is in no bin, so the bins of a
+    row hold the ticks at distances ``0`` to ``count - 2`` from its best
+    price, and the best price itself when the count is ``1``.
+    """
+    width = bps * bins * 0.0001
+    if side == "ask":
+        return np.rint((1 + width) * best).astype(np.int64) + 1 - best + 1
+    return best - np.rint((1 - width) * best).astype(np.int64) + 1
+
+
+def _tick_bands(depth_summary: pd.DataFrame) -> pd.DataFrame | None:
+    """Return the resting volume at each whole-tick distance from the best price.
+
+    When the depth bins are narrower than one tick, each tick of the window
+    they cover is alone in one bin, and which bin it is depends on the best
+    price of the row.  This reads every row's bins back into distances in
+    ticks, so the size resting one tick from the best price stays in one
+    column however the best price moves.  The result is exact: it holds the
+    same volumes as the bins, in other columns.
+
+    Parameters
+    ----------
+    depth_summary : pandas.DataFrame
+        As for :func:`depth_bands`, with ``best_bid_price`` and
+        ``best_ask_price`` too.  Float prices need ``tick_size`` on the
+        frame's ``attrs``.
+
+    Returns
+    -------
+    pandas.DataFrame or None
+        ``timestamp``, then ``bid_vol<K>ticks`` and ``ask_vol<K>ticks`` for
+        each distance ``K`` from ``0`` (the best price) outward, one row per
+        timestamp as :func:`depth_bands` gives them.  A distance the bins of
+        a row do not reach holds ``0`` there.  ``None`` when a row's bins
+        hold more than one tick each, when the frame has no rows or no best
+        prices, or when its prices are floats and it carries no
+        ``tick_size``.
+    """
+    quotes = ("best_bid_price", "best_ask_price")
+    if depth_summary.empty or not set(quotes) <= set(depth_summary.columns):
+        return None
+    integer_ticks = all(
+        pd.api.types.is_integer_dtype(depth_summary[c].dtype) for c in quotes
+    )
+    tick_size = 1.0 if integer_ticks else depth_summary.attrs.get("tick_size")
+    if not tick_size:
+        return None
+    last = depth_summary.drop_duplicates(subset="timestamp", keep="last")
+    bands = depth_bands(last)
+    found = depth_bins(bands.columns)
+    bps = found[0].bps
+    count = len(found) // 2
+    if [b.bps for b in found[:count]] != list(range(bps, bps * count + 1, bps)):
+        return None
+    sides: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
+    reach = 1
+    for side in DEPTH_BIN_SIDES:
+        price = last[f"best_{side}_price"].to_numpy(dtype=np.float64)
+        best = np.rint(np.where(_quoted(price), price, 0.0) / tick_size).astype(
+            np.int64
+        )
+        ticks = np.maximum(_bin_window_ticks(best, side, bps, count) - 1, 1)
+        if best.max() > 0:
+            if ticks[best > 0].max() > count:
+                return None
+            reach = max(reach, int(ticks[best > 0].max()))
+        volumes = bands[[b.column for b in found if b.side == side]].to_numpy()
+        sides[side] = (best, ticks, volumes)
+    out: dict[str, np.ndarray] = {}
+    breaks = np.empty(count, dtype=np.int64)
+    for side, (best, ticks, volumes) in sides.items():
+        by_distance = np.zeros((len(best), reach), dtype=np.float64)
+        for price in np.unique(best[best > 0]):
+            rows = np.flatnonzero(best == price)
+            held = int(ticks[rows[0]])
+            _depth_replay.fill_breaks(held + 1, count, breaks)
+            first_bin = np.searchsorted(breaks, np.arange(held), side="left")
+            by_distance[np.ix_(rows, np.arange(held))] = volumes[
+                np.ix_(rows, first_bin)
+            ]
+        for distance in range(reach):
+            out[f"{side}_vol{distance}ticks"] = by_distance[:, distance]
+    frame = pd.DataFrame(out)
+    frame.insert(0, "timestamp", bands["timestamp"])
+    return frame
 
 
 def book_shape(depth_summary: pd.DataFrame) -> pd.DataFrame:

@@ -615,10 +615,10 @@ class TestPrepareVolumePercentiles:
         data = prepare.depth_bands(pd.DataFrame(cols))
         assert len(data["asks_cols"]) == 20
         assert len(data["colors_dict"]) == 40
-        # Legend collapsed to 3 representative depths per side
-        # (touch / mid / far), ordered touch-first.
-        assert len(data["legend_entries"]) == 6
-        assert data["legend_entries"][0][0] == "+0050bps"
+        # The legend lists five bands a side, from the farthest ask band to
+        # the farthest bid band.
+        assert len(data["legend_entries"]) == 10
+        assert data["legend_entries"][0][0] == "ask, 950–1000 bps"
 
     def test_ramp_is_dark_at_touch(self) -> None:
         # Importance ↦ salience: the near-touch band (index 0) is the
