@@ -1312,7 +1312,7 @@ def prepare_queue_position_data(
     ``y_range`` covers what is drawn, the whiskers and the dots, and not a
     longest wait that lies beyond a whisker.  ``y_ticks`` and
     ``y_tick_labels`` are the ticks of the wait axis, one per power of ten;
-    when a box or a dot sits at the floor, the tick there reads "less than"
+    when a box or a dot sits at the floor, the tick there reads "<" and
     the floor.  ``too_few`` says why the face is empty when no order's wait
     ended.
 
@@ -2772,9 +2772,9 @@ def prepare_volume_profile_data(
     ``y_range`` and ``too_few``.  A bar is drawn ``bin_height`` tall and
     centred on ``price_mid``, so the bar of a bin that holds one price is
     centred on that price.  ``y_range`` is at least ten bins tall, so one or
-    two bars do not fill the panel, and does not go below zero.  With fewer than *min_trades* trades (by
-    default, none), ``too_few`` says so and the face draws that message in
-    place of the bars.
+    two bars do not fill the panel, and does not go below zero.  With fewer
+    than *min_trades* trades (by default, none), ``too_few`` says so and the
+    face draws that message in place of the bars.
     """
     from ob_analytics._utils import price_scale
     from ob_analytics.bars import _price_step, volume_profile
@@ -3224,7 +3224,8 @@ def _price_tick(frame: pd.DataFrame, prices: np.ndarray) -> float:
     if tick is not None and float(tick) > 0:
         return float(tick)
     prices = np.asarray(prices, dtype=float)
-    distinct = np.unique([float(f"{p:.12g}") for p in prices[np.isfinite(prices)]])
+    distinct = np.unique(prices[np.isfinite(prices)])
+    distinct = np.unique([float(f"{p:.12g}") for p in distinct])
     gaps = np.diff(distinct)
     if gaps.size:
         return float(gaps.min())
@@ -3234,12 +3235,13 @@ def _price_tick(frame: pd.DataFrame, prices: np.ndarray) -> float:
 
 def _seconds_label(seconds: float) -> str:
     """*seconds* in the largest of s, ms, µs and ns that keeps it at one or more."""
-    for unit, size in (("s", 1.0), ("ms", 1e-3), ("µs", 1e-6), ("ns", 1e-9)):
-        if seconds >= size * (1 - 1e-9) or unit == "ns":
-            value = float(f"{seconds / size:.3g}")
-            text = f"{value:,.0f}" if value >= 1000 else _plain_number(value)
-            return f"{text} {unit}"
-    return f"{seconds:g} s"
+    units = (("s", 1.0), ("ms", 1e-3), ("µs", 1e-6))
+    unit, size = next(
+        (pair for pair in units if seconds >= pair[1] * (1 - 1e-9)), ("ns", 1e-9)
+    )
+    value = float(f"{seconds / size:.3g}")
+    text = f"{value:,.0f}" if value >= 1000 else _plain_number(value)
+    return f"{text} {unit}"
 
 
 def _whole_step_bounds(lowest: int, highest: int, bins: int) -> np.ndarray:
@@ -3436,8 +3438,8 @@ def _cancel_density(
     ``age_edges`` are the column edges in seconds, for a log axis, and
     ``distance_edges`` the row edges, for a plain axis.  ``age_ticks``,
     ``age_tick_labels``, ``distance_ticks`` and ``distance_tick_labels`` are
-    the ticks of each axis; the tick of the first age column says "less
-    than" when that column holds the ages under one clock step.
+    the ticks of each axis; the tick of the first age column reads "<" and
+    the clock step when that column holds the ages under one clock step.
     ``age_cells`` and ``distance_cells`` name each column and row.
     ``touch_band`` is the two edges of the row of orders placed at the
     touch, and ``distance_label`` the title of the placement axis.
@@ -4477,10 +4479,11 @@ def prepare_events_histogram_data(
     price: a bin of one tick is centred on its price, and no bin lies below
     zero.  The tick is *tick_size*, or with ``None`` one for integer ticks,
     the ``tick_size`` on the ``attrs`` of *events* for display prices, or
-    without one the smallest gap between two prices.  A bin is as many ticks as come nearest to *bw*, and at least
-    one; with *bw* ``None`` the bins are the fewest ticks that keep the face
-    to 100 bins.  Volumes are binned at width *bw*, or a width chosen from
-    the data when *bw* is ``None``; see :func:`histogram_edges`.
+    without one the smallest gap between two prices.  A bin is as many ticks
+    as come nearest to *bw*, and at least one; with *bw* ``None`` the bins
+    are the fewest ticks that keep the face to 100 bins.  Volumes are binned
+    at width *bw*, or a width chosen from the data when *bw* is ``None``;
+    see :func:`histogram_edges`.
 
     ``x_range`` is the range of the value axis: the bins with a little room
     on each side, widened to at least ten bin widths so that a single bin is

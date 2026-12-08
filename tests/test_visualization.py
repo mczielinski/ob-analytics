@@ -438,12 +438,13 @@ class TestPlotCancellationsL3:
         assert ax.get_yscale() == "linear"
         assert list(ax.get_yticks()) == data["distance_ticks"]
 
-    def test_distance_is_positive_and_floored(self, sample_cancellation_events):
-        # Distance becomes |bps| floored at 0.05 so log axes can show it.
+    def test_distance_and_age_are_never_negative(self, sample_cancellation_events):
+        # Distance is |bps|; the sign of a placement is in ticks_from_touch.
         data = prepare.cancellations(sample_cancellation_events, level="L3")
         for side in (data["bids"], data["asks"]):
-            assert (side["distance_from_touch"] >= 0.05).all()
-            assert (side["age_s"] >= 1e-3).all()
+            assert (side["distance_from_touch"] >= 0).all()
+            assert (side["age_s"] >= 0).all()
+            assert (side["ticks_from_touch"].abs() > 0).any()
 
 
 class TestPlotTradeTapeL3:
