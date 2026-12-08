@@ -141,8 +141,9 @@ row
 # ## The colour scale is a modelling choice
 #
 # Before touching real data, one constructed example — because a linear
-# colour scale has a failure mode you should meet on data you control. Build a book with two **500-lot whale walls** a
-# percent either side of the mid, and a working region at the touch
+# colour scale has a failure mode you should meet on data you control.
+# Build a book with two **500-lot whale walls** a percent either side of
+# the mid, and a working region at the touch
 # whose levels hold between 1 and 5 units — thin, but *structured*:
 # sizes step up and down over the minute, the way real near-touch
 # liquidity changes:
