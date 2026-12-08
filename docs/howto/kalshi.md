@@ -164,7 +164,8 @@ the rate with `--poll-interval`. Because it polls:
   carry Kalshi's time.
 - There is no sequence number, so `audit` cannot check for dropped data.
 - Trades from before the opening book are left out. Kalshi's first answer is
-  its recent history, which can reach back hours.
+  its recent history, which can reach back hours. Its book carries no time, so
+  the cut-off is the time the capture received the opening book.
 
 Kalshi's WebSocket feed sends every change with a sequence number. It needs an
 API key: see the next section.
