@@ -48,6 +48,7 @@ LAYER_OF: dict[str, str] = {
     "ob_analytics.exceptions": SHARED,
     "ob_analytics.schemas": SHARED,
     "ob_analytics._utils": SHARED,
+    "ob_analytics._capture_edges": SHARED,
     "ob_analytics._warnings": SHARED,
     "ob_analytics.config": SHARED,
     "ob_analytics.protocols": SHARED,
