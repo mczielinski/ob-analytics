@@ -624,9 +624,9 @@ class TestL2Gallery:
 
         pytest.importorskip(backend)
         fig = plot_result(toy_l2_result, key, "L2", backend=backend)
-        if key == "trade_size":
-            # Four trades are too few for a distribution; the face says so
-            # in place of the bars (see test_standard_plots.py).
+        if key in ("trade_size", "mid_response"):
+            # Four trades are too few for these faces; each says so in place
+            # of the chart (test_standard_plots.py, test_mid_response.py).
             assert not drawn(fig)
             return
         if key == "time_of_day":

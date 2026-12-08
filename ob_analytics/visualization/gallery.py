@@ -961,7 +961,9 @@ def generate_gallery(
         column -- it is not auto-detected like plotly since it covers only
         some concepts (``trade_tape``, ``depth_heatmap``, ``book_snapshot``,
         ``depth_chart``, ``order_outcome``, ``trade_size``,
-        ``volume_profile``, ``cumulative_signed_volume`` and ``spread``);
+        ``volume_profile``, ``cumulative_signed_volume``, ``spread``,
+        ``book_shape``, ``cost_to_trade``, ``event_rate``,
+        ``order_lifetime``, ``mid_response`` and ``time_of_day``);
         other concepts render as "Not available" in that column.  In
         ``comparison`` view the backend axis collapses to a single backend
         (plotly if available) so the two columns carry L2 vs L3.

@@ -10,9 +10,9 @@ it in a frame on the gallery page.
 The backend draws ``trade_tape``, ``depth_heatmap``, ``book_snapshot``,
 ``depth_chart``, ``order_outcome``, ``trade_size``, ``volume_profile``,
 ``cumulative_signed_volume``, ``spread``, ``book_shape``, ``cost_to_trade``,
-``event_rate``, ``order_lifetime`` and ``time_of_day``, at each level the
-other backends draw them.  ``time_of_day`` returns a Bokeh grid of one figure
-per measure.  Every other concept is drawn by the Matplotlib default or the
+``event_rate``, ``order_lifetime``, ``mid_response`` and ``time_of_day``, at
+each level the other backends draw them.  ``time_of_day`` returns a Bokeh
+grid of one figure per measure.  Every other concept is drawn by the Matplotlib default or the
 Plotly backend.
 
 Install via ``pip install ob-analytics[bokeh]``.
@@ -587,6 +587,84 @@ def bokeh_cost_to_trade(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     _plain_axis(fig.yaxis)
     _maybe_legend(fig)
     fig.legend.location = "top_left"
+    return fig
+
+
+@renders("mid_response", L2)
+def bokeh_mid_response(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
+    """Mid response: the mean mid move after buys and after sells, by wait."""
+    pal = theme.palette
+    bpl = _import_bokeh()
+    from bokeh.models import ColumnDataSource, HoverTool, Range1d, Span
+
+    title = "Mid response"
+    if data["too_few"]:
+        return _too_few_figure(bpl, theme, title, data["too_few"])
+    x = data["x"]
+    fig = _base_figure(
+        bpl,
+        theme,
+        title=title,
+        notice=data.get("notice"),
+        x_axis_label="Wait after the trade (evenly spaced, not to scale)",
+        y_axis_label="Mean mid move (bps)",
+        x_range=Range1d(start=x[0] - 0.3, end=x[-1] + 0.3),
+        y_range=Range1d(start=data["y_range"][0], end=data["y_range"][1]),
+    )
+    renderers = []
+    for side in data["sides"]:
+        color = getattr(pal, side["side"])
+        source = ColumnDataSource(
+            {
+                "x": x,
+                "mean": side["mean"],
+                "low": side["low"],
+                "high": side["high"],
+                "wait": data["x_labels"],
+            }
+        )
+        fig.varea(
+            x="x",
+            y1="low",
+            y2="high",
+            source=source,
+            fill_color=color,
+            fill_alpha=0.2,
+            legend_label=side["label"],
+        )
+        fig.line(
+            x="x",
+            y="mean",
+            source=source,
+            line_color=color,
+            line_width=2,
+            legend_label=side["label"],
+        )
+        renderers.append(
+            fig.scatter(
+                x="x",
+                y="mean",
+                source=source,
+                color=color,
+                size=7,
+                legend_label=side["label"],
+            )
+        )
+    fig.add_layout(Span(location=0, dimension="width", line_color=pal.rule))
+    fig.add_tools(
+        HoverTool(
+            renderers=renderers,
+            tooltips=[
+                ("wait", "@wait"),
+                ("mean move", "@mean{0.00} bps"),
+                ("95%", "@low{0.00} to @high{0.00} bps"),
+            ],
+        )
+    )
+    _fixed_ticks(fig.xaxis, list(x), data["x_labels"])
+    fig.xgrid.visible = False
+    _maybe_legend(fig)
+    fig.legend.location = "bottom_left"
     return fig
 
 

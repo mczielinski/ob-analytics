@@ -33,13 +33,13 @@ fig = plot("trade_tape", level="L2", **prepare.trade_tape(result.trades, level="
 `backend="matplotlib"` (default) returns a Matplotlib figure;
 `backend="plotly"` returns an interactive Plotly figure (requires
 `pip install ob-analytics[interactive]`); `backend="bokeh"` returns a Bokeh
-figure (requires `pip install ob-analytics[bokeh]`) for fourteen concepts:
+figure (requires `pip install ob-analytics[bokeh]`) for fifteen concepts:
 `trade_tape`, `depth_heatmap`, `book_snapshot`, `depth_chart`,
 `order_outcome`, `trade_size`, `volume_profile`,
 `cumulative_signed_volume`, `spread`, `book_shape`, `cost_to_trade`,
-`event_rate`, `order_lifetime` and `time_of_day` (a grid of one figure per
-measure). A Bokeh figure is drawn once and does not update as new data
-arrives. Renderers never call `plt.show()`.
+`event_rate`, `order_lifetime`, `mid_response` and `time_of_day` (a grid of
+one figure per measure). A Bokeh figure is drawn once and does not update as
+new data arrives. Renderers never call `plt.show()`.
 
 Every concept declares a resolution **level** — `Level.L2` (Market-By-Price
 aggregate) or `Level.L3` (Market-By-Order, per order). A concept registered at
@@ -53,7 +53,8 @@ Concepts with both L2 and L3 faces: `trade_tape`, `order_activity`,
 `book_snapshot`, `depth_chart`, `book_replay`, `liquidity_at_touch`,
 `event_rate`. L2-only: `depth_heatmap`, `depth_bands`, `book_shape`,
 `events_histogram`, `price_view`, `spread`, `cost_to_trade`, `trade_size`,
-`volume_profile`, `cumulative_signed_volume`, `time_of_day`. L3-only:
+`volume_profile`, `cumulative_signed_volume`, `mid_response`, `time_of_day`.
+L3-only:
 `cancellations`, `order_outcome`, `order_lifetime`, `queue_position`,
 `hidden_executions`.
 Level-less: `time_series`, which only `plot` draws, and
@@ -180,6 +181,8 @@ tables into the keyword arguments `plot()` takes for that concept.
 ::: ob_analytics.visualization.prepare.l1_ticker
 
 ::: ob_analytics.visualization.prepare.liquidity_at_touch
+
+::: ob_analytics.visualization.prepare.mid_response
 
 ::: ob_analytics.visualization.prepare.order_activity
 

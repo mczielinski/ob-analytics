@@ -661,8 +661,16 @@ _Avoid_: adverse selection, permanent impact, market impact
 
 **Horizon**:
 The wait between a trade and the mid the realized spread is read against.
-Named `horizon`, and its unit is a pandas offset string.
+Named `horizon`. A setting takes a pandas offset string; a table holds a
+timedelta.
 _Avoid_: lag, delay, window (a window is a span, a horizon is a single wait)
+
+**Mid response**:
+The mean move of the mid price one horizon after a trade, from the mid the
+trade arrived into, for buys and for sells apart. Not signed by side, so it is
+usually up after buys and down after sells. Named `mid_move`, with
+`mid_move_bps` for the same in basis points.
+_Avoid_: markout, price impact (that is signed and doubled)
 
 **Amihud illiquidity**:
 The price move a unit of turnover buys. Named `amihud`.

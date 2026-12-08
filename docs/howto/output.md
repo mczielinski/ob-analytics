@@ -168,10 +168,10 @@ fig.write_html("depth.html")
 ```
 
 `backend="bokeh"` (with the `[bokeh]` extra: `pip install "ob-analytics[bokeh]"`)
-renders fourteen concepts the same way: `trade_tape`, `depth_heatmap`,
+renders fifteen concepts the same way: `trade_tape`, `depth_heatmap`,
 `book_snapshot`, `depth_chart`, `order_outcome`, `trade_size`,
 `volume_profile`, `cumulative_signed_volume`, `spread`, `book_shape`,
-`cost_to_trade`, `event_rate`, `order_lifetime` and `time_of_day`. The result is an
+`cost_to_trade`, `event_rate`, `order_lifetime`, `mid_response` and `time_of_day`. The result is an
 interactive figure to save as HTML or put in a Bokeh or Panel page. It is
 drawn once and does not update as new data arrives:
 
