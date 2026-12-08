@@ -471,6 +471,15 @@ book, hidden executions) are excluded.
 | `end_ts` | `timestamp[ns, tz=UTC]` | ns, UTC | yes | Termination time. Null (`NaT`) while the order still rests. |
 | `outcome` | `string` | — | no | `filled`, `partial`, `cancelled`, or `resting` (see [Categorical values](#categorical-value-domains)). |
 
+An order is `resting` when the venue had not removed it by the end of the
+data. A capture that stops writes a `deleted` row for every order still open,
+so that the book it leaves is empty. Those rows do not end an order: the order
+is `resting`, with a null `end_ts`, and is not counted as `cancelled`. The
+rows are the `deleted` rows whose `origin` is `shutdown`. In a table with no
+`origin` column (a capture made before the column existed) they are the rows
+at the last timestamp, when those rows are two or more removals with no fill
+that leave no placed order open.
+
 ## Book snapshot
 
 Output of `order_book`. A snapshot of the resting book at one point in time,

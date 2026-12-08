@@ -57,7 +57,12 @@ from ob_analytics.capture_record import (
 )
 from ob_analytics.exceptions import ConfigError
 from ob_analytics.protocols import Level
-from ob_analytics.schemas import ORIGIN_COLUMN, SEQUENCE_COLUMN, SNAPSHOT_ORIGIN
+from ob_analytics.schemas import (
+    ORIGIN_COLUMN,
+    SEQUENCE_COLUMN,
+    SHUTDOWN_ORIGIN,
+    SNAPSHOT_ORIGIN,
+)
 
 if TYPE_CHECKING:
     from ob_analytics.live._base import CaptureResult, EventDict
@@ -84,7 +89,7 @@ BOOK_NAMES = (ORDERS_NAME, DEPTH_NAME)
 #: the mark is kept.
 ORIGIN_SNAPSHOT = SNAPSHOT_ORIGIN
 ORIGIN_STREAM = "stream"
-ORIGIN_SHUTDOWN = "shutdown"
+ORIGIN_SHUTDOWN = SHUTDOWN_ORIGIN
 
 # The capture-file contracts.  A capture file is the raw input a loader reads,
 # not a table the package returns, so these columns differ from the table

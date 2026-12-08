@@ -328,7 +328,9 @@ _Avoid_: category, class, label
 
 **Cancelled-limit**:
 The order type of an order created and then deleted with its full size, with
-no fill, at any age. Its lifecycle outcome is `cancelled`. Some are short-lived
+no fill, at any age. Its lifecycle outcome is `cancelled`, unless the only
+delete is the one a capture wrote when it stopped: that order was still open,
+and its outcome is `resting`. Some are short-lived
 (papers call those fleeting orders), but the type does not look at the clock.
 _Avoid_: fleeting
 

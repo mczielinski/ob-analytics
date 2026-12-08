@@ -21,6 +21,7 @@ from datetime import datetime
 import numpy as np
 import pandas as pd
 
+from ob_analytics._capture_edges import closing_rows
 from ob_analytics._utils import epoch_ns
 from ob_analytics.engine import (
     ACTIONS,
@@ -153,7 +154,11 @@ def resting_price(events: pd.DataFrame) -> pd.Series:
 
 
 def to_order_events(
-    events: pd.DataFrame, *, fill: bool = False, market: bool = False
+    events: pd.DataFrame,
+    *,
+    fill: bool = False,
+    market: bool = False,
+    closing: bool = False,
 ) -> OrderEvents:
     """Convert a canonical events frame into the engine's array input.
 
@@ -176,6 +181,10 @@ def to_order_events(
         Also derive the market-order mask from the classifier ``type`` column
         (needed to keep crossing orders off the reconstructed book and out of
         the queues).
+    closing : bool
+        Also mark the rows the capture wrote when it stopped
+        (:func:`~ob_analytics._capture_edges.closing_rows`), so that order
+        lifecycles do not end an order at one of them.
     """
     return OrderEvents(
         order_id=events["id"].to_numpy(),
@@ -193,6 +202,7 @@ def to_order_events(
         fill=_sizes(events["fill"]) if fill else None,
         is_market=(events["type"] == "market").to_numpy() if market else None,
         is_hidden=(events["id"] == HIDDEN_ORDER_ID).to_numpy(),
+        is_closing=closing_rows(events) if closing else None,
     )
 
 

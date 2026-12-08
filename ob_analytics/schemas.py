@@ -1103,6 +1103,13 @@ not measure, so the clock checks leave those rows out.
 SNAPSHOT_ORIGIN: str = "snapshot"
 """The :data:`ORIGIN_COLUMN` value of a row from a capture's opening book."""
 
+SHUTDOWN_ORIGIN: str = "shutdown"
+"""The :data:`ORIGIN_COLUMN` value of a row a capture wrote when it stopped.
+
+A capture ends by writing a ``deleted`` row for every order still open.  The
+venue did not send these rows: the orders were still resting.
+"""
+
 HIDDEN_ORDER_ID: int = 0
 """The ``id`` of an order with no public identity.
 

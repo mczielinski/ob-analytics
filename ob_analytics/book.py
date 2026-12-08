@@ -42,6 +42,13 @@ def order_lifecycles(events: pd.DataFrame) -> pd.DataFrame:
     latter is how fully-executed LOBSTER orders end, which never emit a
     ``deleted`` event.
 
+    A capture that stops writes a ``deleted`` row for every order still
+    open.  The venue removed none of those orders, so such a row does not end
+    an order: the order stays ``resting``, with no ``end_ts``.  These rows
+    have the ``origin`` ``shutdown``.  In a table with no ``origin`` column
+    they are the rows at the last timestamp, when those rows are two or more
+    removals with no fill that leave no placed order open.
+
     Parameters
     ----------
     events : pandas.DataFrame
@@ -61,8 +68,11 @@ def order_lifecycles(events: pd.DataFrame) -> pd.DataFrame:
         * ``end_ts`` — termination time (``NaT`` while still resting;
           callers clip to their window end for display).
         * ``outcome`` — ``filled`` / ``partial`` / ``cancelled`` /
-          ``resting``.  When ``type`` comes from the classifier, every
-          ``cancelled-limit`` order has the outcome ``cancelled``.
+          ``resting``.  ``resting`` is an order the venue had not removed
+          when the data ended.  When ``type`` comes from the classifier,
+          every ``cancelled-limit`` order has the outcome ``cancelled``,
+          except one that only the end of the capture closed, which is
+          ``resting``.
         * ``aggressiveness_bps`` — placement distance (when present).
     """
     validate_columns(
@@ -73,7 +83,7 @@ def order_lifecycles(events: pd.DataFrame) -> pd.DataFrame:
     require_per_order_events(events, "order_lifecycles")
 
     lifecycles = engine.order_lifecycles(
-        _engine_frames.to_order_events(events, fill=True)
+        _engine_frames.to_order_events(events, fill=True, closing=True)
     )
     return _engine_frames.lifecycles_frame(events, lifecycles)
 
@@ -103,10 +113,11 @@ def fill_rate_by_distance(
         ``outcome`` and ``aggressiveness_bps``.
     distance_bins : int or sequence of float, optional
         An int is the number of bins.  Their edges are cut where each bin
-        holds about the same number of orders, and rounded to two
+        would hold the same number of orders, and then rounded to two
         significant figures.  Bins whose edges round to the same value
-        merge, so there can be fewer.  A sequence gives the edges between
-        bins, in basis points.  Either way the first bin holds every
+        merge, so there can be fewer, and when many orders share one
+        distance the bins hold unequal numbers.  A sequence gives the edges
+        between bins, in basis points.  Either way the first bin holds every
         distance below the first edge, and the last bin every distance at
         or above the last edge.  Default ``10``.
 

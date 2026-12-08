@@ -124,6 +124,12 @@ class OrderEvents:
         here, never at :attr:`price`, which can be the price a fill traded at.
         The pandas adapter (``_engine_frames.resting_price``) holds the rule.
         ``None`` means each row's order rests at the row's own price.
+    is_closing : numpy.ndarray or None
+        ``True`` where the capture wrote the row itself when it stopped, to
+        close an order that was still open.  The venue did not remove the
+        order, so :func:`~ob_analytics.engine.order_lifecycles` does not end
+        the order at such a row.  The other reconstructions ignore it.
+        ``None`` means "no row is a closing row".
 
     Raises
     ------
@@ -141,6 +147,7 @@ class OrderEvents:
     is_market: np.ndarray | None = None
     is_hidden: np.ndarray | None = None
     resting_price: np.ndarray | None = None
+    is_closing: np.ndarray | None = None
 
     def __post_init__(self) -> None:
         lengths = {}
@@ -155,6 +162,7 @@ class OrderEvents:
             "is_market",
             "is_hidden",
             "resting_price",
+            "is_closing",
         ):
             column = getattr(self, name)
             if column is None:
