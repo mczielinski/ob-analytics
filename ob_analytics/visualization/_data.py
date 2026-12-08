@@ -227,17 +227,43 @@ def mpl_marker_area_to_plotly_size(area: np.ndarray) -> np.ndarray:
 
 
 def format_volume_tick(value: float) -> str:
-    """Compact label for a depth-heatmap colorbar volume tick."""
+    """Compact label for a depth-heatmap colorbar volume tick.
+
+    Thousands, millions and billions take a ``k``, ``M`` or ``B`` suffix,
+    so a round value stays short: ``500k``, ``2M``.  A value under one is
+    written in full down to one millionth (``0.001``) and with an exponent
+    below that (``1e-8``).
+    """
     if not math.isfinite(value):
         return ""
     a = abs(value)
-    if a != 0 and (a < 1e-3 or a >= 1e6):
-        return f"{value:.1e}"
-    if a >= 1000:
-        return f"{value:,.0f}"
-    if a >= 1:
-        return f"{value:.1f}"
-    return f"{value:.3g}"
+    if a == 0:
+        return "0"
+    for scale, suffix in ((1e9, "B"), (1e6, "M"), (1e3, "k")):
+        if a >= scale:
+            return f"{value / scale:.3g}{suffix}"
+    if a >= 1e-6:
+        return np.format_float_positional(float(f"{value:.3g}"), trim="-")
+    mantissa, exponent = f"{value:.2e}".split("e")
+    return f"{float(mantissa):g}e{int(exponent)}"
+
+
+SCALE_LOW_QUANTILE = 0.05
+SCALE_MIN_RATIO = 10.0
+
+
+def _round_value(value: float, *, up: bool) -> float:
+    """The nearest 1, 2 or 5 times a power of ten at or beyond *value*."""
+    exponent = math.floor(math.log10(value))
+    steps = (1.0, 2.0, 5.0, 10.0)
+    for step in steps if up else reversed(steps):
+        candidate = step * 10.0**exponent
+        beyond = (
+            candidate >= value * (1 - 1e-12) if up else candidate <= value * (1 + 1e-12)
+        )
+        if beyond:
+            return float(f"{candidate:.1e}")
+    return value
 
 
 def color_limits(
@@ -245,55 +271,60 @@ def color_limits(
 ) -> tuple[float, float] | None:
     """The volume range the depth heatmap's colours span.
 
-    The smallest and largest finite volume; under a log bias
-    (``col_bias <= 0``) only positive volumes count.  When they are equal,
-    the top is one unit higher, so the range is never empty.  Returns
-    ``None`` when no volume counts.  Every backend colours the heatmap
-    between these two values.
-    """
-    v = np.asarray(volume, dtype=float)
-    keep = np.isfinite(v) & (v > 0) if col_bias <= 0 else np.isfinite(v)
-    finite = v[keep]
-    if finite.size == 0:
-        return None
-    vmin = float(finite.min())
-    vmax = float(finite.max())
-    if vmax <= vmin:
-        vmax = vmin + 1.0
-    return vmin, vmax
+    Both ends are round values: 1, 2 or 5 times a power of ten.  The top is
+    the largest positive volume, rounded up.  Under a linear or power bias
+    (``col_bias > 0``) the bottom is zero.  Under the log scale
+    (``col_bias <= 0``) the bottom is the :data:`SCALE_LOW_QUANTILE`
+    quantile of the positive volumes, rounded down, and never more than the
+    top divided by :data:`SCALE_MIN_RATIO`.  So the scale always covers at
+    least a factor of ten, and a book of one level whose size moves by a
+    fifth does not run from the darkest colour to the brightest.
 
-
-FAINT_QUANTILE = 0.1
-FAINT_ALPHA = 0.1
-
-
-def faint_limit(volume: np.ndarray | pd.Series) -> float | None:
-    """The size under which the depth heatmap draws a level faint.
-
-    The :data:`FAINT_QUANTILE` quantile of the positive, finite volumes, so
-    about one level row in ten is faint whatever the instrument's unit: a
-    BTC book and a share book look alike.  Returns ``None`` when no volume
-    is positive; then no level is faint.
+    Returns ``None`` when no volume is positive.  Every backend colours the
+    heatmap between these two values.
     """
     v = np.asarray(volume, dtype=float)
     positive = v[np.isfinite(v) & (v > 0)]
     if positive.size == 0:
         return None
-    return float(np.quantile(positive, FAINT_QUANTILE))
+    top = _round_value(float(positive.max()), up=True)
+    if col_bias > 0:
+        return 0.0, top
+    low = _round_value(float(np.quantile(positive, SCALE_LOW_QUANTILE)), up=False)
+    return min(low, top / SCALE_MIN_RATIO), top
 
 
-def level_alpha(
-    volume: np.ndarray, faint_below: float | None, *, solid: float = 1.0
-) -> np.ndarray:
+def level_alpha(volume: np.ndarray, *, solid: float = 1.0) -> np.ndarray:
     """The opacity of each depth heatmap level or cell of *volume*.
 
-    A missing volume is clear (``0``), one under *faint_below* is faint
-    (:data:`FAINT_ALPHA`), and every other one is *solid*.  Every backend draws the
-    heatmap with these values, from the payload's ``faint_below``.
+    A missing volume is clear (``0``) and every other one is *solid*,
+    however small it is.  So a small size takes a colour from the scale and
+    only a cell with no size shows the background.  Every backend draws the
+    heatmap with these values.
     """
     v = np.asarray(volume, dtype=float)
-    faint = v < faint_below if faint_below is not None else np.zeros(v.shape, bool)
-    return np.where(np.isnan(v), 0.0, np.where(faint, FAINT_ALPHA, solid))
+    return np.where(np.isnan(v), 0.0, solid)
+
+
+def _round_ticks(vmin: float, vmax: float, position: Any, gap: float) -> list[float]:
+    """Round values between two limits, at least *gap* apart on the colour bar.
+
+    Both limits are always ticks.  Between them a power of ten is taken
+    before 5 times one, and that before 2 times one; a value closer than
+    *gap* to a tick already taken is left out.  *position* maps a value to
+    its place on the bar, from 0 to 1.
+    """
+    floor = vmin if vmin > 0 else vmax * 1e-12
+    exponents = range(math.floor(math.log10(floor)), math.ceil(math.log10(vmax)) + 1)
+    ticks = [vmin, vmax]
+    for step in (1.0, 5.0, 2.0):
+        for exponent in reversed(exponents):
+            value = float(f"{step * 10.0**exponent:.1e}")
+            if not vmin < value < vmax:
+                continue
+            if all(abs(position(value) - position(t)) >= gap for t in ticks):
+                ticks.append(value)
+    return sorted(ticks)
 
 
 def biased_color_norm(
@@ -305,13 +336,20 @@ def biased_color_norm(
 ) -> tuple[np.ndarray, list[float], list[str]]:
     """Map volumes to [0, 1] color positions under a power/log bias.
 
-    ``col_bias`` of ``1.0`` is linear, ``0 < col_bias < 1`` is a power-law
-    gamma that brightens low-volume levels, and ``col_bias <= 0`` selects
-    log10.  *limits* is the ``(low, high)`` volume range of the colours,
+    ``col_bias <= 0`` selects the log scale, ``1.0`` is linear and
+    ``0 < col_bias < 1`` is a power-law gamma that brightens low-volume
+    levels.  *limits* is the ``(low, high)`` volume range of the colours,
     usually the payload's ``color_limits``; ``None`` takes
-    :func:`color_limits` of *volume*.  Returns the normalized color array
-    plus colorbar tick positions (in ``[0, 1]``) and labels (in original
-    volume units) -- empty lists when there are no limits.
+    :func:`color_limits` of *volume*.  A volume outside the limits takes the
+    colour of the nearer limit.
+
+    Returns the normalized color array plus colorbar tick positions (in
+    ``[0, 1]``) and labels (in original volume units) -- empty lists when
+    there are no limits.  The ticks sit on round values.  A linear scale
+    has five or six, evenly spaced; the other scales have ticks at least
+    ``1 / (2 * (n_ticks - 1))`` of the bar apart.  Under the log
+    scale the bottom label starts with ``≤``: every smaller size has that
+    colour too.
     """
     v = np.asarray(volume, dtype=float)
     if limits is None:
@@ -319,25 +357,30 @@ def biased_color_norm(
     if limits is None:
         return np.zeros_like(v), [], []
     vmin, vmax = limits
+    log_scale = col_bias <= 0
 
-    if col_bias <= 0:
+    if log_scale:
         lo, hi = math.log(vmin), math.log(vmax)
-        with np.errstate(divide="ignore", invalid="ignore"):
-            t = (np.log(np.clip(v, vmin, vmax)) - lo) / (hi - lo)
 
-        def inv(tt: float) -> float:
-            return math.exp(lo + tt * (hi - lo))
+        def position(value: Any) -> Any:
+            with np.errstate(divide="ignore", invalid="ignore"):
+                return (np.log(np.clip(value, vmin, vmax)) - lo) / (hi - lo)
     else:
-        gamma = col_bias
-        base = (np.clip(v, vmin, vmax) - vmin) / (vmax - vmin)
-        t = base**gamma
 
-        def inv(tt: float) -> float:
-            return vmin + (tt ** (1.0 / gamma)) * (vmax - vmin)
+        def position(value: Any) -> Any:
+            return ((np.clip(value, vmin, vmax) - vmin) / (vmax - vmin)) ** col_bias
 
-    t = np.nan_to_num(t, nan=0.0)
-    tickvals = [i / (n_ticks - 1) for i in range(n_ticks)]
-    ticktext = [format_volume_tick(inv(tv)) for tv in tickvals]
+    t = np.nan_to_num(position(v), nan=0.0)
+    if col_bias == 1.0:
+        lead = float(f"{vmax:.1e}"[0])
+        count = 5 if lead == 5.0 else 4
+        values = [vmin + i * (vmax - vmin) / count for i in range(count + 1)]
+    else:
+        values = _round_ticks(vmin, vmax, position, 1.0 / (2 * (n_ticks - 1)))
+    tickvals = [float(position(value)) for value in values]
+    ticktext = [format_volume_tick(value) for value in values]
+    if log_scale:
+        ticktext[0] = f"≤ {ticktext[0]}"
     return t, tickvals, ticktext
 
 
@@ -515,6 +558,7 @@ def depth_raster(
     *,
     width: int = SERIES_BINS,
     max_rows: int = 600,
+    price_step: float | None = None,
 ) -> dict[str, Any] | None:
     """The depth heatmap as a grid of cells: price rows by time columns.
 
@@ -527,7 +571,11 @@ def depth_raster(
     volume, is ``NaN``.
 
     There is one price row per price step, or fewer when that would make
-    more than *max_rows* rows; then each row covers several steps.
+    more than *max_rows* rows; then each row covers several steps.  The
+    price step is *price_step*, or the smallest gap between two levels of
+    *depth* when it is ``None``.  Pass it so that a level is one step tall
+    however few levels *depth* holds: one level alone has no gap to
+    measure.
 
     Returns ``None`` when no level has two rows.  Otherwise a dict with
     ``volume`` (the grid, ``rows`` x *width*, row 0 at the lowest price),
@@ -549,6 +597,8 @@ def depth_raster(
     price_range = float(levels[-1]) - price0
     gaps = np.diff(levels)
     step = float(gaps.min()) if gaps.size else 1.0
+    if price_step is not None and price_step > 0:
+        step = float(price_step)
     step = max(step, price_range / (max_rows - 1)) if price_range > 0 else step
     rows = round(price_range / step) + 1
 
@@ -747,13 +797,31 @@ def _price_range_notice(price_from: float | None, price_to: float | None) -> str
     return f"No price level at or below {price_to:.6g}."
 
 
+def _size_label(col_bias: float) -> str:
+    """The title of the depth heatmap's colour bar: what the colours measure."""
+    scale = "log" if col_bias <= 0 else "linear" if col_bias == 1 else "power"
+    return f"Resting size ({scale} scale)"
+
+
+def _blank_label(left_out: int) -> str:
+    """The legend text for a blank cell of the depth heatmap.
+
+    A blank cell has no resting size.  When *left_out* price levels that did
+    not change are not drawn, their rows are blank too, and the text says so.
+    """
+    if left_out == 0:
+        return "Blank: no size"
+    levels = "1 unchanged level" if left_out == 1 else f"{left_out:,} unchanged levels"
+    return f"Blank: no size, or {levels} left out"
+
+
 def prepare_depth_heatmap_data(
     depth: pd.DataFrame,
     spread: pd.DataFrame | None = None,
     trades: pd.DataFrame | None = None,
     show_mp: bool = True,
     show_all_depth: bool = False,
-    col_bias: float = 1.0,
+    col_bias: float = 0.0,
     start_time: pd.Timestamp | None = None,
     end_time: pd.Timestamp | None = None,
     price_from: float | None = None,
@@ -767,16 +835,25 @@ def prepare_depth_heatmap_data(
     *,
     level: Level | str | None = _UNSET,
     time_bins: int | None = SERIES_BINS,
+    tick_size: float | None = None,
 ) -> dict[str, Any]:
     """Prepare data for the price-level depth heatmap.
 
-    ``col_bias`` is the gamma of a power-law color normalization
-    (``volume ** col_bias`` mapped onto the colormap). ``1.0`` (the
-    default) is linear: high-volume walls stand out against a dark
-    field. Values in ``(0, 1)`` progressively brighten low-volume
-    levels, revealing near-touch structure in heavy-tailed books
-    (``0.1`` matches the R package's palette bias). Values ``<= 0``
-    select a log10 scale.
+    ``col_bias`` picks how volume maps onto the colours.  ``0`` or less
+    (the default) is a log scale: sizes that differ by a factor of ten are
+    the same distance apart on the colour bar, so a book whose sizes run
+    from single units to thousands shows all of them.  ``1.0`` is linear
+    from zero: only the largest levels are bright.  A value in ``(0, 1)``
+    is the gamma of a power law (``volume ** col_bias``) between the two
+    (``0.1`` matches the R package's palette bias).
+
+    Every level with size is drawn solid in a colour of the scale, and a
+    cell with no size is left blank.  The payload's ``blank_label`` is the
+    legend text for a blank cell, and ``size_label`` is the title of the
+    colour bar.
+
+    A level is one price step tall.  The step is *tick_size*, or the
+    smallest gap between two price levels of *depth* when it is ``None``.
 
     By default a price level that does not change in the window is left
     out: it would be one flat line from start to end. When no level changes
@@ -796,12 +873,12 @@ def prepare_depth_heatmap_data(
     (:func:`iceberg_chains`).
 
     ``color_limits`` is the volume range the colours span
-    (:func:`color_limits`).  A level under ``faint_below`` is drawn faint;
-    the limit is the 0.1 quantile of the positive level sizes, so the same
-    share of levels is faint whatever the instrument's unit.  ``image`` is
+    (:func:`color_limits`), taken from the cells of ``image``.  ``image`` is
     the levels binned into a grid of price rows by time columns, or ``None``
-    when no level has two rows.  With *price_by*, ``price_ticks`` are price axis
-    ticks *price_by* apart across ``y_range``; otherwise it is ``None``.
+    when no level has two rows.  ``y_range`` takes in every price row whole,
+    and the best bid and ask where they lie inside the price range.  With
+    *price_by*, ``price_ticks`` are price axis ticks *price_by* apart across
+    ``y_range``; otherwise it is ``None``.
 
     A long quote line is thinned to *time_bins* time steps by
     :func:`thin_positions`, and of the trades of one side that fall on the
@@ -811,6 +888,9 @@ def prepare_depth_heatmap_data(
     """
     resolve_level("depth_heatmap", level)
     depth_local = depth.copy()
+    if tick_size is None and not depth_local.empty:
+        gaps = np.diff(np.unique(depth_local["price"].to_numpy(dtype=float)))
+        tick_size = float(gaps.min()) if gaps.size else None
 
     notice: str | None = NO_DEPTH_NOTICE if depth_local.empty else None
     thinned: Thinned | None = None
@@ -889,6 +969,7 @@ def prepare_depth_heatmap_data(
     if notice is None and depth_filtered.empty:
         notice = "No resting orders in this time window."
 
+    left_out = 0
     if not show_all_depth and not depth_filtered.empty:
         counts = depth_filtered.groupby("price", as_index=False)["timestamp"].agg(
             count="size",
@@ -903,6 +984,7 @@ def prepare_depth_heatmap_data(
         if len(unchanged) == len(counts):
             notice = "No price level changed in this window, so every level is drawn."
         else:
+            left_out = len(unchanged)
             depth_filtered = depth_filtered[
                 ~depth_filtered["price"].isin(unchanged["price"])
             ]
@@ -913,13 +995,32 @@ def prepare_depth_heatmap_data(
         log = logger.warning if depth_filtered.empty else logger.info
         log("Depth heatmap: {}", notice)
 
+    image = depth_raster(depth_filtered, price_step=tick_size)
+    quotes = (
+        [spread[c] for c in ("best_bid_price", "best_ask_price") if c in spread]
+        if spread is not None
+        else []
+    )
     y_range = price_y_range(depth_filtered["price"])
     if y_range is None:
         y_range = price_y_range(
-            spread["best_bid_price"] if spread is not None else None,
-            spread["best_ask_price"] if spread is not None else None,
-            trades["price"] if trades is not None else None,
+            *quotes, trades["price"] if trades is not None else None
         )
+    else:
+        half = image["price_step"] / 2 if image is not None else 0.0
+        inside = [
+            q[
+                (q >= (y_range[0] if price_from is None else price_from))
+                & (q <= (y_range[1] if price_to is None else price_to))
+            ]
+            for q in quotes
+        ]
+        low, high = price_y_range(depth_filtered["price"], *inside) or y_range
+        y_range = (low - half, high + half)
+
+    limits = color_limits(
+        depth_filtered["volume"] if image is None else image["volume"], col_bias
+    )
 
     price_ticks = None
     if price_by is not None and y_range is not None:
@@ -932,9 +1033,10 @@ def prepare_depth_heatmap_data(
         "trades": trades,
         "show_mp": show_mp,
         "col_bias": col_bias,
-        "color_limits": color_limits(depth_filtered["volume"], col_bias),
-        "faint_below": faint_limit(depth_filtered["volume"]),
-        "image": depth_raster(depth_filtered),
+        "color_limits": limits,
+        "size_label": _size_label(col_bias),
+        "blank_label": _blank_label(left_out),
+        "image": image,
         "price_by": price_by,
         "price_ticks": price_ticks,
         "y_range": y_range,

@@ -80,20 +80,22 @@ for axk in key_axes[1:]:
 # %% [markdown]
 # Audit it band by band against the ledger:
 #
-# - **99** starts blue (Alice's 2), turns yellow at t=6 (Ivy joins: 4),
-#   and pales again only when Sam's sweep prints (the two ▽ markers).
-# - **98** runs purple → yellow → purple: Chen alone, Chen+Dana, Chen
-#   alone again after the t=40 cancellation — liquidity vanishing with
-#   no trade anywhere.
-# - **100** holds a single purple fleck at t=45: Eve's 800 ms, one pixel
-#   wide, with the white mid line stepping around it.
-# - **101** follows Bob: green (3) until Frank's △ fill (2, blue),
+# - **99** starts teal (Alice's 2), turns light green at t=6 (Ivy joins:
+#   4), and darkens again only when Sam's sweep prints (the two ▽
+#   markers).
+# - **98** runs indigo → light green → indigo: Chen alone, Chen+Dana,
+#   Chen alone again after the t=40 cancellation — liquidity vanishing
+#   with no trade anywhere.
+# - **100** holds a single indigo fleck at t=45: Eve's 800 ms, one pixel
+#   wide, with the dark mid line stepping around it.
+# - **101** follows Bob: green (3) until Frank's △ fill (2, teal),
 #   consumed entirely when Hana crosses at t=48 — then briefly *appearing
 #   as a bid* (her resting remainder) before Iris's ▽ removes it.
 # - **102** and **103** appear when Erin and Gus arrive and never
 #   change: the outer levels, unchanged.
 #
-# The white line is the mid price; the markers are the five trades.
+# The thin dark line is the mid price; the markers are the five trades.
+# A blank cell is a price with nothing resting at it.
 # Everything chapter 1 taught in thirteen hand-drawn frames is here in
 # one image — that is the compression a heatmap gives you, and on real
 # data it is the only way to see half an hour at once.
@@ -138,9 +140,8 @@ row
 #
 # ## The colour scale is a modelling choice
 #
-# Before touching real data, one constructed example — because the
-# heatmap's default colour scale has a failure mode you should meet on
-# data you control. Build a book with two **500-lot whale walls** a
+# Before touching real data, one constructed example — because a linear
+# colour scale has a failure mode you should meet on data you control. Build a book with two **500-lot whale walls** a
 # percent either side of the mid, and a working region at the touch
 # whose levels hold between 1 and 5 units — thin, but *structured*:
 # sizes step up and down over the minute, the way real near-touch
@@ -185,13 +186,13 @@ import matplotlib.pyplot as plt
 
 fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13, 4.6), sharey=True)
 for ax, bias, title in (
-    (ax1, 1.0, "col_bias=1.0 (default, linear)"),
+    (ax1, 1.0, "col_bias=1.0 (linear)"),
     (ax2, 0.1, "col_bias=0.1 (thin levels brightened)"),
 ):
     plot_toy_depth_heatmap(wall, col_bias=bias, ax=ax)
     if (legend := ax.get_legend()) is not None:
         legend.remove()  # no mid/trades in the constructed book
-    # regular ticks across the whole range: gray rows are real prices
+    # regular ticks across the whole range: blank rows are real prices
     # with nothing resting at them, not missing data
     ax.set_yticks([99.0 + 0.2 * k for k in range(11)])
     ax.set_title(title, fontsize=10)
@@ -199,14 +200,13 @@ fig.tight_layout()
 
 # %% [markdown]
 # Same book twice — the y-axis now ticks every 0.2 so you can see the
-# gray for what it is: price levels where nothing rests (an order book
-# is sparse; most prices are empty most of the time). On the left, the
-# linear scale spends its whole
-# colour range separating 500 from 496 — the near-touch levels, whose
-# sizes range over a full factor of five, are compressed into
-# indistinguishable darkness. Those near-touch levels are exactly the
-# liquidity your next order would meet, and they are the part you cannot
-# read. On the right,
+# blank rows for what they are: price levels where nothing rests (an
+# order book is sparse; most prices are empty most of the time). On the
+# left, the linear scale runs from 0 to 500, so the near-touch levels,
+# whose sizes range over a full factor of five, all sit in its bottom
+# hundredth and are compressed into indistinguishable darkness. Those
+# near-touch levels are exactly the liquidity your next order would
+# meet, and they are the part you cannot read. On the right,
 # `col_bias=0.1` applies a power-law bend: the 1-vs-5 structure at the
 # touch becomes visible colour steps, while the walls stay unmistakably
 # the brightest thing on the plot.
@@ -215,13 +215,18 @@ fig.tight_layout()
 #
 # | You are asking… | Use |
 # |---|---|
-# | Where are the big walls? Does the book have structure? | `col_bias=1.0` (default) |
+# | Where are the big walls? Does the book have structure? | `col_bias=1.0` (linear) |
 # | What will my order actually trade against near the touch? | `col_bias` ≈ 0.1–0.4 |
-# | Volumes span many orders of magnitude and both matter | `col_bias<=0` (log scale) |
+# | Volumes span many orders of magnitude and both matter | `col_bias<=0` (log scale, the default) |
 #
-# !!! warning "Pitfall: the default hides what you trade against"
+# The default is the log scale, because real books are like the third
+# row. Its limits are round values, and it always covers at least a
+# factor of ten, so a book of one level does not run from the darkest
+# colour to the brightest when its size moves a little.
+#
+# !!! warning "Pitfall: a linear scale hides what you trade against"
 #     Real crypto books are heavy-tailed — a few giant resting walls and
-#     thousands of small orders near the touch. On the linear default
+#     thousands of small orders near the touch. On a linear scale
 #     the walls glow and the touch region fades to black, which reads as
 #     "no liquidity near the mid" precisely where *all* your executions
 #     will happen. If you are studying fills, microstructure, or anything
@@ -250,7 +255,7 @@ fig = plot_sample_heatmap(result, col_bias=0.4)
 # bands are persistent resting walls — the same walls as the constructed
 # example, on real data; when one disappears it disappears all at once, a
 # single cancellation removing the entire level (the same move as Dana's,
-# at a thousand times the size). Around the moving white mid, the bent
+# at a thousand times the size). Around the moving dark mid, the bent
 # scale keeps the thin, fast-changing liquidity readable — the region
 # where the trade markers print. Same behaviour as the toy: arrivals
 # thicken a band, cancellations thin it, trades consume the touch.
