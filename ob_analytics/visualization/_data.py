@@ -710,23 +710,23 @@ def _book_mid_line(
     """The mid of the book from *start_time* to *end_time*, to draw as steps.
 
     One row where the mid changes, starting with the mid standing at
-    *start_time* and ending at *end_time*.  ``NaN`` while the book cannot be
-    read as a price (:func:`~ob_analytics.depth.readable_quotes`).
+    *start_time* and ending at *end_time*.  A quote that cannot be read as a
+    price (:func:`~ob_analytics.depth.readable_quotes`) is skipped, so the
+    line holds the last readable mid, as the stems do.
     """
-    quotes = spread.dropna(subset=["timestamp"]).sort_values("timestamp", kind="stable")
+    quotes = spread.assign(mid=_readable_mid(spread))[["timestamp", "mid"]]
+    quotes = quotes.dropna().sort_values("timestamp", kind="stable")
     times = quotes["timestamp"]
-    window = pd.concat(
+    line = pd.concat(
         [
             quotes[times < start_time].tail(1).assign(timestamp=start_time),
             quotes[(times >= start_time) & (times <= end_time)],
         ]
     )
-    window = pd.concat([window, window.tail(1).assign(timestamp=end_time)])
-    line = pd.DataFrame(
-        {"timestamp": window["timestamp"], "mid": _readable_mid(window)}
-    ).reset_index(drop=True)
-    before = line["mid"].shift()
-    changed = ~((line["mid"] == before) | (line["mid"].isna() & before.isna()))
+    if not line.empty and line["timestamp"].iloc[-1] < end_time:
+        line = pd.concat([line, line.tail(1).assign(timestamp=end_time)])
+    line = line.reset_index(drop=True)
+    changed = line["mid"] != line["mid"].shift()
     changed.iloc[-1:] = True
     return line[changed]
 

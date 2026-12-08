@@ -166,7 +166,7 @@ def _bokeh_mid_line(
     "after" steps: the mid holds until the book changes; linear
     interpolation would paint a ramp between sparse samples.
     """
-    if mid_line is None or not mid_line["mid"].notna().any():
+    if mid_line is None or mid_line.empty:
         return
     legend = {} if label is None else {"legend_label": label}
     fig.step(

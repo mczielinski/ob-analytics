@@ -232,7 +232,7 @@ def mpl_trade_tape_aggregate(
     ]
 
     mid_line = data.get("mid_line")
-    if mid_line is not None and mid_line["mid"].notna().any():
+    if mid_line is not None and not mid_line.empty:
         # The mid holds until the book changes; steps-post avoids painting a
         # diagonal ramp between sparse samples that never existed.
         handles += ax.plot(

@@ -293,7 +293,7 @@ def plotly_trade_tape_aggregate(data: dict, *, theme: PlotTheme = DEFAULT_THEME)
             key(label, color, 8, side)
 
     mid_line = data.get("mid_line")
-    if mid_line is not None and mid_line["mid"].notna().any():
+    if mid_line is not None and not mid_line.empty:
         # "hv" steps: the mid holds until the book changes; linear
         # interpolation would paint a ramp between sparse samples.
         fig.add_trace(

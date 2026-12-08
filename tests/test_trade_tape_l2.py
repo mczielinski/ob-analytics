@@ -92,19 +92,27 @@ class TestMid:
 
         assert data["buys"]["mid"].tolist() == [100.0]
 
-    def test_an_unreadable_book_breaks_the_line(self) -> None:
+    def test_an_unreadable_book_holds_the_last_mid(self) -> None:
         data = prepare.trade_tape(
             _trades([1, 4], [101.0, 101.0], ["buy", "buy"]),
             level="L2",
-            spread=_quotes([0, 2, 3], [99, 0, 99], [101, 101, 101]),
+            spread=_quotes([0, 2, 3], [99, 0, 101], [101, 101, 103]),
         )
 
-        assert np.isnan(data["mid_line"]["mid"].to_numpy()).tolist() == [
-            False,
-            True,
-            False,
-            False,
-        ]
+        line = data["mid_line"]
+        assert line["timestamp"].tolist() == list(_at([1, 3, 4]))
+        assert line["mid"].tolist() == [100.0, 102.0, 102.0]
+        assert data["buys"]["mid"].tolist() == [100.0, 102.0]
+
+    def test_quotes_after_the_last_trade_leave_no_line(self) -> None:
+        data = prepare.trade_tape(
+            _trades([1, 2], [101.0, 101.0], ["buy", "buy"]),
+            level="L2",
+            spread=_quotes([5], [99], [101]),
+        )
+
+        assert data["mid_label"] == "mid"
+        assert data["mid_line"].empty
 
     def test_a_trade_before_the_first_quote_has_no_stem(self) -> None:
         data = prepare.trade_tape(
