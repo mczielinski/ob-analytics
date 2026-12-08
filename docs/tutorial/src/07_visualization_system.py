@@ -130,7 +130,7 @@ fig.tight_layout()
 # | Question | Concepts | Introduced |
 # |---|---|---|
 # | What does the book look like? | `book_snapshot`, `depth_chart`, `depth_heatmap` | [1](01_from_price_to_book.md), [5](05_depth.md) |
-# | What traded? | `trade_tape`, `trade_size`, `volume_profile`, `cumulative_signed_volume`, `events_histogram` | [1](01_from_price_to_book.md) |
+# | What traded? | `trade_tape`, `trade_size`, `volume_profile`, `cumulative_signed_volume`, `mid_response`, `events_histogram` | [1](01_from_price_to_book.md) |
 # | How much liquidity, and where? | `depth_bands`, `book_shape`, `liquidity_at_touch`, `price_view`, `spread`, `cost_to_trade`, `time_of_day` | [5](05_depth.md) |
 # | Who placed, waited, cancelled, filled? | `order_activity`, `event_rate`, `order_outcome`, `order_lifetime`, `queue_position`, `cancellations` | [2](02_three_resolutions.md), [4](04_lifecycles.md) |
 # | Can I trust the capture? | `data_quality` | [Audit how-to](../howto/audit.md#from-python) |
@@ -214,11 +214,11 @@ type(fig).__module__.split(".")[0], type(fig).__name__
 # saves a standalone interactive file.
 #
 # `backend="bokeh"` renders the same concept a third way (Bokeh ships in
-# the `[bokeh]` extra). It covers fifteen concepts (`trade_tape`,
+# the `[bokeh]` extra). It covers sixteen concepts (`trade_tape`,
 # `depth_heatmap`, `book_snapshot`, `depth_chart`, `order_outcome`,
 # `trade_size`, `volume_profile`, `cumulative_signed_volume`, `spread`,
 # `book_shape`, `cost_to_trade`, `event_rate`, `order_lifetime`,
-# `data_quality` and `time_of_day`),
+# `data_quality`, `mid_response` and `time_of_day`),
 # and is the one to reach for when the figure goes into a Bokeh or Panel
 # page rather than a notebook or a static image. Like the other two, the
 # figure is drawn once: it does not update as new data arrives.

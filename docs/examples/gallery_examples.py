@@ -105,6 +105,14 @@ def cumulative_signed_volume(result):
     )
 
 
+def mid_response(result):
+    """How far the mid price moved after buys and after sells, on average."""
+    return plot(
+        "mid_response",
+        **prepare.mid_response(result.trades, result.depth_summary),
+    )
+
+
 # ── Liquidity ────────────────────────────────────────────────────────
 
 
@@ -279,6 +287,13 @@ GALLERY: list[Example] = [
         "Trades",
         "The running sum of buy volume minus sell volume.",
         cumulative_signed_volume,
+    ),
+    Example(
+        "mid_response",
+        "Mid response",
+        "Trades",
+        "The mean move of the mid price after buys and after sells.",
+        mid_response,
     ),
     Example(
         "depth_bands",

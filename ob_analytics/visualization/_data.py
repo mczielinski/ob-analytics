@@ -2327,6 +2327,119 @@ def _log_ticks(lo: float, hi: float) -> tuple[list[float], list[str]]:
     return inside, [_plain_number(v, 6) for v in inside]
 
 
+def _horizon_text(step: pd.Timedelta) -> str:
+    """*step* in words, in milliseconds below a second: ``"100 ms"``, ``"5 s"``."""
+    if step < pd.Timedelta("1s"):
+        return f"{_plain_number(step.total_seconds() * 1e3, 3)} ms"
+    if step.total_seconds() != int(step.total_seconds()):
+        return f"{_plain_number(step.total_seconds(), 3)} s"
+    return _duration_text(step)
+
+
+def prepare_mid_response_data(
+    trades: pd.DataFrame,
+    depth_summary: pd.DataFrame,
+    *,
+    level: Level | str | None = _UNSET,
+    horizons: str | pd.Timedelta | Sequence[str | pd.Timedelta] | None = None,
+    min_trades: int | None = None,
+) -> dict[str, Any]:
+    """Mid response: the mean move of the mid price after buys and after sells.
+
+    The moves come from :func:`~ob_analytics.analytics.mid_response`, at
+    each of *horizons* (``None`` takes its default waits), in basis points
+    of the mid before the trade.  Each side is drawn as its mean move at
+    each horizon, with a band of 1.96 standard errors either side (a 95%
+    interval for the mean).  The horizons are drawn evenly spaced, in
+    order, not to scale.
+
+    The payload holds ``x`` (the position of each horizon), ``x_labels``
+    (each horizon in words), ``sides`` (one dict per side: ``side``,
+    ``label``, ``mean``, ``low`` and ``high``, in bps, one value per
+    horizon), ``y_range``, ``notice`` (the mean move of each side at the
+    longest horizon, in one sentence) and ``too_few``.  With fewer than
+    *min_trades* trades measured at the shortest horizon (default
+    :data:`MIN_TRADES`; taker orders when the trades name them),
+    ``too_few`` says so and the face draws that message in place of the
+    chart.
+    """
+    from ob_analytics.analytics import mid_response
+
+    resolve_level("mid_response", level)
+    min_trades = MIN_TRADES if min_trades is None else min_trades
+    payload: dict[str, Any] = {
+        "x": None,
+        "x_labels": [],
+        "sides": [],
+        "y_range": None,
+        "notice": "",
+        "too_few": "",
+    }
+    if trades.empty:
+        payload["too_few"] = _too_few_trades(0, min_trades, "the mid response")
+        return payload
+    kwargs = {} if horizons is None else {"horizons": horizons}
+    moves = mid_response(trades, depth_summary, **kwargs)
+    count, one, many = _trade_count(moves) or ("n_trades", "trade", "trades")
+    steps = pd.TimedeltaIndex(moves["horizon"].unique())
+    measured = int(moves.loc[moves["horizon"] == steps[0], count].sum())
+    if measured < min_trades:
+        if measured == 0:
+            payload["too_few"] = (
+                "No trades to draw.\nNo trade has a quote before it and one "
+                "after the shortest wait."
+            )
+        else:
+            payload["too_few"] = (
+                f"Too few {many} to draw.\n{measured:,} "
+                f"{one if measured == 1 else many}; the mid "
+                f"response needs {min_trades:,}."
+            )
+        return payload
+    sides = []
+    for side, verb in (("buy", "buys"), ("sell", "sells")):
+        rows = moves[moves["direction"] == side]
+        mean = rows["mid_move_bps"].to_numpy(dtype=np.float64)
+        half = 1.96 * rows["mid_move_bps_sem"].to_numpy(dtype=np.float64)
+        n = int(rows[count].max())
+        sides.append(
+            {
+                "side": side,
+                "label": f"after {verb} ({n:,} {one if n == 1 else many})",
+                "mean": mean,
+                "low": mean - half,
+                "high": mean + half,
+            }
+        )
+    edges = np.concatenate(
+        [np.r_[0.0], *[np.r_[d["low"], d["high"], d["mean"]] for d in sides]]
+    )
+    edges = edges[np.isfinite(edges)]
+    lo, hi = float(edges.min()), float(edges.max())
+    pad = 0.1 * (hi - lo) if hi > lo else 1.0
+    last = _horizon_text(steps[-1])
+    words = []
+    for d, verb in zip(sides, ("a buy", "a sell")):
+        value = d["mean"][-1]
+        if not np.isfinite(value):
+            words.append(f"after {verb} it was not measured")
+            continue
+        value = round(float(value), 1)
+        if value == 0:
+            words.append(f"after {verb} it moved less than 0.05 bps")
+            continue
+        way = "rose" if value > 0 else "fell"
+        words.append(f"after {verb} it {way} {abs(value):.1f} bps")
+    payload.update(
+        x=np.arange(len(steps), dtype=np.float64),
+        x_labels=[_horizon_text(step) for step in steps],
+        sides=sides,
+        y_range=(lo - pad, hi + pad),
+        notice=f"Mean mid move {last} after the trade: {'; '.join(words)}.",
+    )
+    return payload
+
+
 def _too_few_trades(count: int, needed: int, what: str) -> str:
     """The card text of a trade face with *count* trades, when *what* needs *needed*."""
     if count == 0:

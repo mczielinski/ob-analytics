@@ -17,6 +17,8 @@ data-quality checks are on the [Data quality](quality.md) page.
 
 ::: ob_analytics.analytics.maker_resting_times
 
+::: ob_analytics.analytics.mid_response
+
 ## Event Rate
 
 ::: ob_analytics.analytics.event_rate
