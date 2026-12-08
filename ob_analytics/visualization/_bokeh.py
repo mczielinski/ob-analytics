@@ -189,7 +189,7 @@ def _bokeh_lollipops(
     stems: bool = True,
     markers: bool = True,
 ) -> None:
-    """Stems (mid -> price) plus volume-sized markers for one tape side."""
+    """Stems (reference line -> price) plus volume-sized markers for one side."""
     from bokeh.models import ColumnDataSource
 
     # One source shared by the stem + marker glyphs, so the (potentially

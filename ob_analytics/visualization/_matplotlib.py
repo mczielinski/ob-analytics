@@ -179,9 +179,9 @@ def _draw_lollipops(
     stem_alpha: float = 0.55,
     marker_alpha: float = 0.9,
 ) -> None:
-    """Stems from the mid line to each trade price, tipped by sized markers.
+    """Stems from the reference line to each trade price, with sized markers.
 
-    The stem carries direction (buys reach up above the mid, sells down below)
+    The stem carries direction (against the mid, buys reach up and sells down)
     and the price excursion; the marker area carries the trade size.
     """
     x = mdates.date2num(side["timestamp"])

@@ -658,8 +658,8 @@ CONCEPTS: tuple[Concept, ...] = (
         "volume and coloured by aggressor side, with a stem to a reference "
         "line. L2: the line is the mid, and a stem starts at the mid before "
         "its trade; a run with no best bid and ask gets a rolling median of "
-        "trade prices instead. L3: adds a bar tracing how long the consumed "
-        "maker order had rested.",
+        "trade prices instead. L3: the line is that rolling median, and a bar "
+        "traces how long the consumed maker order had rested.",
     ),
     Concept(
         "depth_heatmap",

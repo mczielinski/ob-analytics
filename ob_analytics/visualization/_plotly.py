@@ -1397,7 +1397,7 @@ def _plotly_lollipops(
     stems: bool = True,
     markers: bool = True,
 ) -> None:
-    """Stems (mid -> price) plus volume-sized markers for one tape side.
+    """Stems (reference line -> price) plus volume-sized markers for one side.
 
     With a *group*, the traces join that legend group and add no legend entry
     of their own.
