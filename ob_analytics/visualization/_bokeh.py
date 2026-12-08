@@ -10,8 +10,8 @@ it in a frame on the gallery page.
 The backend draws ``trade_tape``, ``depth_heatmap``, ``book_snapshot``,
 ``depth_chart``, ``order_outcome``, ``trade_size``, ``volume_profile``,
 ``cumulative_signed_volume``, ``spread``, ``book_shape``, ``cost_to_trade``,
-``event_rate``, ``order_lifetime``, ``mid_response`` and ``time_of_day``, at
-each level the other backends draw them.  ``time_of_day`` returns a Bokeh
+``event_rate``, ``order_lifetime``, ``data_quality``, ``mid_response`` and
+``time_of_day``, at each level the other backends draw them.  ``time_of_day`` returns a Bokeh
 grid of one figure per measure.  Every other concept is drawn by the Matplotlib default or the
 Plotly backend.
 
