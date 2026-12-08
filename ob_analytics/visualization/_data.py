@@ -3807,6 +3807,114 @@ def _window_steps(
     return out
 
 
+COST_TO_TRADE_SAMPLES = 500
+"""About how many sample times the cost-to-trade face reads the book at.
+
+The time between samples is the shortest round length that keeps the count
+near or below this.
+"""
+
+COST_TO_TRADE_QUANTILE = 0.99
+"""The trade-size quantile the cost-to-trade face trades when no size is given."""
+
+
+def prepare_cost_to_trade_data(
+    depth: pd.DataFrame,
+    *,
+    size: float | None = None,
+    trades: pd.DataFrame | None = None,
+    samples: int = COST_TO_TRADE_SAMPLES,
+) -> dict[str, Any]:
+    """Prepare the cost of buying and of selling one size at once, through the run.
+
+    The costs come from :func:`~ob_analytics.cost.cost_to_trade`, sampled
+    at the shortest round length (``1s``, ``2s``, ``5s``, ...) that cuts the
+    run into no more than about *samples* samples.  With no *size*, the face trades the
+    99th percentile of the trade sizes in *trades*, rounded to two
+    significant figures: a size the market did trade, but a large one.
+
+    The payload holds ``timestamp``, ``buy_bps`` and ``sell_bps`` (one value
+    per sample, ``NaN`` where the book held less than the size or had an
+    empty side), ``size``, ``every`` (the time between samples),
+    ``y_range``, ``notice`` and ``too_few``.  With no sample time inside the
+    run, or none at which either side could fill the size, ``too_few`` says
+    so and the face draws that message in place of the lines.
+
+    Raises
+    ------
+    ConfigError
+        If *size* is ``None`` and *trades* is missing or empty, or *size* or
+        *samples* is not positive.
+    """
+    from ob_analytics.cost import cost_to_trade
+
+    if samples < 1:
+        raise ConfigError(
+            f"The cost-to-trade face needs samples of at least 1, got {samples}."
+        )
+    if size is None:
+        if trades is None or trades.empty:
+            raise ConfigError(
+                "The cost-to-trade face needs a size, or the trades to choose one from."
+            )
+        validate_columns(trades, {"volume"}, "cost_to_trade")
+        sizes = trades["volume"].to_numpy(dtype=np.float64)
+        sizes = sizes / size_scale(trades, "cost_to_trade")
+        size = float(f"{np.quantile(sizes, COST_TO_TRADE_QUANTILE):.2g}")
+    payload: dict[str, Any] = {
+        "timestamp": depth["timestamp"].iloc[:0],
+        "buy_bps": np.empty(0),
+        "sell_bps": np.empty(0),
+        "size": size,
+        "every": None,
+        "y_range": None,
+        "notice": "",
+        "too_few": "",
+    }
+    if depth.empty:
+        payload["too_few"] = "No book to trade against.\nThe depth table is empty."
+        return payload
+    span = depth["timestamp"].max() - depth["timestamp"].min()
+    step = next(
+        (w for w in _SPREAD_WINDOWS if w >= span / samples), _SPREAD_WINDOWS[-1]
+    )
+    costs = cost_to_trade(depth, size=size, every=step)
+    buy = costs["buy_bps"].to_numpy(dtype=np.float64)
+    sell = costs["sell_bps"].to_numpy(dtype=np.float64)
+    payload.update(timestamp=costs["timestamp"], buy_bps=buy, sell_bps=sell, every=step)
+    if costs.empty:
+        payload["too_few"] = (
+            "No cost to draw.\nThe run is too short to hold a sample time, "
+            f"one every {_duration_text(step)}."
+        )
+        return payload
+    filled = ~np.isnan(buy) | ~np.isnan(sell)
+    if not filled.any():
+        payload["too_few"] = (
+            f"No cost to draw.\nNeither side of the book could fill {size:g} "
+            f"at any sample time, one every {_duration_text(step)}."
+        )
+        return payload
+    top = float(np.nanmax(np.r_[buy, sell]))
+    medians = [
+        f"{np.nanmedian(values):,.2f} bps to {side}"
+        for values, side in ((buy, "buy"), (sell, "sell"))
+        if not np.isnan(values).all()
+    ]
+    notice = (
+        f"Buying or selling {size:g} at once, against the book every "
+        f"{_duration_text(step)}. Median {', '.join(medians)}."
+    )
+    thin = int(np.isnan(buy).sum() + np.isnan(sell).sum())
+    if thin:
+        notice += (
+            f" {thin:,} of {2 * len(costs):,} side samples are gaps: that "
+            "side held less than the size, or a side was empty."
+        )
+    payload.update(y_range=(0.0, top * 1.08 if top > 0 else 1.0), notice=notice)
+    return payload
+
+
 def prepare_amihud_data(
     amihud_df: pd.DataFrame, *, level: Level | str | None = _UNSET
 ) -> dict[str, Any]:

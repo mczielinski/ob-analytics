@@ -24,6 +24,11 @@ no aggressor side at all:
 * :func:`roll_spread` — Roll (1984): the spread implied by bid-ask bounce in
   the price series.
 
+One more walks the book rather than the trades:
+
+* :func:`cost_to_trade` — what it would have cost to buy or sell a given
+  size at once, against the book at regular times through the run.
+
 Units.  Every result is in the instrument's own units: prices in the quote
 currency and sizes in BTC, shares or contracts.  This holds whether the frames
 handed in hold integer ticks and lots (with ``tick_size`` and ``lot_size`` on
@@ -57,12 +62,15 @@ import pandas as pd
 from pandas.api.typing import DataFrameGroupBy
 
 from ob_analytics._utils import (
+    epoch_ns,
+    fixed_window,
     price_scale,
     size_scale,
     validate_non_empty,
     window_start,
 )
-from ob_analytics.depth import _bid_ask_pair
+from ob_analytics.depth import _bid_ask_pair, _quoted_books
+from ob_analytics.exceptions import ConfigError
 from ob_analytics.schemas import COSTS, validate_columns
 from ob_analytics.trade_sign import (
     _MID_COLUMNS,
@@ -75,6 +83,7 @@ __all__ = [
     "CostSummary",
     "amihud",
     "cost_summary",
+    "cost_to_trade",
     "roll_spread",
     "transaction_costs",
     "transaction_costs_by_window",
@@ -703,3 +712,140 @@ def _roll_window(start: pd.Timestamp, prices: np.ndarray) -> dict:
         if mean_price > 0:
             row["roll_spread_bps"] = float(_BPS * spread / mean_price)
     return row
+
+
+_FILL_TOLERANCE = 1e-9
+"""How far short of the size, as a share of it, a side may hold and still fill it."""
+
+_COST_TO_TRADE_COLUMNS = (
+    "mid_price",
+    "buy_bps",
+    "sell_bps",
+    "bid_volume",
+    "ask_volume",
+)
+
+
+def cost_to_trade(
+    depth: pd.DataFrame, *, size: float, every: str | pd.Timedelta = "1min"
+) -> pd.DataFrame:
+    """Return the cost of buying and of selling *size* at once, through the run.
+
+    At each sample time the book is the one
+    :func:`~ob_analytics.depth.price_level_snapshots` gives: every depth row
+    at or before that time, with crossed levels left out as the depth summary
+    leaves them out.  A buy of *size* takes the asks from the best price up
+    until it is filled, and a sell takes the bids down.  The cost is how far
+    the average fill price is from the mid-price, in basis points of the
+    mid.  It is positive when the trade pays more than the mid for a buy or
+    gets less than the mid for a sell, so it holds half the spread plus what
+    the trade pays for going past the best price.
+
+    The depth table of any run works, L2 or L3: the cost depends only on how
+    much rests at each price, not on which orders hold it.
+
+    Parameters
+    ----------
+    depth : pandas.DataFrame
+        The depth table: ``timestamp``, ``price``, ``volume`` and
+        ``direction``.  Integer ticks and lots (with ``tick_size`` and
+        ``lot_size`` on the frame's ``attrs``, as on a pipeline result) or
+        display prices and sizes.
+    size : float
+        The size to trade, in the instrument's units (BTC, shares,
+        contracts), whatever units the table holds.  Must be positive.
+    every : str or pandas.Timedelta, optional
+        The time between samples, a fixed duration such as ``"1s"`` or
+        ``"1min"``.  Samples fall on whole multiples of it counted from the
+        Unix epoch, from the first such time at or after the first depth row
+        to the last at or before the last row.  Default ``"1min"``.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per sample time, in time order: ``timestamp``,
+        ``mid_price`` (in the quote currency), ``buy_bps`` and ``sell_bps``
+        (the two costs), and ``bid_volume`` and ``ask_volume`` (all the size
+        resting on each side, in the instrument's units).  A cost is ``NaN``
+        when its side holds less than *size*; both costs and the mid are
+        ``NaN`` when either side is empty.  An empty frame with these
+        columns when no sample time falls inside the run.
+
+    Raises
+    ------
+    ConfigError
+        If a required column is missing, *size* is not a positive number,
+        *every* is not a fixed duration, or the table holds integer ticks or
+        lots and carries no ``tick_size`` or ``lot_size``.
+    """
+    validate_columns(
+        depth, {"timestamp", "price", "volume", "direction"}, "cost_to_trade"
+    )
+    step = fixed_window(every, "cost_to_trade: every")
+    try:
+        amount = float(size)
+    except (TypeError, ValueError):
+        amount = float("nan")
+    if not np.isfinite(amount) or amount <= 0:
+        raise ConfigError(f"cost_to_trade: size must be positive, got {size!r}.")
+    sizes = size_scale(depth, "cost_to_trade")
+    prices = price_scale(depth, "cost_to_trade")
+    times = _sample_times(depth["timestamp"], step)
+    out = pd.DataFrame({"timestamp": times})
+    columns = {name: np.full(len(times), np.nan) for name in _COST_TO_TRADE_COLUMNS}
+    target = amount * sizes
+    if pd.api.types.is_integer_dtype(depth["volume"]) and np.rint(target) >= 1:
+        target = float(np.rint(target))
+    for k, (bid_prices, bid_volumes), (ask_prices, ask_volumes) in _quoted_books(
+        depth, list(epoch_ns(times))
+    ):
+        columns["bid_volume"][k] = float(bid_volumes.sum())
+        columns["ask_volume"][k] = float(ask_volumes.sum())
+        if not bid_prices.size or not ask_prices.size:
+            continue
+        mid = (float(bid_prices[-1]) + float(ask_prices[0])) / 2.0
+        columns["mid_price"][k] = mid
+        columns["buy_bps"][k] = (
+            _BPS * (_fill_price(ask_prices, ask_volumes, target) - mid) / mid
+        )
+        columns["sell_bps"][k] = (
+            _BPS
+            * (mid - _fill_price(bid_prices[::-1], bid_volumes[::-1], target))
+            / mid
+        )
+    out["mid_price"] = columns["mid_price"] / prices
+    out["buy_bps"] = columns["buy_bps"]
+    out["sell_bps"] = columns["sell_bps"]
+    out["bid_volume"] = columns["bid_volume"] / sizes
+    out["ask_volume"] = columns["ask_volume"] / sizes
+    return out
+
+
+def _sample_times(timestamps: pd.Series, step: pd.Timedelta) -> pd.Series:
+    """The multiples of *step* from the epoch that fall between the first and last timestamp."""
+    if timestamps.empty:
+        return timestamps.iloc[:0].reset_index(drop=True)
+    first, last = window_start(
+        pd.Series([timestamps.min(), timestamps.max()]), step, "cost_to_trade: every"
+    )
+    if first < timestamps.min():
+        first += step
+    if first > last:
+        return timestamps.iloc[:0].reset_index(drop=True)
+    return pd.Series(pd.date_range(first, last, freq=step)).astype(timestamps.dtype)
+
+
+def _fill_price(prices: np.ndarray, volumes: np.ndarray, size: float) -> float:
+    """The average price of taking *size* from levels given best first, or NaN when they hold less.
+
+    Levels that hold the size to within float rounding fill it.
+    """
+    held = np.cumsum(volumes, dtype=np.float64)
+    if held.size == 0 or held[-1] < size * (1 - _FILL_TOLERANCE):
+        return float("nan")
+    size = min(size, float(held[-1]))
+    whole = int(np.searchsorted(held, size, side="left"))
+    taken = volumes[:whole].astype(np.float64)
+    paid = float(prices[:whole].astype(np.float64) @ taken)
+    rest = size - (float(held[whole - 1]) if whole else 0.0)
+    return (paid + rest * float(prices[whole])) / size

@@ -14,7 +14,8 @@ effective spread = realized spread + price impact
 ```
 
 Two of the measures need quotes and an aggressor side. Two read the trade
-prices alone, so they work on a bare tape.
+prices alone, so they work on a bare tape. One reads the book: what it would
+have cost to trade a given size at once.
 
 See [Measure transaction costs](../howto/transaction-costs.md) for a worked
 example, and [Glossary: transaction cost](../glossary.md#transaction-cost) for
@@ -27,6 +28,10 @@ what each measure means.
 ::: ob_analytics.cost.cost_summary
 
 ::: ob_analytics.cost.transaction_costs_by_window
+
+## Cost of walking the book
+
+::: ob_analytics.cost.cost_to_trade
 
 ## Price-only liquidity
 
