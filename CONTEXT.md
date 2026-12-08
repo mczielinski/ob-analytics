@@ -673,6 +673,13 @@ The spread implied by bid-ask bounce in the trade prices. Named `roll_spread`,
 computed from `autocovariance`.
 _Avoid_: implied spread on its own, serial covariance estimator
 
+**Cost to trade**:
+What it would cost to buy or to sell a given size at once against the resting
+book: the average fill price from walking the book from the touch, measured
+from the mid, in basis points. Named `cost_to_trade`, with `buy_bps` and
+`sell_bps`. Read from the book, not from trades, unlike the effective spread.
+_Avoid_: slippage, market impact, price impact (that is a trade's measure)
+
 ## Feature table
 
 **Feature table**:

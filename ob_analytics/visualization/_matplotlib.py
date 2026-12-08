@@ -1252,6 +1252,37 @@ def mpl_spread(
     return fig
 
 
+@renders("cost_to_trade", L2)
+@_themed
+def mpl_cost_to_trade(
+    data: dict, ax: Axes | None = None, *, theme: PlotTheme = DEFAULT_THEME
+) -> Figure:
+    """Cost to trade: the cost of buying and of selling one size, through time."""
+    pal = theme.palette
+    own_figure = ax is None
+    fig, ax = _create_axes(ax, figsize=(12, 5))
+    title = "Cost to trade"
+    if data["too_few"]:
+        _too_few(ax, title, data["too_few"], pal)
+        return fig
+    x = mdates.date2num(pd.DatetimeIndex(data["timestamp"]))
+    size = data["size"]
+    for values, color, label in (
+        (data["buy_bps"], pal.buy, f"buy {size:g}"),
+        (data["sell_bps"], pal.sell, f"sell {size:g}"),
+    ):
+        ax.plot(x, values, color=color, linewidth=1.2, label=label)
+    ax.set_ylim(*data["y_range"])
+    format_time_axis(ax)
+    ax.set_xlabel("Time")
+    ax.set_ylabel("Cost (bps of the mid)")
+    _set_title(ax, title, data.get("notice"), pal)
+    ax.legend(loc="upper left")
+    if own_figure:
+        fig.tight_layout()
+    return fig
+
+
 @renders("l1_ticker", None)
 @_themed
 def mpl_l1_ticker(

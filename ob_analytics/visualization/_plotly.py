@@ -1903,6 +1903,37 @@ def plotly_spread(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     return fig
 
 
+@renders("cost_to_trade", L2)
+def plotly_cost_to_trade(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
+    """Cost to trade: the cost of buying and of selling one size, through time."""
+    pal = theme.palette
+    go = _import_plotly()
+    title = "Cost to trade"
+    if data["too_few"]:
+        return _too_few_figure(go, theme, title, data["too_few"])
+    fig = _base_figure(go, theme, title=title, notice=data.get("notice"))
+    x = pd.DatetimeIndex(data["timestamp"])
+    size = data["size"]
+    for values, color, label in (
+        (data["buy_bps"], pal.buy, f"buy {size:g}"),
+        (data["sell_bps"], pal.sell, f"sell {size:g}"),
+    ):
+        fig.add_trace(
+            go.Scatter(
+                x=x,
+                y=values,
+                mode="lines",
+                line={"color": color, "width": 1.2},
+                name=label,
+                hovertemplate="%{y:,.2f} bps",
+            )
+        )
+    fig.update_xaxes(title_text="Time")
+    fig.update_yaxes(title_text="Cost (bps of the mid)")
+    _apply_y_range(fig, data["y_range"])
+    return fig
+
+
 @renders("l1_ticker", None)
 def plotly_l1_ticker(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     """Level 1 quote: a quote card for one instant, or the prices over time.
