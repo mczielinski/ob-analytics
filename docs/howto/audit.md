@@ -291,7 +291,21 @@ summary.errors        # the failed error checks, each with a one-line detail
 summary.warnings      # the failed warning checks
 summary.stale_orders  # one row per stale order, worst first
 summary.to_dict()     # JSON-serialisable, including every check
+summary.crossed_intervals  # start and end of each interval the book is crossed
+summary.sequence_breaks  # one row per sequence break, with its timestamp
 ```
+
+`to_dict()` leaves out `crossed_intervals` and `sequence_breaks`. To see
+when each problem happened, draw the `data_quality` plot. It puts the crossed
+intervals, the stale orders and the sequence breaks on one time axis, and
+each lane's label gives the audit's count:
+
+```python
+fig = result.plot("data_quality", level="L3")
+```
+
+The `L2` face draws the audit of the depth table alone, which has no stale
+orders to find.
 
 The declarations come from the run's source. For a live capture, what its
 `meta.json` records replaces them, since the capture's own source declared

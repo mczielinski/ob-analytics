@@ -110,6 +110,9 @@ def detect_sequence_gaps(
         - ``missing`` — how many numbers were skipped (``0`` for a step that
           did not rise).
         - ``out_of_order`` — whether the step did not rise.
+        - ``timestamp`` — when the break happened: the ``timestamp`` of the
+          first row with the new ``sequence`` value.  ``NaT`` when *frame* has no
+          ``timestamp`` column.
 
         ``attrs`` holds the summary:
 
@@ -133,6 +136,11 @@ def detect_sequence_gaps(
     out-of-order.
     """
     groups = [c for c in group_columns if c in frame.columns]
+    empty_times = (
+        frame["timestamp"].iloc[:0]
+        if "timestamp" in frame.columns
+        else pd.Series(dtype="datetime64[ns, UTC]")
+    )
     breaks: list[pd.DataFrame] = []
     n_sequenced = n_updates = n_missing = n_out_of_order = max_gap = 0
     first_break: int | None = None
@@ -146,10 +154,10 @@ def detect_sequence_gaps(
         )
         for key, part in parts:
             seq = part[sequence_column]
-            seq = seq[seq.notna()]
-            if seq.empty:
+            present = seq.notna().to_numpy()
+            if not present.any():
                 continue
-            vals = seq.to_numpy(dtype="int64")
+            vals = seq[present].to_numpy(dtype="int64")
             n_sequenced += int(vals.size)
 
             # Collapse consecutive repeats: one venue message can emit several
@@ -158,6 +166,7 @@ def detect_sequence_gaps(
             keep = np.ones(vals.size, dtype=bool)
             keep[1:] = vals[1:] != vals[:-1]
             uniq = vals[keep]
+            first_rows = np.flatnonzero(present)[keep]
             n_updates += int(uniq.size)
             if uniq.size < 2:
                 continue
@@ -186,6 +195,7 @@ def detect_sequence_gaps(
                         "sequence": uniq[where + 1],
                         "missing": skipped[where],
                         "out_of_order": backward[where],
+                        "timestamp": _row_times(part, first_rows[where + 1]),
                     }
                 )
             )
@@ -194,7 +204,9 @@ def detect_sequence_gaps(
         out = pd.concat(breaks, ignore_index=True)
         # Each channel's key was written as plain values; give the columns
         # back the frame's own dtypes, as the empty result has.
-        out = out.astype({c: frame[c].dtype for c in groups})
+        out = out.astype(
+            {**{c: frame[c].dtype for c in groups}, "timestamp": empty_times.dtype}
+        )
     else:
         out = pd.DataFrame(
             {
@@ -203,6 +215,7 @@ def detect_sequence_gaps(
                 "sequence": pd.Series(dtype="int64"),
                 "missing": pd.Series(dtype="int64"),
                 "out_of_order": pd.Series(dtype=bool),
+                "timestamp": empty_times,
             }
         ).reset_index(drop=True)
     out.attrs.update(
@@ -280,6 +293,15 @@ def _faithful_best_series(depth: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame({"timestamp": ts, "best_bid": best_bid, "best_ask": best_ask})
 
 
+def _row_times(
+    part: pd.DataFrame, rows: np.ndarray
+) -> pd.api.extensions.ExtensionArray:
+    """The ``timestamp`` of the rows at positions *rows*, or ``NaT`` for each."""
+    if "timestamp" not in part.columns:
+        return pd.array([pd.NaT] * rows.size, dtype="datetime64[ns, UTC]")
+    return part["timestamp"].iloc[rows].array
+
+
 def _crossed_time_fraction(best: pd.DataFrame) -> tuple[float, int]:
     """Time-weighted crossed fraction (0–1) and crossed-episode count.
 
@@ -308,6 +330,40 @@ def _crossed_time_fraction(best: pd.DataFrame) -> tuple[float, int]:
         return float(crossed.mean()), episodes
     crossed_time = float(dt[crossed[:-1]].sum())
     return crossed_time / total, episodes
+
+
+def _crossed_intervals(best: pd.DataFrame | None) -> pd.DataFrame:
+    """The ``start`` and ``end`` of each interval in which *best* is crossed.
+
+    Each row of *best* holds until the next row, as in
+    :func:`_crossed_time_fraction`, so there is one interval per episode it
+    counts.  An interval that runs to the last row ends there.
+    """
+    if best is None or best.empty:
+        return _empty_crossed_intervals()
+    bid = best["best_bid"].to_numpy()
+    ask = best["best_ask"].to_numpy()
+    crossed = (~np.isnan(bid)) & (~np.isnan(ask)) & (bid > ask)
+    edges = np.diff(np.concatenate(([False], crossed, [False])).astype(np.int8))
+    starts = np.flatnonzero(edges == 1)
+    ends = np.minimum(np.flatnonzero(edges == -1), crossed.size - 1)
+    times = best["timestamp"]
+    return pd.DataFrame(
+        {
+            "start": times.iloc[starts].array,
+            "end": times.iloc[ends].array,
+        }
+    )
+
+
+def _empty_crossed_intervals() -> pd.DataFrame:
+    """The ``crossed_intervals`` of a book that is never crossed."""
+    return pd.DataFrame(
+        {
+            "start": pd.Series(dtype="datetime64[ns, UTC]"),
+            "end": pd.Series(dtype="datetime64[ns, UTC]"),
+        }
+    )
 
 
 def _same_levels(left: pd.DataFrame, right: pd.DataFrame) -> bool:
@@ -1022,6 +1078,21 @@ class DataQualitySummary:
         captures recorded it reads as fitted.  ``None`` when the data records
         no tick size, as input that is not a live capture, and the check
         does not run.
+    sequence_breaks : pandas.DataFrame
+        Every row where the venue sequence breaks, with the time it broke, as
+        :func:`detect_sequence_gaps` returns them.  A row is a gap (it
+        skipped numbers: ``missing`` above zero) or a step that did not rise
+        (``out_of_order``).  The ``missing`` column adds up to
+        ``sequence_gaps``.  The ``out_of_order`` rows are
+        ``sequence_out_of_order`` and ``sequence_restarts`` together: the
+        frame cannot tell a restart from another step back, since the source
+        reports only how many restarts there were.  Not in :meth:`to_dict`.
+    crossed_intervals : pandas.DataFrame
+        One row per interval in which the faithful book is crossed, the
+        intervals ``crossed_pct`` and ``crossed_episodes`` measure: ``start``
+        is the first crossed state and ``end`` the next state that is not
+        crossed, or the last state when the book ends crossed.  Not in
+        :meth:`to_dict`.
     """
 
     feed_type: FeedType
@@ -1062,6 +1133,12 @@ class DataQualitySummary:
     maybe_bad_book_records: int | None = None
     set_aside_orders: int | None = None
     tick_size_stated: bool | None = None
+    sequence_breaks: pd.DataFrame = field(
+        default_factory=lambda: detect_sequence_gaps(pd.DataFrame()), compare=False
+    )
+    crossed_intervals: pd.DataFrame = field(
+        default_factory=_empty_crossed_intervals, compare=False
+    )
 
     def to_dict(self) -> dict[str, Any]:
         """Return the summary as a plain, JSON-serialisable dict."""
@@ -2079,4 +2156,6 @@ def data_quality_summary(
         ),
         set_aside_orders=None if set_aside is None else int(set_aside),
         tick_size_stated=tick_size_stated,
+        sequence_breaks=gaps,
+        crossed_intervals=_crossed_intervals(best),
     )

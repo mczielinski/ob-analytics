@@ -10,8 +10,8 @@ it in a frame on the gallery page.
 The backend draws ``trade_tape``, ``depth_heatmap``, ``book_snapshot``,
 ``depth_chart``, ``order_outcome``, ``trade_size``, ``volume_profile``,
 ``cumulative_signed_volume``, ``spread``, ``book_shape``, ``cost_to_trade``,
-``event_rate``, ``order_lifetime``, ``mid_response`` and ``time_of_day``, at
-each level the other backends draw them.  ``time_of_day`` returns a Bokeh
+``event_rate``, ``order_lifetime``, ``data_quality``, ``mid_response`` and
+``time_of_day``, at each level the other backends draw them.  ``time_of_day`` returns a Bokeh
 grid of one figure per measure.  Every other concept is drawn by the Matplotlib default or the
 Plotly backend.
 
@@ -891,6 +891,97 @@ def bokeh_book_shape(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     _plain_axis(fig.yaxis)
     _maybe_legend(fig)
     fig.legend.location = "top_right"
+    return fig
+
+
+@renders("data_quality", L2)
+@renders("data_quality", L3)
+def bokeh_data_quality(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
+    """Data quality: crossed book, stale orders and sequence breaks through time."""
+    pal = theme.palette
+    bpl = _import_bokeh()
+    from bokeh.models import ColumnDataSource, FixedTicker, HoverTool, Range1d
+
+    title = "Data quality"
+    if data["too_few"]:
+        return _too_few_figure(bpl, theme, title, data["too_few"])
+    lanes = data["lanes"]
+    lo, hi = data["x_range"]
+    fig = _base_figure(
+        bpl,
+        theme,
+        title=title,
+        notice=data.get("notice"),
+        x_axis_label="Time",
+        x_range=Range1d(
+            start=lo.tz_convert(None) if lo.tzinfo else lo,
+            end=hi.tz_convert(None) if hi.tzinfo else hi,
+        ),
+        y_range=Range1d(start=-0.6, end=len(lanes) - 0.4),
+        height=330,
+    )
+    renderers = []
+    for row, lane in enumerate(lanes):
+        y = len(lanes) - 1 - row
+        color = getattr(pal, lane["color"])
+        spans = lane["spans"]
+        if len(spans["start"]):
+            source = ColumnDataSource(
+                {
+                    "left": np.asarray(spans["start"], dtype="datetime64[ns]"),
+                    "right": np.asarray(spans["end"], dtype="datetime64[ns]"),
+                    "y": np.full(len(spans["start"]), y),
+                    "text": spans["text"],
+                }
+            )
+            renderers.append(
+                fig.hbar(
+                    y="y",
+                    left="left",
+                    right="right",
+                    height=0.6,
+                    source=source,
+                    fill_color=color,
+                    fill_alpha=0.7,
+                    line_alpha=0,
+                )
+            )
+        for mark in lane["marks"]:
+            source = ColumnDataSource(
+                {
+                    "left": np.asarray(mark["times"], dtype="datetime64[ns]"),
+                    "y": np.full(len(mark["times"]), y),
+                    "text": mark["text"],
+                }
+            )
+            renderers.append(
+                fig.scatter(
+                    x="left",
+                    y="y",
+                    source=source,
+                    marker="dash",
+                    angle=np.pi / 2,
+                    size=22,
+                    line_width=2,
+                    line_color=getattr(pal, mark["color"]),
+                    legend_label=mark["label"],
+                )
+            )
+    fig.add_tools(
+        HoverTool(
+            renderers=renderers,
+            tooltips=[("time", "@left{%H:%M:%S.%3N}"), ("", "@text")],
+            formatters={"@left": "datetime"},
+        )
+    )
+    fig.yaxis.ticker = FixedTicker(ticks=list(range(len(lanes))))
+    fig.yaxis.major_label_overrides = {
+        i: lane["label"] for i, lane in enumerate(reversed(lanes))
+    }
+    fig.ygrid.visible = False
+    _maybe_legend(fig)
+    if fig.legend:
+        fig.add_layout(fig.legend[0], "right")
     return fig
 
 

@@ -192,7 +192,9 @@ _Avoid_: mid market, fair value
 
 **Crossed book**:
 A state where the best bid is at or above the best ask. Expected in a diff
-feed; a fault in a matched book.
+feed; a fault in a matched book. `audit` keeps the start and end of each
+interval the book stays crossed in `crossed_intervals`, and the `data_quality`
+plot draws them.
 
 **Stale order**:
 A resting order that a trade printed through, and that the venue did not report

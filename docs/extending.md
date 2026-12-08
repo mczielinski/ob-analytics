@@ -627,10 +627,11 @@ fig = plot("cumvol", backend="altair", **prepare_cumvol_data(result.trades))
 ```
 
 Matplotlib (static, default), Plotly, and Bokeh already ship first-party this
-way. `backend="bokeh"` covers fifteen concepts (`trade_tape`,
+way. `backend="bokeh"` covers sixteen concepts (`trade_tape`,
 `depth_heatmap`, `book_snapshot`, `depth_chart`, `order_outcome`,
 `trade_size`, `volume_profile`, `cumulative_signed_volume`, `spread`,
-`book_shape`, `cost_to_trade`, `event_rate`, `order_lifetime`, `mid_response` and `time_of_day`), as
+`book_shape`, `cost_to_trade`, `event_rate`, `order_lifetime`,
+`data_quality`, `mid_response` and `time_of_day`), as
 interactive figures for a Bokeh or Panel page
 (`pip install ob-analytics[bokeh]`).
 

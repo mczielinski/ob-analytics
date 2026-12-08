@@ -228,6 +228,16 @@ def cost_decomposition(result):
     return plot("transaction_costs", **prepare.transaction_costs(costs, window="1min"))
 
 
+# ── Data quality ─────────────────────────────────────────────────────
+
+
+def data_quality(result):
+    """When the book was crossed, orders were stale and the sequence broke."""
+    return plot(
+        "data_quality", level="L3", **prepare.data_quality(result.audit(), level="L3")
+    )
+
+
 GALLERY: list[Example] = [
     Example(
         "depth_heatmap",
@@ -382,5 +392,12 @@ GALLERY: list[Example] = [
         "Transaction cost",
         "The effective spread split into realized spread and price impact.",
         cost_decomposition,
+    ),
+    Example(
+        "data_quality",
+        "Data quality (L3)",
+        "Data quality",
+        "When the book was crossed, orders were stale and the sequence broke.",
+        data_quality,
     ),
 ]

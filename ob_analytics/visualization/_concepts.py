@@ -40,6 +40,7 @@ from ob_analytics.book import order_book
 from ob_analytics.depth import price_level_changes, price_level_snapshots
 from ob_analytics.exceptions import ConfigError
 from ob_analytics.protocols import Level, Needs
+from ob_analytics.quality import DataQualitySummary
 from ob_analytics.visualization import _data, _levels
 from ob_analytics.visualization._renderers import RendererKey
 
@@ -83,6 +84,11 @@ class Scene:
     build_overlay : callable
         Returns the hidden-liquidity overlay for the depth heatmap and the
         per-order activity map, or an empty dict when there is none.
+    build_audit : callable
+        Takes a level and returns a data quality summary.  At L2 it is the
+        audit of the depth table alone; at L3 it is the run's own audit,
+        whatever the run's level.  On a price-level (L2) run the two are the
+        same.
     """
 
     events: pd.DataFrame
@@ -98,6 +104,9 @@ class Scene:
     build_lifecycles: Callable[[], pd.DataFrame] = field(repr=False, compare=False)
     build_queue: Callable[[], pd.DataFrame] = field(repr=False, compare=False)
     build_overlay: Callable[[], dict[str, pd.DataFrame]] = field(
+        repr=False, compare=False
+    )
+    build_audit: Callable[[Level], DataQualitySummary] = field(
         repr=False, compare=False
     )
 
@@ -177,6 +186,25 @@ class Scene:
         it, so a gallery or plot without such a face never runs them.
         """
         return self.build_overlay()
+
+    @cached_property
+    def audit(self) -> DataQualitySummary:
+        """The run's data quality summary, built when a face first asks for it."""
+        return self.build_audit(L3)
+
+    @cached_property
+    def price_level_audit(self) -> DataQualitySummary:
+        """The data quality summary of the depth table alone.
+
+        On a price-level (L2) run this is :attr:`audit`.
+        """
+        return self.audit if not self.per_order else self.build_audit(L2)
+
+    @property
+    def run_span(self) -> tuple[pd.Timestamp, pd.Timestamp]:
+        """The first and last time of the run's events, or of its depth on an L2 run."""
+        clock = self.events if self.per_order else self.depth
+        return clock["timestamp"].min(), clock["timestamp"].max()
 
     @property
     def snapshot_label(self) -> str:
@@ -411,6 +439,31 @@ def _order_lifetime(s: Scene) -> Binding:
         _with_scene_tables(_data.prepare_order_lifetime_data, s, "lifecycles"),
         events=s.events,
     )
+
+
+def _with_audit(s: Scene, audit: str) -> Callable[..., dict]:
+    """The data quality payload, handed the scene's *audit* when the card is drawn.
+
+    The audit runs only then, so a model that never draws the card does not
+    run it.
+    """
+
+    def call(**kwargs: Any) -> dict:
+        return _data.prepare_data_quality_data(
+            **{"summary": getattr(s, audit), **kwargs}
+        )
+
+    return call
+
+
+def _data_quality_l2(s: Scene) -> Binding:
+    start, end = s.run_span
+    return _bound(_with_audit(s, "price_level_audit"), start_time=start, end_time=end)
+
+
+def _data_quality_l3(s: Scene) -> Binding:
+    start, end = s.run_span
+    return _bound(_with_audit(s, "audit"), start_time=start, end_time=end)
 
 
 def _mid_response(s: Scene) -> Binding:
@@ -950,6 +1003,28 @@ CONCEPTS: tuple[Concept, ...] = (
         "LOBSTER-only: executions against hidden orders (type 5) scattered "
         "over the trade price line - liquidity that never showed in the "
         "visible book.",
+    ),
+    Concept(
+        "data_quality",
+        {
+            L2: Face(_ALL, Needs(("depth",)), _data_quality_l2, points=10_000),
+            L3: Face(
+                _ALL,
+                Needs(("events",), classified=True),
+                _data_quality_l3,
+                points=10_000,
+            ),
+        },
+        "Data Quality",
+        "When the capture went wrong, on one time axis, from the audit "
+        "(result.audit()). Top: the intervals in which the book was crossed, "
+        "with the best bid above the best ask. Middle: each stale order, from "
+        "the trade that showed it was gone until its next event, or the end "
+        "of the run. "
+        "Bottom: a mark at each break in the venue's sequence numbers. Each "
+        "lane's label gives the audit's count. L2: the audit of the depth "
+        "table alone, which has no stale orders to find. L3: the run's own "
+        "audit.",
     ),
     # Level-less analytics, and time_series, which plot() alone draws.  The
     # gallery draws a metric from its own card and the others from the

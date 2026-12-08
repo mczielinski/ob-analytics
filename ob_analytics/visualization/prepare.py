@@ -133,6 +133,25 @@ def cancellations(
     return _face("cancellations", level, faces)(*args, **kwargs)
 
 
+def data_quality(
+    *args: Any, level: Level | str | None = _UNSET, **kwargs: Any
+) -> dict[str, Any]:
+    """Prepare the data quality lanes.  ``level`` is required.
+
+    Both levels take ``summary``, a
+    :class:`~ob_analytics.quality.DataQualitySummary`, and optionally
+    ``start_time`` and ``end_time``.  Pass ``result.audit()`` at L3.  At L2,
+    pass the audit of a price-level run, or of the depth table alone.
+    Draws when the book was crossed, when orders were stale and where the
+    venue's sequence broke, on one time axis.
+    """
+    faces = {
+        Level.L2: _data.prepare_data_quality_data,
+        Level.L3: _data.prepare_data_quality_data,
+    }
+    return _face("data_quality", level, faces)(*args, **kwargs)
+
+
 def event_rate(
     *args: Any, level: Level | str | None = _UNSET, **kwargs: Any
 ) -> dict[str, Any]:
@@ -183,6 +202,7 @@ __all__ = [
     "cancellations",
     "cost_to_trade",
     "cumulative_signed_volume",
+    "data_quality",
     "depth_bands",
     "depth_chart",
     "depth_heatmap",

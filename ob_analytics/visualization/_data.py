@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import math
 import warnings
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import timedelta
 from typing import Any
@@ -20,6 +20,7 @@ from loguru import logger
 
 from ob_analytics._utils import (
     _UNSET,
+    epoch_ns,
     require_per_order_events,
     size_scale,
 )
@@ -45,7 +46,8 @@ from ob_analytics.flow_toxicity import (
     VpinResult,
     trade_imbalance_by_window,
 )
-from ob_analytics.protocols import Level
+from ob_analytics.protocols import Level, SequenceKind
+from ob_analytics.quality import DataQualitySummary
 from ob_analytics.schemas import depth_bin_name, depth_bins, validate_columns
 from ob_analytics.trade_sign import resolve_direction
 from ob_analytics.visualization import _levels
@@ -4726,3 +4728,292 @@ def prepare_bars_data(
         "bar_width": 0.8,
         "ticks": _bar_tick_labels(closes),
     }
+
+
+DATA_QUALITY_SLOTS = 1_000
+
+
+def _merged_spans(
+    start_ns: np.ndarray, end_ns: np.ndarray, min_width: int
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Spans drawn at least *min_width* wide, with those that then touch merged.
+
+    Returns the start, end, number of spans and summed length (in ns) of
+    each merged span, in time order.
+    """
+    order = np.argsort(start_ns, kind="stable")
+    start = start_ns[order]
+    length = end_ns[order] - start
+    end = np.maximum(start + length, start + min_width)
+    reach = np.maximum.accumulate(end)
+    first = np.ones(start.size, dtype=bool)
+    first[1:] = start[1:] > reach[:-1]
+    group = np.cumsum(first) - 1
+    heads = np.flatnonzero(first)
+    return (
+        start[heads],
+        np.maximum.reduceat(end, heads),
+        np.bincount(group),
+        np.bincount(group, weights=length),
+    )
+
+
+def _binned_marks(
+    times_ns: np.ndarray, weights: np.ndarray, origin: int, width: int
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Marks at the first time in each slot of *width* ns, with counts and summed *weights*."""
+    slot = (times_ns - origin) // width
+    order = np.argsort(times_ns, kind="stable")
+    slot, times_ns, weights = slot[order], times_ns[order], weights[order]
+    first = np.ones(slot.size, dtype=bool)
+    first[1:] = slot[1:] != slot[:-1]
+    group = np.cumsum(first) - 1
+    return (
+        times_ns[first],
+        np.bincount(group),
+        np.bincount(group, weights=weights),
+    )
+
+
+def _plural(n: int, word: str) -> str:
+    """*n* and *word*, with an ``s`` unless *n* is 1."""
+    return f"{n:,} {word}{'' if n == 1 else 's'}"
+
+
+def _in_window(
+    start: pd.Series, end: pd.Series, lo: pd.Timestamp, hi: pd.Timestamp
+) -> tuple[np.ndarray, np.ndarray]:
+    """The spans that overlap ``[lo, hi]``, clipped to it, in UTC ns."""
+    keep = ((end >= lo) & (start <= hi)).to_numpy()
+    lo_ns, hi_ns = pd.Timestamp(lo).value, pd.Timestamp(hi).value
+    s = np.clip(epoch_ns(start)[keep], lo_ns, hi_ns)
+    e = np.clip(epoch_ns(end)[keep], lo_ns, hi_ns)
+    return s, e
+
+
+def prepare_data_quality_data(
+    summary: DataQualitySummary,
+    *,
+    start_time: pd.Timestamp | None = None,
+    end_time: pd.Timestamp | None = None,
+) -> dict[str, Any]:
+    """Data quality through time: when the audit found each problem.
+
+    *summary* is a :class:`~ob_analytics.quality.DataQualitySummary`, as
+    :meth:`~ob_analytics.pipeline.PipelineResult.audit` returns it.  The face
+    draws three lanes on one time axis, each from one field of the summary:
+
+    - Crossed book, from ``crossed_intervals``: each interval in which the
+      book was crossed.
+    - Stale orders, from ``stale_orders``: each stale order, from the trade
+      that showed it was gone to its next event, or to the end of the
+      capture (``stale_seconds``).
+    - Sequence gaps, from ``sequence_breaks``: a mark at each sequence
+      break, one kind for skipped numbers and one for steps back.
+
+    Each lane's label gives the audit's own count, or says the check did
+    not run.  A *start_time* or *end_time* with no time zone is read in the
+    data's time zone.  When the stale check
+    put trades in order by the venue's time, the stale orders are on that
+    clock, and their label says so.  The time axis runs from
+    *start_time* to *end_time*, by default from the first to the last time
+    any lane holds.  Spans are drawn at least one thousandth of the axis
+    wide, so a crossing of a millisecond still shows, and spans that then
+    touch are drawn as one; marks in the same thousandth are drawn as one.
+    The hover text gives what each drawn span or mark holds.
+
+    The payload holds ``lanes`` (top first: each a ``label``, a ``color``
+    name of the palette, ``spans`` with ``start``, ``end`` and ``text``, and
+    ``marks``, a list of ``label``, ``color``, ``times`` and ``text``),
+    ``x_range`` and ``notice``.  When neither a lane nor the arguments give
+    a time, ``too_few`` says there is nothing to place, and the face draws
+    that message in place of the chart.
+    """
+    crossed = summary.crossed_intervals
+    stale = summary.stale_orders
+    gaps = summary.sequence_breaks
+    stale_end = stale["disproved_at"] + pd.to_timedelta(stale["stale_seconds"], "s")
+    gap_times = gaps["timestamp"].dropna()
+    found = [
+        t
+        for t in (
+            crossed["start"],
+            crossed["end"],
+            stale["disproved_at"],
+            stale_end,
+            gap_times,
+        )
+        if not t.empty
+    ]
+    tz = getattr(crossed["start"].dtype, "tz", None)
+    start_time, end_time = (
+        t.tz_localize(tz) if t is not None and t.tzinfo is None and tz else t
+        for t in (
+            None if start_time is None else pd.Timestamp(start_time),
+            None if end_time is None else pd.Timestamp(end_time),
+        )
+    )
+    lo = (
+        start_time
+        if start_time is not None
+        else min((t.min() for t in found), default=None)
+    )
+    hi = (
+        end_time
+        if end_time is not None
+        else max((t.max() for t in found), default=None)
+    )
+    payload: dict[str, Any] = {
+        "lanes": [],
+        "x_range": None,
+        "notice": "",
+        "too_few": "",
+    }
+    if lo is None or hi is None:
+        payload["too_few"] = (
+            "No data quality problem to place in time.\n"
+            "The audit found no sequence gap, stale order or crossed book."
+        )
+        return payload
+    lo, hi = pd.Timestamp(lo), pd.Timestamp(hi)
+    if hi <= lo:
+        hi = lo + pd.Timedelta(seconds=1)
+    width = max((hi - lo).value // DATA_QUALITY_SLOTS, 1)
+    tz = lo.tz
+    none = np.array([], dtype=np.int64)
+    merged = False
+
+    def stamps(ns: np.ndarray) -> pd.DatetimeIndex:
+        return pd.DatetimeIndex(pd.to_datetime(ns, unit="ns", utc=True)).tz_convert(tz)
+
+    def spans(
+        s: np.ndarray, e: np.ndarray, describe: Callable[[int, float], str]
+    ) -> dict[str, Any]:
+        nonlocal merged
+        if s.size == 0:
+            return {"start": stamps(s), "end": stamps(e), "text": []}
+        start, end, count, length = _merged_spans(s, e, width)
+        merged = merged or bool((count > 1).any())
+        return {
+            "start": stamps(start),
+            "end": stamps(end),
+            "text": [describe(int(n), ns / 1e9) for n, ns in zip(count, length)],
+        }
+
+    s, e = _in_window(crossed["start"], crossed["end"], lo, hi)
+    crossed_detail = (
+        f"{summary.crossed_pct:.1f}% of the time, "
+        f"{_plural(summary.crossed_episodes, 'episode')}"
+        if summary.crossed_episodes
+        else "never crossed"
+    )
+    crossed_lane = {
+        "label": f"Crossed book\n{crossed_detail}",
+        "color": "emphasis",
+        "spans": spans(
+            s,
+            e,
+            lambda n, sec: (
+                f"{_plural(n, 'crossed interval')}, crossed for "
+                f"{_plain_number(sec, 3)} s"
+            ),
+        ),
+        "marks": [],
+    }
+
+    s, e = _in_window(stale["disproved_at"], stale_end, lo, hi)
+    if summary.n_events == 0:
+        stale_detail = "not checked: no per-order events"
+    elif summary.n_trades == 0:
+        stale_detail = "not checked: no trades"
+    elif "clock" not in stale.attrs:
+        stale_detail = "not checked"
+    elif stale.empty:
+        stale_detail = "none"
+    else:
+        stale_detail = _plural(len(stale), "order")
+        if stale.attrs.get("clock") == "exchange_timestamp":
+            stale_detail += ", on the venue's clock"
+    stale_lane = {
+        "label": f"Stale orders\n{stale_detail}",
+        "color": "cancelled",
+        "spans": spans(
+            s,
+            e,
+            lambda n, sec: (
+                f"{_plural(n, 'stale order')}, stale for "
+                f"{_plain_number(sec, 3)} s in all"
+            ),
+        ),
+        "marks": [],
+    }
+
+    gap_lane: dict[str, Any] = {
+        "label": "Sequence gaps\nnot checked: no venue sequence",
+        "color": "imbalance",
+        "spans": spans(none, none, lambda n, sec: ""),
+        "marks": [],
+    }
+    if summary.events_with_sequence:
+        missing = (
+            f"{summary.sequence_gaps:,} missing"
+            if summary.sequence_kind is SequenceKind.CONTIGUOUS
+            else "gaps not checked (sequence only rises)"
+        )
+        detail = f"{missing}, {summary.sequence_out_of_order:,} out of order"
+        if summary.sequence_restarts:
+            detail += f", {summary.sequence_restarts:,} restarts"
+        gap_lane["label"] = f"Sequence gaps\n{detail}"
+        rows = gaps[gaps["timestamp"].notna()]
+        rows = rows[(rows["timestamp"] >= lo) & (rows["timestamp"] <= hi)]
+        for label, color, part, describe in (
+            (
+                "skipped numbers",
+                "imbalance",
+                rows[~rows["out_of_order"]],
+                lambda n, w: (
+                    f"{_plural(int(w), 'message')} missing in {_plural(n, 'gap')}"
+                ),
+            ),
+            (
+                "steps back",
+                "threshold",
+                rows[rows["out_of_order"]],
+                lambda n, w: f"{_plural(n, 'step')} back",
+            ),
+        ):
+            if part.empty:
+                continue
+            times, count, weight = _binned_marks(
+                epoch_ns(part["timestamp"]),
+                part["missing"].to_numpy(dtype=np.float64),
+                lo.value,
+                width,
+            )
+            merged = merged or bool((count > 1).any())
+            gap_lane["marks"].append(
+                {
+                    "label": label,
+                    "color": color,
+                    "times": stamps(times),
+                    "text": [describe(int(n), w) for n, w in zip(count, weight)],
+                }
+            )
+
+    lanes = [crossed_lane, stale_lane, gap_lane]
+    notice = ""
+    if merged:
+        notice = (
+            f"Problems less than {_duration_text_fine(pd.Timedelta(width))} apart "
+            "are drawn as one."
+        )
+    payload.update(lanes=lanes, x_range=(lo, hi), notice=notice)
+    return payload
+
+
+def _duration_text_fine(step: pd.Timedelta) -> str:
+    """*step* in words, to the millisecond below a second."""
+    seconds = step.total_seconds()
+    if seconds >= 1:
+        return f"{_plain_number(seconds, 2)} s"
+    return f"{_plain_number(seconds * 1e3, 2)} ms"
