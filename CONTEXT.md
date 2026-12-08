@@ -408,7 +408,8 @@ _Avoid_: bucket, ring; say band only for a depth bin as `depth_bands` draws it
 **Depth bands**:
 The size resting in each depth bin over time, one column per bin and side.
 Computed by `depth_bands`, and drawn by the `depth_bands` plot concept, which
-stacks one band per depth bin.
+stacks one band per depth bin, or one band per tick where a depth bin is
+narrower than a tick (`adr/0013`).
 
 **Book shape**:
 The size resting in each depth bin, averaged over the run and weighted by

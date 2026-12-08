@@ -112,27 +112,44 @@ the tick size in use is coarser than the prices in the file, the loader raises
 
 ## Depth bins
 
-The depth summary adds up the size resting in rings outward from the best bid
-and the best ask. Each ring is `depth_bps` basis points wide: 25 by default, 20
-rings a side. That suits a price of 100,000, but not a price of 0.04, where 25
-basis points is 0.0001, a tenth of the smallest tick.
+The depth summary adds up the size resting in depth bins, outward from the
+best bid and from the best ask. Each bin is `depth_bps` basis points wide: 25
+by default, with 20 bins a side. All the bins of a side together cover
+`depth_bps × depth_bins` basis points of the best price, 5% by default,
+counted in whole ticks. Size further from the best price is not counted.
 
-All the rings together cover `depth_bps × depth_bins` basis points of the best
-price, 500 by default, counted in whole ticks. At a price of 0.04 with a tick
-of 0.001, 5% of 40 ticks is 2 ticks. When this window holds fewer ticks than
-there are rings, the rings share out the few ticks it has and the rest stay at
-zero. No ring is ever negative, and the rings of a side add up to the size
-inside the window. Size further from the best price than the window is not
-counted at all. Use wider rings for a prediction market:
+Between 0 and 1 a bin is narrower than a tick. At a price of 0.37 with a tick
+of 0.01, 25 basis points is 0.0009 and 5% is 2 ticks. Each tick is then alone
+in one bin and the other bins stay at zero. Which bin holds a tick changes
+with the best price. No bin is ever negative, and the bins of a side add up
+to the size the bins cover.
+
+The Depth Bands plot reads these bins back into whole ticks: the best price,
+1 tick away, 2 ticks away. It shows the same sizes as the bins, and the size
+at one price stays in one band while the best price does not move. With the
+default settings it shows the 2 or 3 ticks within 5% of the best price.
+
+To see more of the book, use wider bins, but keep a bin narrower than a tick:
+`depth_bps` times the price in ticks must stay under 10,000. With a tick of
+0.01 the price is at most 99 ticks, so 100 basis points works at every price,
+and the bins cover 20% of the best price:
 
 ```python
 from ob_analytics import PipelineConfig
 
-config = PipelineConfig(tick_size=0.001, price_decimals=3, depth_bps=500)
+config = PipelineConfig(tick_size=0.01, price_decimals=2, depth_bps=100)
 ```
 
-The depth heatmap and the price view draw the book directly and do not use the
-rings.
+With a tick of 0.001 the price can be 999 ticks, so use `depth_bps=10`.
+
+When a bin is wider than a tick but under 4 ticks, the plot adds
+neighbouring bins up into bands at least 4 ticks wide, and names them by
+their distance from the best price. With `depth_bps=500` the bins of the bid
+side reach down to a price of 0, so the farthest bid band holds every low
+bid in the book.
+
+The depth heatmap and the price view draw the book directly and do not use
+the bins.
 
 ## A depth heatmap of flat lines
 

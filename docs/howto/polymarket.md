@@ -117,9 +117,11 @@ result.config.tick_size  # 0.001, for example
 
 ## Depth bins
 
-The depth summary's rings are 25 basis points wide by default, which is too
-narrow for prices between 0 and 1. Use wider rings, as for
-[Kalshi](kalshi.md#depth-bins).
+The depth summary's bins are 25 basis points wide by default, which is
+narrower than a tick for prices between 0 and 1. The Depth Bands plot then
+draws one band per tick. Choose `depth_bps` as for
+[Kalshi](kalshi.md#depth-bins): with a tick of 0.001, `depth_bps=10` keeps a
+bin narrower than a tick at every price.
 
 ## A depth heatmap of flat lines
 

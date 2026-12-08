@@ -1148,19 +1148,18 @@ def mpl_price_view(
     bid = data["best_bid_price"]
     ask = data["best_ask_price"]
 
+    quote: dict[str, Any] = {"where": "post", "linewidth": 0.9, "alpha": 0.9}
+    ax.step(x, ask, color=pal.ask, label="best ask", **quote)
     ax.fill_between(
-        x, bid, ask, step="post", color=pal.spread_fill, alpha=0.25, label="spread"
+        x, bid, ask, step="post", color=pal.spread_fill, alpha=0.2, label="spread"
     )
-    ax.step(x, bid, where="post", color=pal.bid, linewidth=0.8, alpha=0.8)
-    ax.step(x, ask, where="post", color=pal.ask, linewidth=0.8, alpha=0.8)
     ax.step(
         x,
         data["mid"],
         where="post",
         color=pal.reference_line,
-        linewidth=0.8,
-        alpha=0.6,
-        linestyle=":",
+        linewidth=1.2,
+        linestyle="--",
         label="mid",
     )
     ax.step(
@@ -1168,9 +1167,10 @@ def mpl_price_view(
         data["microprice"],
         where="post",
         color=pal.price_line,
-        linewidth=1.4,
+        linewidth=0.8,
         label="microprice",
     )
+    ax.step(x, bid, color=pal.bid, label="best bid", zorder=1.9, **quote)
 
     trades = data.get("trades")
     if trades is not None and not trades.empty:
@@ -1198,7 +1198,7 @@ def mpl_price_view(
     ax.set_xlabel("Time")
     ax.set_ylabel("Price")
     ax.set_title("Price view — spread ribbon + microprice")
-    ax.legend(loc="upper right")
+    ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1.0), borderaxespad=0.0)
     if own_figure:
         fig.tight_layout()
     return fig
@@ -1303,22 +1303,65 @@ def mpl_l1_ticker(
         ax.set_title("Level 1 quote (no data)")
         return fig
     x = mdates.date2num(data["timestamp"])
-    ax.step(x, data["best_ask_price"], where="post", color=pal.ask, lw=1.0)
-    ax.step(x, data["best_bid_price"], where="post", color=pal.bid, lw=1.0)
-    ax.step(x, data["last_price"], where="post", color=pal.price_line, lw=1.4)
-    # Legend entries in the order the lines sit on the chart: ask on top.
-    ax.legend(
-        [Line2D([], [], color=c) for c in (pal.ask, pal.price_line, pal.bid)],
-        ["best ask", "last trade", "best bid"],
-        loc="upper right",
+    last: dict[str, Any] = {"color": pal.price_line, "lw": 2.6, "alpha": 0.45}
+    quote: dict[str, Any] = {"lw": 1.1, "alpha": 0.85}
+    held = pd.DatetimeIndex(data["last_held_time"])
+    ax.plot(
+        mdates.date2num(
+            (held if held.tz is None else held.tz_convert(None)).to_numpy()
+        ),
+        data["last_held_price"],
+        solid_capstyle="butt",
+        zorder=2,
+        **last,
     )
-    format_time_axis(ax)
+    ax.step(x, data["best_ask_price"], where="post", color=pal.ask, zorder=3, **quote)
+    ax.step(x, data["best_bid_price"], where="post", color=pal.bid, zorder=3, **quote)
+    # Legend entries in the order the lines sit on the chart: ask on top.
+    handles = [
+        Line2D([], [], color=pal.ask, **quote),
+        Line2D([], [], **last),
+        Line2D([], [], color=pal.bid, **quote),
+    ]
+    labels = ["best ask", "last trade", "best bid"]
     y_range = data.get("y_range")
     if y_range is not None and y_range[0] < y_range[1]:
         ax.set_ylim(y_range)
+        clipped = data["clipped"]
+        for edge, marker, y in (("high", "^", 1.0), ("low", "v", 0.0)):
+            marks = clipped[clipped["edge"] == edge]
+            for side, color in (("ask", pal.ask), ("bid", pal.bid)):
+                ax.scatter(
+                    mdates.date2num(marks.loc[marks["side"] == side, "timestamp"]),
+                    np.full(int((marks["side"] == side).sum()), y),
+                    marker=marker,
+                    s=30,
+                    color=color,
+                    transform=ax.get_xaxis_transform(),
+                    clip_on=False,
+                    zorder=4,
+                )
+        if len(clipped):
+            handles.append(
+                Line2D([], [], color=pal.label, marker="^", linestyle="none")
+            )
+            labels.append("quote off the axis")
+    ax.legend(
+        handles,
+        labels,
+        loc="upper left",
+        bbox_to_anchor=(1.01, 1.0),
+        borderaxespad=0.0,
+    )
+    format_time_axis(ax)
     ax.set_xlabel("Time")
     ax.set_ylabel("Price")
-    ax.set_title("Level 1 quote — best bid, best ask, last trade")
+    _set_title(
+        ax,
+        "Level 1 quote — best bid, best ask, last trade",
+        data.get("notice"),
+        pal,
+    )
     if own_figure:
         fig.tight_layout()
     return fig
@@ -1998,20 +2041,18 @@ def mpl_book_shape(
 def mpl_depth_bands(
     data: dict, ax: Axes | None = None, *, theme: PlotTheme = DEFAULT_THEME
 ) -> Figure:
-    """Render depth-band stacked area chart."""
+    """Depth bands: resting size over time, stacked by distance from the best price.
+
+    Asks stack upward from zero and bids downward, each from the best price
+    outward.  The values are averages over time steps, drawn as steps.
+    """
     pal = theme.palette
     asks_cumsum = data["asks_cumsum"]
     bids_cumsum_neg = data["bids_cumsum_neg"]
-    asks_cols = data["asks_cols"]
-    bids_cols = data["bids_cols"]
     colors_dict = data["colors_dict"]
-    legend_entries = data["legend_entries"]
-    max_ask = data["max_ask"]
-    max_bid = data["max_bid"]
-    perc_line = data["perc_line"]
-    side_line = data["side_line"]
-
-    pl = 0.1 if perc_line else 0
+    edge: dict[str, Any] = (
+        {"edgecolor": pal.rule, "linewidth": 0.3} if data["edges"] else {"linewidth": 0}
+    )
 
     own_figure = ax is None
     fig, ax = _create_axes(ax, figsize=(12, 8))
@@ -2019,58 +2060,45 @@ def mpl_depth_bands(
         ax.set_title("Depth Bands (no data)")
         return fig
 
-    # Plot date2num floats (not the DatetimeIndex) so the axis stays off
-    # matplotlib's slow date unit-converter; format_time_axis sets the ticks.
-    x = mdates.date2num(asks_cumsum.index)
-    prev = np.zeros(len(asks_cumsum))
-    for percentile in asks_cols:
-        current = asks_cumsum[percentile].values
-        ax.fill_between(
-            x,
-            prev,
-            current,
-            facecolor=colors_dict[percentile],
-            edgecolor="black" if perc_line else None,
-            linewidth=pl,
-        )
-        prev = current
+    for cols, cumsum in (
+        (data["asks_cols"], asks_cumsum),
+        (data["bids_cols"], bids_cumsum_neg),
+    ):
+        # Plot date2num floats (not the DatetimeIndex) so the axis stays off
+        # matplotlib's slow date unit-converter; format_time_axis sets the ticks.
+        x = mdates.date2num(cumsum.index)
+        prev = np.zeros(len(cumsum))
+        for band in cols:
+            current = cumsum[band].to_numpy()
+            ax.fill_between(
+                x,
+                prev,
+                current,
+                step="post",
+                facecolor=colors_dict[band],
+                **edge,
+            )
+            prev = current
 
-    x = mdates.date2num(bids_cumsum_neg.index)
-    prev = np.zeros(len(bids_cumsum_neg))
-    for percentile in bids_cols:
-        current = bids_cumsum_neg[percentile].values
-        ax.fill_between(
-            x,
-            prev,
-            current,
-            facecolor=colors_dict[percentile],
-            edgecolor="black" if perc_line else None,
-            linewidth=pl,
-        )
-        prev = current
-
-    if side_line:
+    if data["side_line"]:
         ax.axhline(y=0, color=pal.rule, linewidth=0.6)
 
-    y_range = max(max_ask, max_bid)
-    ax.set_ylim(-y_range, y_range)
-    ax.set_xlabel("time")
-    ax.set_ylabel("cumulative volume  (bid ↓ / ask ↑)")
+    if data["y_range"] is not None:
+        ax.set_ylim(data["y_range"])
+        ax.set_yticks(data["y_ticks"], data["y_tick_text"])
+    ax.set_xlabel("Time")
+    ax.set_ylabel("Resting volume (asks above zero, bids below)")
     format_time_axis(ax)
+    _set_title(ax, "Depth Bands", data.get("notice"), pal)
 
-    # Collapsed legend: a handful of representative depths per side (touch ->
-    # far) instead of 2N swatches.  Hue = side, luminance = distance to touch.
-    legend_elements = [
-        Patch(
-            facecolor=color,
-            edgecolor="black" if perc_line else None,
-            label=label,
-        )
-        for label, color in legend_entries
-    ]
+    # The legend lists the payload's choice of bands, not one entry per band.
+    # Hue = side, luminance = distance from the best price.
     ax.legend(
-        handles=legend_elements,
-        title="depth from touch",
+        handles=[
+            Patch(facecolor=color, label=label)
+            for label, color in data["legend_entries"]
+        ],
+        title=data["legend_title"],
         loc="center left",
         bbox_to_anchor=(1.01, 0.5),
         ncol=1,
@@ -2297,8 +2325,8 @@ def mpl_transaction_costs(
         times,
         realized,
         effective,
-        color=pal.buy,
-        alpha=0.25,
+        color=pal.spread_fill,
+        alpha=0.35,
         label="Price impact",
         zorder=2,
     )

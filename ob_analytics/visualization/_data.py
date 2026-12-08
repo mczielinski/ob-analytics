@@ -7,6 +7,7 @@ DataFrames into plain dicts consumable by **any** rendering backend
 
 from __future__ import annotations
 
+import itertools
 import math
 import warnings
 from collections.abc import Callable, Mapping, Sequence
@@ -29,6 +30,7 @@ from ob_analytics.cost import transaction_costs_by_window
 from ob_analytics.depth import (
     _mid_price,
     _readable_mid,
+    _tick_bands,
     book_imbalance,
     depth_bands,
     filter_depth,
@@ -48,7 +50,7 @@ from ob_analytics.flow_toxicity import (
 )
 from ob_analytics.protocols import Level, SequenceKind
 from ob_analytics.quality import DataQualitySummary
-from ob_analytics.schemas import depth_bin_name, depth_bins, validate_columns
+from ob_analytics.schemas import depth_bins, validate_columns
 from ob_analytics.trade_sign import resolve_direction
 from ob_analytics.visualization import _levels
 from ob_analytics.visualization._palette import iceberg_opacity
@@ -1529,6 +1531,10 @@ def prepare_price_view_data(
     same spot of the screen the largest is kept (:func:`thin_points`), by
     ``volume`` when the trades have it.  ``None`` keeps every row.  The
     payload's ``thinned`` says how many rows and trades were kept.
+
+    ``y_range`` covers the best bid and the best ask of the window, with
+    room above and below (:func:`_with_room`), so that on a book one tick
+    wide the quotes and the trades at them are off the frame.
     """
     resolve_level("price_view", level)
     start_time, end_time = _default_start_end(depth_summary, start_time, end_time)
@@ -1564,7 +1570,10 @@ def prepare_price_view_data(
         "mid": mid,
         "microprice": micro,
         "trades": out_trades,
-        "y_range": price_y_range(win["best_bid_price"], win["best_ask_price"]),
+        "y_range": _with_room(
+            price_y_range(win["best_bid_price"], win["best_ask_price"]),
+            _price_step(win["best_bid_price"], win["best_ask_price"]),
+        ),
     }
     payload = thin_payload(payload, time_bins)
     payload["thinned"] = join_thinned(payload["thinned"], trades_thinned)
@@ -2066,7 +2075,9 @@ def prepare_l1_ticker_data(
       *at*.  *symbol* names the instrument on the card.
     * Without *at*, the three prices over time, from *start_time* to
       *end_time* (default: the whole table).  The price axis covers every
-      trade and the 1st to 99th percentile of the quotes.
+      trade and the 1st to 99th percentile of the quotes, with room above
+      and below so that no line lies on the frame.  A quote outside the axis
+      is marked where it leaves.
 
     A time with no time zone (*at*, *start_time*, *end_time*) is read in the
     data's time zone.  The card's payload is plain numbers, so a card can also
@@ -2086,6 +2097,10 @@ def prepare_l1_ticker_data(
         window, not only the changes.  A long series is thinned to
         *time_bins* time steps by :func:`thin_positions`; ``None`` keeps
         every row.  ``thinned`` says how many rows were kept.
+        ``last_held_time`` / ``last_held_price`` are the last trade price as
+        level lines with a break at each change (:func:`_held_segments`).
+        ``clipped`` lists where a quote leaves the price axis
+        (:func:`_clipped_quotes`), and ``notice`` says so when it does.
     """
     resolve_level("l1_ticker", level)
     tz = getattr(l1["timestamp"].dtype, "tz", None)
@@ -2132,7 +2147,19 @@ def prepare_l1_ticker_data(
         "last_price": lines["last_price"].to_numpy(dtype=float),
         "y_range": _l1_y_range(win),
     }
-    return thin_payload(payload, time_bins)
+    payload = thin_payload(payload, time_bins)
+    payload["last_held_time"], payload["last_held_price"] = _held_segments(
+        payload["timestamp"], payload["last_price"]
+    )
+    payload["clipped"] = _clipped_quotes(payload)
+    payload["notice"] = ""
+    if len(payload["clipped"]):
+        payload["notice"] = (
+            "The axis covers the 1st to 99th percentile of the quotes; a "
+            f"triangle marks where a quote leaves it ({len(payload['clipped'])} "
+            "times)."
+        )
+    return payload
 
 
 @dataclass(frozen=True)
@@ -2201,12 +2228,101 @@ def _l1_y_range(l1: pd.DataFrame) -> tuple[float, float] | None:
     A few resting orders far from the market can be the best quote when the
     book is thin, for example as a capture's book empties at its end.  Taking
     the quotes' 1st to 99th percentile keeps them from flattening the lines;
-    every trade price stays in view.
+    every trade price stays in view.  The range has room above and below
+    (:func:`_with_room`), so no line lies on the frame.
     """
     quotes = pd.concat([l1["best_bid_price"], l1["best_ask_price"]]).dropna()
+    step = _price_step(quotes, l1["last_price"])
     if not quotes.empty:
         quotes = quotes.quantile([0.01, 0.99])
-    return price_y_range(quotes, l1["last_price"])
+    return _with_room(price_y_range(quotes, l1["last_price"]), step)
+
+
+PRICE_AXIS_ROOM = 0.08
+"""The share of its span a price axis is widened by on each side."""
+
+
+def _price_step(*series: pd.Series | np.ndarray | None) -> float:
+    """The smallest gap between two different prices in *series*, or ``0.0``."""
+    parts = [np.asarray(s, dtype=float) for s in series if s is not None]
+    prices = np.unique(np.concatenate(parts)) if parts else np.empty(0)
+    gaps = np.diff(prices[np.isfinite(prices)])
+    return float(gaps.min()) if gaps.size else 0.0
+
+
+def _with_room(
+    span: tuple[float, float] | None, step: float = 0.0
+) -> tuple[float, float] | None:
+    """Widen the price range *span* so that a line at its edge is off the frame.
+
+    Each side gains :data:`PRICE_AXIS_ROOM` of the span, and at least half of
+    *step*, the smallest price gap in the data: on a market one tick wide the
+    bid and the ask then sit a quarter of the way in from the frame.  A span
+    of no length gains half a percent of the price.  ``None`` stays ``None``.
+    """
+    if span is None:
+        return None
+    low, high = span
+    room = max((high - low) * PRICE_AXIS_ROOM, 0.5 * step)
+    if room <= 0:
+        room = abs(high) * 0.005 or 1.0
+    return low - room, high + room
+
+
+def _held_segments(
+    timestamp: pd.Series, values: np.ndarray
+) -> tuple[pd.DatetimeIndex, np.ndarray]:
+    """*values* as level lines: each held to the next time, with a break at each change.
+
+    A price drawn as steps has a vertical line at every change.  When it
+    moves back and forth between two prices, those lines cover the plot.
+    Here a change is a break (a ``NaT`` time and a ``NaN`` value) in place of
+    the vertical line, so only the level lines are drawn.
+    """
+    stamps = pd.DatetimeIndex(timestamp)
+    times = stamps.as_unit("ns").asi8
+    values = np.asarray(values, dtype=float)
+    if len(values) == 0:
+        return stamps, values
+    changed = np.flatnonzero(
+        (values[1:] != values[:-1]) & ~(np.isnan(values[1:]) & np.isnan(values[:-1]))
+    )
+    at = np.repeat(changed + 1, 2)
+    out_times = np.insert(times, at, np.repeat(times[changed + 1], 2))
+    out_values = np.insert(values, at, np.repeat(values[changed], 2))
+    breaks = changed + 1 + 2 * np.arange(len(changed)) + 1
+    out_times[breaks] = pd.NaT.value
+    out_values[breaks] = np.nan
+    held = pd.DatetimeIndex(out_times.astype("datetime64[ns]"))
+    if stamps.tz is not None:
+        held = held.tz_localize("UTC").tz_convert(stamps.tz)
+    return held, out_values
+
+
+def _clipped_quotes(payload: Mapping[str, Any]) -> pd.DataFrame:
+    """Where the quote lines of an L1 payload leave its ``y_range``.
+
+    One row for each time a best bid or best ask moves from inside the range
+    to outside it (or starts outside): ``timestamp``, ``side`` (``"bid"`` or
+    ``"ask"``) and ``edge`` (``"high"`` or ``"low"``, the edge it left by).
+    """
+    rows = []
+    y_range = payload.get("y_range")
+    if y_range is not None:
+        low, high = y_range
+        stamps = pd.Series(payload["timestamp"]).reset_index(drop=True)
+        for side in ("bid", "ask"):
+            price = np.asarray(payload[f"best_{side}_price"], dtype=float)
+            for edge, outside in (("high", price > high), ("low", price < low)):
+                starts = outside & ~np.r_[False, outside[:-1]]
+                rows.append(
+                    pd.DataFrame(
+                        {"timestamp": stamps[starts], "side": side, "edge": edge}
+                    )
+                )
+    if not rows:
+        return pd.DataFrame({"timestamp": [], "side": [], "edge": []})
+    return pd.concat(rows).sort_values("timestamp", kind="stable", ignore_index=True)
 
 
 def _obi_strip(timestamp: pd.Series, obi: np.ndarray) -> dict[str, Any]:
@@ -3399,6 +3515,172 @@ def prepare_book_replay_data(
     }
 
 
+DEPTH_BAND_STEPS = 600
+"""The most time steps the depth bands face averages a window into."""
+
+DEPTH_BAND_MIN_TICKS = 4
+"""The fewest ticks a band of the depth bands face may be wide, when it knows the tick.
+
+Depth bins narrower than this are added up into wider bands.  A bin holds a
+whole number of ticks, so the same resting size moves between bins a tick or
+two wide each time the best price moves.
+"""
+
+DEPTH_BAND_LEGEND = 5
+"""The most bands of one side the depth bands face lists in its legend."""
+
+DEPTH_BAND_EDGE_STEPS = 150
+"""The most time steps at which the depth bands face draws a line between bands."""
+
+
+def _depth_band_step(span: pd.Timedelta) -> pd.Timedelta:
+    """The shortest round step that cuts *span* into at most :data:`DEPTH_BAND_STEPS`."""
+    for step in _SPREAD_WINDOWS:
+        if span <= step * DEPTH_BAND_STEPS:
+            return step
+    return _SPREAD_WINDOWS[-1]
+
+
+def _held_average(
+    times: pd.DatetimeIndex,
+    values: np.ndarray,
+    start: pd.Timestamp,
+    end: pd.Timestamp,
+    step: pd.Timedelta,
+) -> tuple[pd.DatetimeIndex, np.ndarray]:
+    """Average *values*, each held until the next of *times*, over steps of *step*.
+
+    Row ``i`` of *values* is the state from ``times[i]`` to ``times[i + 1]``,
+    and the last row holds to *end*.  A time before *start* counts as
+    *start*.  Each step from *start* to *end* gets the average of the states
+    it covers, weighted by how long each was held, so a step with no row
+    keeps the state it began with.  Steps before the first row are left out.
+
+    Returns the start of each step and its averages, closed by a row at *end*
+    that repeats the last step, so the result draws as steps that hold their
+    value to the next time.
+    """
+    origin = start.value
+    span = end.value - origin
+    knots = np.clip(times.as_unit("ns").asi8 - origin, 0, span).astype(np.float64)
+    if span <= 0 or len(knots) == 0:
+        return pd.DatetimeIndex([start] * min(len(knots), 1)), values[-1:]
+    held = np.diff(knots, append=float(span))
+    total = np.vstack(
+        [np.zeros(values.shape[1]), np.cumsum(values * held[:, None], axis=0)]
+    )
+    knots = np.append(knots, float(span))
+    if knots[-1] == knots[-2]:
+        knots, total = knots[:-1], total[:-1]
+    edge_ns = np.append(np.arange(0, span, step.value, dtype=np.int64), span)
+    edges = edge_ns.astype(np.float64)
+    at_edges = np.column_stack(
+        [np.interp(edges, knots, total[:, c]) for c in range(values.shape[1])]
+    )
+    covered = np.diff(np.clip(edges - knots[0], 0.0, None))
+    keep = covered > 0
+    means = np.diff(at_edges, axis=0)[keep] / covered[keep, None]
+    stamps = pd.DatetimeIndex(
+        np.append(edge_ns[:-1][keep], span) + origin, tz="UTC"
+    ).tz_convert(times.tz)
+    return stamps, np.vstack([means, means[-1:]])
+
+
+def _band_range_text(low: int, high: int) -> str:
+    """The distances *low* to *high*, given in basis points: ``"0–25 bps"``, ``"5–10%"``."""
+    if low % 100 == 0 and high % 100 == 0:
+        return f"{low // 100}–{high // 100}%"
+    return f"{low}–{high} bps"
+
+
+def _tick_in_price_units(depth_summary: pd.DataFrame) -> float | None:
+    """One tick in the units of *depth_summary*'s best prices, or ``None`` if unknown.
+
+    Integer prices are ticks.  Float prices need ``tick_size`` on the frame's
+    ``attrs``.
+    """
+    quotes = ["best_bid_price", "best_ask_price"]
+    if not set(quotes) <= set(depth_summary.columns):
+        return None
+    if all(pd.api.types.is_integer_dtype(depth_summary[c].dtype) for c in quotes):
+        return 1.0
+    return depth_summary.attrs.get("tick_size") or None
+
+
+def _depth_band_columns(
+    window: pd.DataFrame,
+) -> tuple[pd.DataFrame, list[str], list[str], str, str]:
+    """The bands the depth bands face stacks for the rows of *window*.
+
+    Returns the volumes, one row per timestamp, the names of the bid columns
+    and of the ask columns, each from the best price outward, the unit of
+    distance (``"ticks"`` or ``"bps"``) and a sentence on what the bands are.
+    """
+    by_tick = _tick_bands(window)
+    if by_tick is not None:
+        count = (len(by_tick.columns) - 1) // 2
+        names = {
+            side: [f"best {side}"]
+            + [f"{side}, {k} tick{'s' if k > 1 else ''} away" for k in range(1, count)]
+            for side in ("bid", "ask")
+        }
+        by_tick.columns = pd.Index(["timestamp", *names["bid"], *names["ask"]])
+        bins = depth_bins(window.columns, "bid")
+        reach = _plain_number(bins[-1].bps / 100)
+        note = (
+            f"The depth bins reach {reach}% from the best price; each band is one tick."
+        )
+        return by_tick, names["bid"], names["ask"], "ticks", note
+
+    bands = depth_bands(window)
+    bps = [b.bps for b in depth_bins(bands.columns, "bid")]
+    group = 1
+    tick = _tick_in_price_units(window)
+    if tick is not None:
+        mid = _readable_mid(window)
+        if np.isfinite(mid).any():
+            ticks_per_bin = float(np.nanmedian(mid)) / tick * bps[0] / 1e4
+            need = math.ceil(DEPTH_BAND_MIN_TICKS / ticks_per_bin)
+            group = next(
+                (g for g in range(need, len(bps)) if len(bps) % g == 0), len(bps)
+            )
+    edges = [0, *bps[group - 1 :: group]]
+    out = {"timestamp": bands["timestamp"]}
+    names = {}
+    for side in ("bid", "ask"):
+        columns = [b.column for b in depth_bins(bands.columns, side)]
+        names[side] = [
+            f"{side}, {_band_range_text(low, high)}"
+            for low, high in itertools.pairwise(edges)
+        ]
+        for i, name in enumerate(names[side]):
+            out[name] = bands[columns[i * group : (i + 1) * group]].sum(axis=1)
+    note = (
+        f"Each band adds up {group} depth bins, so that it is several ticks wide."
+        if group > 1
+        else ""
+    )
+    return pd.DataFrame(out), names["bid"], names["ask"], "bps", note
+
+
+def _legend_picks(volumes: np.ndarray) -> list[int]:
+    """Which bands of one side the legend lists: those with size, a few when many."""
+    with_size = np.flatnonzero(np.nansum(volumes, axis=0) > 0)
+    if len(with_size) > DEPTH_BAND_LEGEND:
+        spread = np.linspace(0, len(with_size) - 1, DEPTH_BAND_LEGEND)
+        with_size = with_size[np.unique(np.rint(spread).astype(int))]
+    return with_size.tolist()
+
+
+def _volume_axis(low: float, high: float) -> tuple[list[float], list[str]]:
+    """Round ticks from *low* (at or below zero) to *high*, labelled without a sign."""
+    step = _nice_step(high - low, 8)
+    ticks = [
+        k * step for k in range(math.ceil(low / step), math.floor(high / step) + 1)
+    ]
+    return ticks, [f"{abs(t):,.10g}" for t in ticks]
+
+
 def prepare_depth_bands_data(
     depth_summary: pd.DataFrame,
     start_time: pd.Timestamp | None = None,
@@ -3408,22 +3690,64 @@ def prepare_depth_bands_data(
     *,
     level: Level | str | None = _UNSET,
 ) -> dict[str, Any]:
-    """Prepare data for depth-band stacked area chart.
+    """Prepare the depth bands: resting size over time, stacked by distance.
 
-    The volume in each band comes from :func:`~ob_analytics.depth.depth_bands`,
-    averaged over seconds, or over minutes for a window longer than 15
-    minutes, so the stacked areas stay readable.  The bands are read from
-    the ``(bid|ask)_vol<N>bps`` columns of *depth_summary*, so any
-    ``depth_bps`` / ``depth_bins`` configuration works.  Band names are
-    zero-padded, so they sort in distance order.
+    The bands are read from the ``(bid|ask)_vol<N>bps`` columns of
+    *depth_summary*, so any ``depth_bps`` / ``depth_bins`` configuration
+    works.  What one band holds depends on how wide a depth bin is in ticks:
 
-    Each side is stacked from the touch outward, so the band nearest the
-    touch sits against the zero line, in the darkest colour of its side's
-    ramp (:func:`_depth_band_palette`).  ``legend_entries`` holds
-    ``(label, rgba)`` pairs for three depths per side (touch, middle and
-    far), not one entry per band.  A window with no rows gives empty
-    ``asks_cumsum`` / ``bids_cumsum_neg`` frames that keep the bin columns;
-    the renderers draw a "no data" figure.
+    * When every depth bin is narrower than one tick, each band is one tick:
+      the best price, one tick away, two ticks away.  The depth bins hold
+      exactly these volumes, in a bin that changes with the best price, so
+      drawing the bins themselves would move the same resting size from band
+      to band.  *depth_summary* must carry ``tick_size`` on its ``attrs``, or
+      hold integer ticks, for the face to know this.
+    * When a depth bin is under :data:`DEPTH_BAND_MIN_TICKS` ticks wide,
+      neighbouring bins are added up until a band is at least that wide.
+    * Otherwise, and when the tick is not known, each band is one depth bin.
+
+    Each band is averaged over time steps: of the round lengths, the shortest
+    that cuts the window into at most :data:`DEPTH_BAND_STEPS` steps.  The
+    average weights each state of the book by how long it was held, and the
+    state at *start_time* is the last row at or before it, so a window in
+    which the book did not change still draws that book.  A window that
+    starts after the last row has no data.  The steps are drawn as steps,
+    with no line sloping between two averages.
+
+    Each side is stacked from the best price outward, so the band nearest
+    the best price sits against the zero line, in the darkest colour of its
+    side's ramp (:func:`_depth_band_palette`).
+
+    Parameters
+    ----------
+    depth_summary : pandas.DataFrame
+        Depth summary with ``timestamp`` and the depth bin columns.
+    start_time, end_time : pandas.Timestamp, optional
+        The window to draw.  Default: the whole summary.
+    perc_line : bool, optional
+        Draw a thin line between bands.  The line is left out when the
+        window has more than :data:`DEPTH_BAND_EDGE_STEPS` steps, where it
+        would hide the bands.
+    side_line : bool, optional
+        Draw the zero line between the two sides.
+
+    Returns
+    -------
+    dict
+        ``asks_cumsum`` / ``bids_cumsum_neg`` (the running total of each
+        side's bands at each step, the bids negative, with one more row at
+        the window's end that repeats the last step), ``asks_cols`` /
+        ``bids_cols`` / ``all_cols`` (the band names, from the best price
+        outward), ``colors_dict``, ``legend_entries`` (``(label, rgba)``
+        from the farthest ask band to the farthest bid band: the bands that
+        hold size, or :data:`DEPTH_BAND_LEGEND` of them a side when there
+        are more), ``legend_title``, ``unit`` (``"ticks"`` or ``"bps"``),
+        ``max_ask`` / ``max_bid``, ``y_range``, ``y_ticks`` /
+        ``y_tick_text`` (the volume axis, labelled without a sign),
+        ``step``, ``notice`` (the window, the step and what a band is),
+        ``edges`` (whether to draw the lines between bands) and
+        ``side_line``.  A window with no rows gives empty frames that keep
+        the band columns; the renderers draw a "no data" figure.
     """
     resolve_level("depth_bands", level)
     if start_time is None:
@@ -3431,77 +3755,63 @@ def prepare_depth_bands_data(
     if end_time is None:
         end_time = depth_summary["timestamp"].iloc[-1]
 
-    td = round((end_time - start_time).total_seconds())
-    interval = "1min" if td > 900 else "1s"
-    mask = (depth_summary["timestamp"] >= (start_time - pd.Timedelta(interval))) & (
-        depth_summary["timestamp"] <= end_time
-    )
-    ob = depth_bands(depth_summary.loc[mask], interval=interval)
-    bps_levels = [b.bps for b in depth_bins(ob.columns, "bid")]
+    stamps = depth_summary["timestamp"]
+    inside = (stamps >= start_time) & (stamps <= end_time)
+    before = stamps < start_time
+    held_open = before.any() and start_time <= stamps.max()
+    opening = stamps == stamps[before].max() if held_open else False
+    window = depth_summary.loc[inside | opening]
+    span = end_time - start_time
+    step = _depth_band_step(span)
 
-    pad = max(3, len(str(bps_levels[-1])))
-    bid_names_fmt = [depth_bin_name("bid", f"{b:0{pad}d}") for b in bps_levels]
-    ask_names_fmt = [depth_bin_name("ask", f"{b:0{pad}d}") for b in bps_levels]
-    ob.columns = pd.Index(["timestamp"] + bid_names_fmt + ask_names_fmt)
-
-    max_ask = ob[ask_names_fmt].sum(axis=1).max()
-    max_bid = ob[bid_names_fmt].sum(axis=1).max()
-
-    melted_asks = ob.melt(
-        id_vars="timestamp",
-        value_vars=ask_names_fmt,
-        var_name="percentile",
-        value_name="liquidity",
-    )
-    melted_asks["percentile"] = pd.Categorical(
-        melted_asks["percentile"],
-        categories=ask_names_fmt,
-        ordered=True,
-    )
-
-    melted_bids = ob.melt(
-        id_vars="timestamp",
-        value_vars=bid_names_fmt,
-        var_name="percentile",
-        value_name="liquidity",
-    )
-    melted_bids["percentile"] = pd.Categorical(
-        melted_bids["percentile"],
-        categories=bid_names_fmt,
-        ordered=True,
-    )
-
-    n_bps = len(bps_levels)
-    ask_pal = list(_depth_band_palette(n_bps, hue="orange"))
-    bid_pal = list(_depth_band_palette(n_bps, hue="blue"))
-
-    asks_pivot = melted_asks.pivot(
-        index="timestamp",
-        columns="percentile",
-        values="liquidity",
-    )
-    bids_pivot = melted_bids.pivot(
-        index="timestamp",
-        columns="percentile",
-        values="liquidity",
-    )
-    asks_pivot = asks_pivot.reindex(columns=ask_names_fmt)
-    bids_pivot = bids_pivot.reindex(columns=bid_names_fmt)
-
-    asks_cumsum = asks_pivot.cumsum(axis=1)
-    bids_cumsum = bids_pivot.cumsum(axis=1)
-    bids_cumsum_neg = -bids_cumsum
-
-    asks_cols = asks_cumsum.columns.tolist()
-    bids_cols = bids_cumsum.columns.tolist()
+    bands, bids_cols, asks_cols, unit, band_note = _depth_band_columns(window)
     all_cols = asks_cols + bids_cols
+    index, means = _held_average(
+        pd.DatetimeIndex(bands["timestamp"]),
+        bands[bids_cols + asks_cols].to_numpy(dtype=np.float64),
+        start_time,
+        end_time,
+        step,
+    )
+    count = len(bids_cols)
+    bid_means, ask_means = means[:, :count], means[:, count:]
+    asks_cumsum = pd.DataFrame(
+        np.cumsum(ask_means, axis=1), index=index, columns=asks_cols
+    ).rename_axis(index="timestamp")
+    bids_cumsum_neg = pd.DataFrame(
+        -np.cumsum(bid_means, axis=1), index=index, columns=bids_cols
+    ).rename_axis(index="timestamp")
+
+    ask_pal = list(_depth_band_palette(count, hue="orange"))
+    bid_pal = list(_depth_band_palette(count, hue="blue"))
     colors_dict = dict(zip(asks_cols, ask_pal))
     colors_dict.update(zip(bids_cols, bid_pal))
+    legend_entries = [
+        (asks_cols[i], ask_pal[i]) for i in reversed(_legend_picks(ask_means))
+    ] + [(bids_cols[i], bid_pal[i]) for i in _legend_picks(bid_means)]
 
-    rep_idx = sorted({0, n_bps // 2, n_bps - 1})
-    legend_entries = [(f"+{bps_levels[i]:0{pad}d}bps", ask_pal[i]) for i in rep_idx] + [
-        (f"-{bps_levels[i]:0{pad}d}bps", bid_pal[i]) for i in rep_idx
-    ]
+    max_ask = float(asks_cumsum.iloc[:, -1].max()) if len(index) else float("nan")
+    max_bid = float(-bids_cumsum_neg.iloc[:, -1].min()) if len(index) else float("nan")
+    y_range, y_ticks, y_tick_text = None, [], []
+    largest = np.nanmax([max_ask, max_bid, 0.0])
+    if largest > 0:
+        room = 0.05 * largest
+        y_range = (-max(max_bid, 0.0) - room, max(max_ask, 0.0) + room)
+        y_ticks, y_tick_text = _volume_axis(*y_range)
+
+    notice = ""
+    if len(index):
+        clock = "%H:%M:%S" if span < pd.Timedelta("1D") else "%Y-%m-%d %H:%M"
+        notice = (
+            f"{start_time.strftime(clock)} to {end_time.strftime(clock)} "
+            f"({_span_text(span)}), averaged over steps of {_duration_text(step)}."
+        )
+        if band_note:
+            notice = f"{notice} {band_note}"
+    legend_title = "Distance from the best price"
+    tick_size = depth_summary.attrs.get("tick_size")
+    if unit == "ticks" and tick_size:
+        legend_title = f"{legend_title}\n(1 tick = {_plain_number(tick_size)})"
 
     return {
         "asks_cumsum": asks_cumsum,
@@ -3511,8 +3821,16 @@ def prepare_depth_bands_data(
         "all_cols": all_cols,
         "colors_dict": colors_dict,
         "legend_entries": legend_entries,
+        "legend_title": legend_title,
+        "unit": unit,
         "max_ask": max_ask,
         "max_bid": max_bid,
+        "y_range": y_range,
+        "y_ticks": y_ticks,
+        "y_tick_text": y_tick_text,
+        "step": step,
+        "notice": notice,
+        "edges": perc_line and len(index) <= DEPTH_BAND_EDGE_STEPS,
         "perc_line": perc_line,
         "side_line": side_line,
     }
@@ -3841,11 +4159,14 @@ def prepare_transaction_costs_data(
         its start to its end, and a ``NaN`` point breaks the steps where a
         window is missing), ``trade_times`` / ``trade_effective`` (the
         raw per-trade scatter), ``horizon`` (the realized-spread horizon
-        the costs were measured at, for the title) and ``thinned`` (how many
+        the costs were measured at, for the title), ``y_range`` (the two
+        averaged series and zero, with a margin) and ``thinned`` (how many
         trades the scatter kept).  ``impact`` is carried for
         a backend that wants to draw it outright; the two shipped faces read
         it off the chart as the band between the other two lines.  ``notice``
-        and ``too_few`` are as *min_trades* says.
+        and ``too_few`` are as *min_trades* says; ``notice`` also gives the
+        median effective spread in price when it is large in basis points
+        (:func:`_cost_in_price`).
     """
     resolve_level("transaction_costs", level)
     binned = transaction_costs_by_window(costs, window=window)
@@ -3885,11 +4206,39 @@ def prepare_transaction_costs_data(
         "trade_times": scatter["timestamp"].to_numpy(),
         "trade_effective": scatter["effective"].to_numpy(),
         "horizon": str(costs.attrs.get("horizon", "")),
-        "y_range": _band_range(effective, realized),
+        "y_range": _band_range(effective, realized, np.zeros(1)),
         "thinned": thinned,
-        "notice": notice,
+        "notice": ". ".join(part for part in (notice, _cost_in_price(costs)) if part),
         "too_few": too_few,
     }
+
+
+COST_IN_PRICE_FROM_BPS = 100.0
+"""The median effective spread, in basis points, from which the cost face gives it in price too."""
+
+
+def _cost_in_price(costs: pd.DataFrame) -> str:
+    """A sentence giving the median effective spread in price, where basis points mislead.
+
+    A basis point is a share of the price.  On a market priced near zero one
+    tick is hundreds of basis points, so a cost of one tick reads as a very
+    large number.  When the median effective spread is at least
+    :data:`COST_IN_PRICE_FROM_BPS` basis points and *costs* has the
+    ``effective_spread`` and ``mid_price`` columns, the sentence gives the
+    same cost in price, with the mid-price it is a share of.  Otherwise it
+    is empty.
+    """
+    if not {"effective_spread", "mid_price"} <= set(costs.columns):
+        return ""
+    bps = costs["effective_spread_bps"].median()
+    if not bps >= COST_IN_PRICE_FROM_BPS:
+        return ""
+    spread = _plain_number(costs["effective_spread"].median(), 3)
+    mid = _plain_number(costs["mid_price"].median(), 3)
+    return (
+        f"The median effective spread is {spread} in price: "
+        f"{_plain_number(bps, 3)} bps of a mid-price near {mid}."
+    )
 
 
 def _window_steps(
