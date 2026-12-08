@@ -1617,7 +1617,7 @@ class TestPlotBookSignals:
         pal = DEFAULT_THEME.palette
         fig = plot("book_signals", backend="matplotlib", **_book_signals_payload(10))
         price_ax, obi_ax = fig.axes
-        assert price_ax.get_zorder() > obi_ax.get_zorder()
+        assert price_ax.get_shared_x_axes().joined(price_ax, obi_ax)
         fills = obi_ax.collections
         assert len(fills) == 2
         buy, sell = (f.get_paths()[0].vertices[:, 1] for f in fills)
@@ -1676,7 +1676,7 @@ class TestStepEnvelope:
         assert strip["timestamp"][0] == timestamp.iloc[0]
         assert strip["timestamp"][-1] == timestamp.iloc[-1]
 
-    def test_long_strip_reaches_the_same_extremes_with_few_vertices(self):
+    def test_long_strip_is_one_mean_per_time_step_with_few_vertices(self):
         fig = plot(
             "book_signals", backend="matplotlib", **_book_signals_payload(20_000)
         )
@@ -1684,5 +1684,5 @@ class TestStepEnvelope:
         buy_y = buy.get_paths()[0].vertices[:, 1]
         sell_y = sell.get_paths()[0].vertices[:, 1]
         assert len(buy_y) < 20_000
-        assert buy_y.max() == pytest.approx(0.5)
-        assert sell_y.min() == pytest.approx(-0.25)
+        assert buy_y.max() == pytest.approx(0.125, abs=0.02)
+        assert sell_y.min() == 0.0

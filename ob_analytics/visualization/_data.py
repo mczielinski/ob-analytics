@@ -58,7 +58,6 @@ from ob_analytics.visualization._thinning import (
     SERIES_BINS,
     Thinned,
     join_thinned,
-    step_envelope,
     thin_frame,
     thin_payload,
     thin_points,
@@ -2378,21 +2377,131 @@ def _clipped_quotes(payload: Mapping[str, Any]) -> pd.DataFrame:
     return pd.concat(rows).sort_values("timestamp", kind="stable", ignore_index=True)
 
 
-def _obi_strip(timestamp: pd.Series, obi: np.ndarray) -> dict[str, Any]:
-    """The touch OBI as two stepped strips split at zero, at most one step per column.
+def _obi_strip(
+    timestamp: pd.Series, obi: np.ndarray, columns: int | None = SERIES_BINS
+) -> dict[str, Any]:
+    """The touch OBI as two stepped strips split at zero, one value per time.
 
     ``above`` holds the OBI where it is positive and ``below`` where it is
-    negative, both reduced by
-    :func:`~ob_analytics.visualization._thinning.step_envelope` over
-    ``timestamp``.  A renderer that fills one bar per row runs out of memory
-    on a long depth summary; these strips have at most 4,000 steps.
+    negative, so a renderer can fill them in two colours.  At each time one
+    of the two is zero.
+
+    A series of more than *columns* rows is reduced to *columns* equal time
+    steps.  Each step holds the mean of the OBI over the step, weighted by
+    how long each value stood, and ``averaged`` is true.  A step with no
+    readable OBI is zero.  A shorter series, or ``columns=None``, comes back
+    row for row.  ``label`` is the legend text; it says when the fill is a
+    mean.  A renderer that fills one bar per row runs out of memory on a
+    long depth summary.
     """
     times = pd.DatetimeIndex(timestamp).as_unit("ns")
     x = times.asi8.astype(np.float64)
-    edges, above, below = step_envelope(x, np.fmax(obi, 0.0), np.fmin(obi, 0.0))
-    if edges is not x:
+    obi = np.asarray(obi, dtype=float)
+    averaged = False
+    if columns is not None and len(x) > columns and x[-1] > x[0]:
+        averaged = True
+        held = np.diff(x)
+        readable = np.isfinite(obi[:-1])
+        area = np.concatenate(
+            [[0.0], np.cumsum(np.where(readable, obi[:-1], 0.0) * held)]
+        )
+        time = np.concatenate([[0.0], np.cumsum(np.where(readable, held, 0.0))])
+        edges = np.linspace(x[0], x[-1], columns + 1)
+        step_area = np.diff(np.interp(edges, x, area))
+        step_time = np.diff(np.interp(edges, x, time))
+        mean = np.divide(
+            step_area, step_time, out=np.zeros(columns), where=step_time > 0
+        )
+        obi = np.clip(np.append(mean, mean[-1]), -1.0, 1.0)
         times = pd.DatetimeIndex(edges.astype(np.int64), tz="UTC").tz_convert(times.tz)
-    return {"timestamp": times, "above": above, "below": below}
+    return {
+        "timestamp": times,
+        "above": np.fmax(obi, 0.0),
+        "below": np.fmin(obi, 0.0),
+        "averaged": averaged,
+        "label": "OBI, best quotes (mean per time step)"
+        if averaged
+        else "OBI, best quotes",
+    }
+
+
+def _book_signals_y_range(
+    bid: np.ndarray, ask: np.ndarray
+) -> tuple[float, float] | None:
+    """The price axis for the book signals: the bulk of the quotes.
+
+    *bid* and *ask* are the best quotes, ``NaN`` where they cannot be read.
+    The range runs from the bids' 0.5th percentile to the asks' 99.5th,
+    widened on each side by half its own length, and never past the lowest
+    bid or the highest ask.  A few far quotes from a book that is still
+    filling are then left outside and do not flatten the price line; a
+    series with no such quotes keeps its full range.
+    """
+    bid = bid[np.isfinite(bid)]
+    ask = ask[np.isfinite(ask)]
+    if not len(bid) or not len(ask):
+        return None
+    low, high = float(np.quantile(bid, 0.005)), float(np.quantile(ask, 0.995))
+    reach = 0.5 * (high - low)
+    return max(float(bid.min()), low - reach), min(float(ask.max()), high + reach)
+
+
+def _past_axis(
+    timestamp: pd.Series,
+    bid: np.ndarray,
+    ask: np.ndarray,
+    y_range: tuple[float, float] | None,
+) -> dict[str, pd.DatetimeIndex]:
+    """The times at which a best quote lies outside *y_range*.
+
+    ``above`` holds the times with a best ask over the range and ``below``
+    those with a best bid under it.  A renderer marks them at the edge of
+    the price axis.
+    """
+    times = pd.DatetimeIndex(timestamp)
+    if y_range is None:
+        return {"above": times[:0], "below": times[:0]}
+    low, high = y_range
+    with np.errstate(invalid="ignore"):
+        return {"above": times[ask > high], "below": times[bid < low]}
+
+
+def stepped_band(
+    timestamp: pd.Series | pd.DatetimeIndex, low: np.ndarray, high: np.ndarray
+) -> tuple[pd.DatetimeIndex, np.ndarray]:
+    """The outline of the band between two stepped series, as closed shapes.
+
+    *low* and *high* each hold from their row's time to the next row's.
+    The result is the ``(times, values)`` of one outline per run of rows
+    where both are finite, the runs separated by a ``NaT`` and a ``NaN``.
+    Plotly (``fill="toself"``) and Bokeh (``patch``) fill each shape on
+    its own, so the fill does not run across a gap in the quotes as their
+    fills between two lines do.
+    """
+    times = pd.DatetimeIndex(timestamp)
+    x = times.as_unit("ns").asi8
+    low = np.asarray(low, dtype=float)
+    high = np.asarray(high, dtype=float)
+    held = np.isfinite(low) & np.isfinite(high)
+    until = np.append(x[1:], x[-1:])
+    starts = np.flatnonzero(held & ~np.append(False, held[:-1]))
+    ends = np.flatnonzero(held & ~np.append(held[1:], False)) + 1
+    xs: list[np.ndarray] = []
+    ys: list[np.ndarray] = []
+    for a, b in zip(starts, ends, strict=True):
+        along = np.column_stack([x[a:b], until[a:b]]).ravel()
+        xs += [along, along[::-1], np.array([pd.NaT.value])]
+        ys += [
+            np.repeat(high[a:b], 2),
+            np.repeat(low[a:b], 2)[::-1],
+            np.array([np.nan]),
+        ]
+    if not xs:
+        return times[:0], np.empty(0)
+    outline = pd.DatetimeIndex(np.concatenate(xs).astype("datetime64[ns]"))
+    if times.tz is not None:
+        outline = outline.tz_localize("UTC").tz_convert(times.tz)
+    return outline, np.concatenate(ys)
 
 
 def prepare_book_signals_data(
@@ -2417,11 +2526,19 @@ def prepare_book_signals_data(
     no spread, and no part in the price range: an empty side is a price of
     0, which would stretch the axis down to zero.
 
+    ``y_range`` is the price range to show, the bulk of the readable quotes:
+    from the bids' 0.5th percentile to the asks' 99.5th, widened on each
+    side by half its own length, and never past the lowest bid or the
+    highest ask.  ``y_axis`` is that range with a margin, for the axis
+    limits.  ``past_axis`` holds the times at which
+    a kept quote lies outside ``y_range``, for a mark at the axis edge.
+
     A long series is thinned to *time_bins* time steps by
     :func:`thin_positions`; ``None`` keeps every row.  The payload's
     ``thinned`` says how many rows were kept.  ``obi_strip`` is the touch
-    OBI as two stepped fills, one above zero and one below, with at most
-    4,000 steps.  It is made from every row, before the thinning.
+    OBI as two stepped fills, one above zero and one below, with one value
+    per time: over *time_bins* rows it is the mean per time step.  It is
+    made from every row, before the thinning.
     """
     resolve_level("book_signals", level)
     start_time, end_time = _default_start_end(depth_summary, start_time, end_time)
@@ -2434,7 +2551,6 @@ def prepare_book_signals_data(
     readable = ~np.isnan(mid)
     bid = np.where(readable, win["best_bid_price"].to_numpy(dtype=float), np.nan)
     ask = np.where(readable, win["best_ask_price"].to_numpy(dtype=float), np.nan)
-    quotes = win[readable]
 
     levels = imbalance_levels(win, levels)
 
@@ -2442,9 +2558,10 @@ def prepare_book_signals_data(
     obi = book_imbalance(win, levels=1).to_numpy(dtype=float)
     obi_depth = book_imbalance(win, levels=levels).to_numpy(dtype=float)
 
+    y_range = _book_signals_y_range(bid, ask)
     payload = {
         "timestamp": win["timestamp"].reset_index(drop=True),
-        "obi_strip": _obi_strip(win["timestamp"], obi),
+        "obi_strip": _obi_strip(win["timestamp"], obi, time_bins),
         "best_bid_price": bid,
         "best_ask_price": ask,
         "mid": mid,
@@ -2452,9 +2569,17 @@ def prepare_book_signals_data(
         "obi": obi,
         "obi_depth": obi_depth,
         "levels": levels,
-        "y_range": price_y_range(quotes["best_bid_price"], quotes["best_ask_price"]),
+        "y_range": y_range,
+        "y_axis": padded_range(y_range),
     }
-    return thin_payload(payload, time_bins)
+    payload = thin_payload(payload, time_bins)
+    payload["past_axis"] = _past_axis(
+        payload["timestamp"],
+        payload["best_bid_price"],
+        payload["best_ask_price"],
+        y_range,
+    )
+    return payload
 
 
 def _plain_number(value: float, digits: int | None = None) -> str:
