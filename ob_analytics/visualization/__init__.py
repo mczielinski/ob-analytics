@@ -18,10 +18,9 @@ Matplotlib figure; ``backend="plotly"`` returns an interactive Plotly
 figure; ``backend="bokeh"`` returns a Bokeh figure for some concepts
 (``trade_tape``, ``depth_heatmap``, ``book_snapshot``, ``depth_chart``,
 ``order_outcome``, ``trade_size``, ``volume_profile``,
-``cumulative_signed_volume``, ``spread``, ``book_shape``, ``event_rate``,
-``order_lifetime``, ``mid_response`` and ``time_of_day``).  Every figure is
-drawn once:
-none updates as new data arrives.
+``cumulative_signed_volume``, ``spread``, ``book_shape``, ``cost_to_trade``,
+``event_rate``, ``order_lifetime``, ``mid_response`` and ``time_of_day``).
+Every figure is drawn once: none updates as new data arrives.
 Asking a backend for a plot it does not draw raises and names the backends
 that do: the book replay, for one, is drawn by Plotly only.
 

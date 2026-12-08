@@ -468,6 +468,10 @@ def _spread(s: Scene) -> Binding:
     return _bound(_data.prepare_spread_data, depth_summary=s.depth_summary)
 
 
+def _cost_to_trade(s: Scene) -> Binding:
+    return _bound(_data.prepare_cost_to_trade_data, depth=s.depth, trades=s.trades)
+
+
 def _price_view(s: Scene) -> Binding:
     return _bound(
         _data.prepare_price_view_data,
@@ -844,6 +848,24 @@ CONCEPTS: tuple[Concept, ...] = (
         "a long run each point is the mean over a short window, weighted by "
         "time, and the band runs from the smallest to the largest spread in "
         "it, so a brief widening still shows.",
+    ),
+    Concept(
+        "cost_to_trade",
+        {
+            L2: Face(
+                _ALL,
+                Needs(("depth", "trades")),
+                _cost_to_trade,
+                points=5_000,
+            )
+        },
+        "Cost to Trade",
+        "What it would cost to buy or to sell one size at once, through the "
+        "run: the average price of walking the book from the touch, against "
+        "the mid, in bps. Green = buying from the asks, orange = selling to "
+        "the bids. The size is the run's 99th-percentile trade unless one is "
+        "given. A gap means that side held less than the size, or a side of the "
+        "book was empty.",
     ),
     Concept(
         "price_view",
