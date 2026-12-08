@@ -580,7 +580,8 @@ def _prepare_level_change_histogram(
         else:  # no focus band (a degenerate tape): use the tail span
             prices = changes["price"]
             price_window = prices.quantile(0.99) - prices.quantile(0.01)
-        bw = max(0.01, round(float(price_window) / 100, 2))
+        bw = float(price_window) / 100
+    kwargs.setdefault("tick_size", depth.attrs.get("tick_size"))
     return _data.prepare_events_histogram_data(
         changes,
         val=val,
@@ -735,9 +736,14 @@ CONCEPTS: tuple[Concept, ...] = (
             )
         },
         "Cancellations",
-        "Pulled orders: every cancellation as how-long-it-rested vs "
-        "how-far-from-the-touch-it-sat, counted per cell. A price level has no "
-        "order identity, so this needs per-order events.",
+        "Pulled orders, counted by how long each rested (across) and where "
+        "it was placed against the best price on its own side (up and down). "
+        "The middle row holds orders placed at the touch; orders placed "
+        "inside the spread are above it and orders placed behind the touch "
+        "below it, each on a log scale in basis points. A first column "
+        "marked with < holds orders cancelled within one step of the data's "
+        "clock. Each cell holds whole ticks and whole clock steps. A price "
+        "level has no order identity, so this needs per-order events.",
     ),
     Concept(
         "book_snapshot",
@@ -881,8 +887,9 @@ CONCEPTS: tuple[Concept, ...] = (
         "cancelled. The box spans the middle half of the waits, the line is "
         "the median, and the whiskers run from the 10th to the 90th "
         "percentile. The wait runs from joining the queue to filling or "
-        "cancelling. A group of fewer than 5 orders is drawn as dots. "
-        "Orders still resting are left out.",
+        "cancelling. A wait shorter than one step of the data's clock is "
+        "drawn at the bottom tick, marked with <. A group of fewer than 5 "
+        "orders is drawn as dots. Orders still resting are left out.",
     ),
     Concept(
         "liquidity_at_touch",
@@ -984,7 +991,8 @@ CONCEPTS: tuple[Concept, ...] = (
         {L2: Face(_MPL_PLOTLY, Needs(("depth",)), _events_histogram, points=1_000)},
         "Events Histogram (price)",
         "Where the book changed: the number of price-level changes in the "
-        "depth table, binned by price within the focus window, split by side.",
+        "depth table, binned by price within the focus window, one outline "
+        "per side. Each bin holds a whole number of ticks.",
     ),
     Concept(
         "trade_size",
@@ -1002,8 +1010,9 @@ CONCEPTS: tuple[Concept, ...] = (
         "Volume Profile",
         "Where the volume traded: the size traded in each price range, buys "
         "and sells stacked. Long bars mark the prices where most business was "
-        "done; a gap is a price range that traded nothing. A trade with no "
-        "aggressor side has one inferred by the tick rule.",
+        "done; a gap is a price range that traded nothing. Each bar is "
+        "centred on the prices it holds. A trade with no aggressor side has "
+        "one inferred by the tick rule.",
     ),
     Concept(
         "cumulative_signed_volume",

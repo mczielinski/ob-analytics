@@ -205,12 +205,13 @@ class TestPrepareCancellationsL3:
     ) -> None:
         # Both backends draw these counts, so neither bins the orders itself.
         data = prepare.cancellations(sample_cancellation_events, level="L3", bins=12)
-        assert data["age_edges"].shape == data["distance_edges"].shape == (13,)
+        rows, columns = len(data["distance_edges"]) - 1, len(data["age_edges"]) - 1
+        assert columns <= 12 + 2
         for side, counts in (
             (data["bids"], "bid_counts"),
             (data["asks"], "ask_counts"),
         ):
-            assert data[counts].shape == (12, 12)
+            assert data[counts].shape == (rows, columns)
             assert np.nansum(data[counts]) == len(side)
         assert np.nansum(data["counts"]) == len(data["bids"]) + len(data["asks"])
         # The colours span the combined grid too, which one axes draws.

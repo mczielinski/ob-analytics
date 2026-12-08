@@ -1308,12 +1308,17 @@ def plotly_depth_chart_per_order(
 def plotly_cancellations_per_order(
     data: dict, *, theme: PlotTheme = DEFAULT_THEME
 ) -> Any:
-    """L3 (MBO) cancellations: per-side log-log *density* of age x distance.
+    """L3 (MBO) cancellations: cancelled orders per side, by age and placement.
 
     A ``go.Heatmap`` of the payload's counts per side (small multiples,
-    bid | ask): it reveals the latent populations on log-log axes and keeps
-    the exported HTML small (one grid of counts, not one marker per
-    cancelled order).
+    bid | ask), so the exported HTML holds one grid of counts, not one
+    marker per cancelled order.  The ticks, the cell edges and the axis
+    titles all come from the payload, as on Matplotlib: the age axis is a
+    log axis, and the placement axis runs from behind the touch at the
+    bottom to inside the spread at the top.  Two thin lines set off the row
+    of orders placed at the touch.  The shade is the count on a log scale:
+    the cells hold log10 counts, and the colour bar is labelled in counts at
+    each power of ten.
     """
     go = _import_plotly()
     from plotly.subplots import make_subplots
@@ -1327,11 +1332,11 @@ def plotly_cancellations_per_order(
     )
     fig.update_layout(template=_template(go, theme))
     count_range = data["count_range"]
-    # Log colour, as the matplotlib face: the instant-cancel cells hold orders
+    # Log colour, as the matplotlib face: the densest cells hold orders
     # of magnitude more orders than the others, which a linear scale washes
     # out.  The cells hold log10 counts, and the colour bar is labelled in
     # counts at each power of ten.
-    colorbar: dict[str, Any] = {"title": "Orders<br>per bin"}
+    colorbar: dict[str, Any] = {"title": "Orders<br>per cell"}
     coloraxis: dict[str, Any] = {"colorscale": "Blues", "colorbar": colorbar}
     if count_range is not None:
         lo, hi = np.log10(count_range)
@@ -1342,38 +1347,62 @@ def plotly_cancellations_per_order(
             ticktext=[f"{10**p:,.0f}" for p in powers],
         )
     fig.update_layout(
-        title={"text": "Cancelled orders by age and distance from touch"},
+        title={"text": "Cancelled orders by age and placement from the touch"},
         coloraxis=coloraxis,
         hovermode="closest",
     )
 
-    # The cell edges, one more than the cells, place each cell on the log
+    # The cell edges, one more than the cells, place each cell on the
     # axes; both panels share them.
+    drawn_any = False
     for col, counts in ((1, data["bid_counts"]), (2, data["ask_counts"])):
         if counts is None or count_range is None:
             continue
+        drawn_any = True
         fig.add_trace(
             go.Heatmap(
                 z=np.log10(counts),
                 customdata=counts,
+                text=[
+                    [f"age: {age}<br>placed: {placed}" for age in data["age_cells"]]
+                    for placed in data["distance_cells"]
+                ],
                 x=data["age_edges"],
                 y=data["distance_edges"],
                 coloraxis="coloraxis",
-                hovertemplate=(
-                    "age: %{x:.3g} s<br>distance: %{y:.3g} bps"
-                    "<br>orders: %{customdata:,.0f}<extra></extra>"
-                ),
+                hoverongaps=False,
+                hovertemplate=("%{text}<br>orders: %{customdata:,.0f}<extra></extra>"),
             ),
             row=1,
             col=col,
         )
+        for edge in data["touch_band"]:
+            fig.add_hline(
+                y=edge,
+                line={"color": theme.palette.label, "width": 0.8},
+                row=1,
+                col=col,
+            )
 
     for col in (1, 2):
-        fig.update_xaxes(
-            title_text="Age at cancel (s)", type="log", dtick="D2", row=1, col=col
-        )
-        fig.update_yaxes(type="log", dtick="D2", row=1, col=col)
-    fig.update_yaxes(title_text="Distance from touch (bps)", row=1, col=1)
+        fig.update_xaxes(title_text="Age at cancel (log)", type="log", row=1, col=col)
+        if drawn_any:
+            fig.update_xaxes(
+                tickvals=data["age_ticks"],
+                ticktext=data["age_tick_labels"],
+                range=np.log10(data["age_edges"][[0, -1]]).tolist(),
+                row=1,
+                col=col,
+            )
+            fig.update_yaxes(
+                tickvals=data["distance_ticks"],
+                ticktext=data["distance_tick_labels"],
+                range=[data["distance_edges"][0], data["distance_edges"][-1]],
+                row=1,
+                col=col,
+            )
+    label = data.get("distance_label") or "Placed from the touch (bps, log each way)"
+    fig.update_yaxes(title_text=label.replace("\n", "<br>"), row=1, col=1)
     return fig
 
 
@@ -1725,10 +1754,11 @@ def plotly_queue_position_per_order(
         categoryarray=labels,
     )
     fig.update_yaxes(
-        title_text="Wait until filled or cancelled (s, log)",
+        title_text="Wait until filled or cancelled (log)",
         type="log",
         range=[np.log10(low), np.log10(high)],
-        dtick=1,
+        tickvals=data["y_ticks"],
+        ticktext=data["y_tick_labels"],
     )
     return fig
 
@@ -2361,7 +2391,13 @@ def plotly_volume_profile(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> An
         return _too_few_figure(go, theme, title, data["too_few"])
     fig = _base_figure(go, theme, title=title)
     profile = data["profile"]
-    custom = profile[["price_low", "price_high", "n_trades"]].to_numpy()
+    custom = profile[["price_low", "price_last", "n_trades"]].to_numpy()
+    one_price = bool(np.allclose(profile["price_low"], profile["price_last"]))
+    prices = (
+        "%{customdata[0]:,~f}"
+        if one_price
+        else "%{customdata[0]:,~f} to %{customdata[1]:,~f}"
+    )
     for column, color, label in (
         ("buy_volume", pal.buy, "buy"),
         ("sell_volume", pal.sell, "sell"),
@@ -2377,8 +2413,7 @@ def plotly_volume_profile(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> An
                 name=label,
                 customdata=custom,
                 hovertemplate=(
-                    "%{customdata[0]:,~f} to %{customdata[1]:,~f}: %{x:,.6~g} "
-                    "traded<extra>" + label + "</extra>"
+                    prices + ": %{x:,.6~g} traded<extra>" + label + "</extra>"
                 ),
             )
         )
@@ -2968,7 +3003,13 @@ def plotly_depth_bands(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
 
 @renders("events_histogram", L2)
 def plotly_events_histogram(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
-    """Render an events price/volume histogram."""
+    """Render an events price/volume histogram.
+
+    Bars from the payload's bins, so the page holds counts and not every
+    event.  Each bar spans its bin and is an outline with no fill, as on
+    Matplotlib, so where the bid and the ask bars cover the same bins
+    neither hides the other and no third colour appears.
+    """
     pal = theme.palette
     go = _import_plotly()
     val = data["val"]
@@ -2981,8 +3022,8 @@ def plotly_events_histogram(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> 
     # Bars from the payload's bins, not a Histogram trace: plotly.js would
     # be sent every event.  Each bar spans its bin.
     for counts, color, name in (
-        (data["bid_counts"], pal.bid, "Bid"),
-        (data["ask_counts"], pal.ask, "Ask"),
+        (data["bid_counts"], pal.bid, "bid"),
+        (data["ask_counts"], pal.ask, "ask"),
     ):
         if counts is None:
             continue
@@ -2993,17 +3034,23 @@ def plotly_events_histogram(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> 
                 width=np.diff(edges),
                 offset=0,
                 name=name,
-                marker_color=color,
-                opacity=0.7,
+                marker={
+                    "color": "rgba(0,0,0,0)",
+                    "line": {"color": color, "width": 1.6},
+                },
+                customdata=edges[1:],
+                hovertemplate=(
+                    "%{x:,~f} to %{customdata:,~f}: %{y:,} " + name + "<extra></extra>"
+                ),
             )
         )
 
     # Overlay (not "group"): grouped bars split each bin into side-by-side
-    # combs that misread as finer x-resolution; overlaid translucent bars
+    # combs that misread as finer x-resolution; overlaid outlined bars
     # compare the two distributions bin-for-bin (mirrors the mpl step face).
     fig.update_layout(barmode="overlay")
-    fig.update_xaxes(title_text=val.capitalize())
-    fig.update_yaxes(title_text="Count")
+    fig.update_xaxes(title_text=val.capitalize(), range=list(data["x_range"]))
+    fig.update_yaxes(title_text="Count", rangemode="tozero")
     return fig
 
 

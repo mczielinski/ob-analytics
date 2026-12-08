@@ -466,7 +466,7 @@ def bokeh_volume_profile(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any
         {
             "price": profile["price_mid"],
             "low": profile["price_low"],
-            "high": profile["price_high"],
+            "high": profile["price_last"],
             "buy": profile["buy_volume"],
             "total": profile["buy_volume"] + profile["sell_volume"],
             "sell": profile["sell_volume"],
@@ -495,11 +495,15 @@ def bokeh_volume_profile(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any
         line_color=None,
         legend_label="sell",
     )
+    one_price = bool(np.allclose(profile["price_low"], profile["price_last"]))
+    prices = "@low{0,0.[00000000]}"
+    if not one_price:
+        prices += " to @high{0,0.[00000000]}"
     fig.add_tools(
         HoverTool(
             renderers=[buys, sells],
             tooltips=[
-                ("price", "@low{0,0.[00000000]} to @high{0,0.[00000000]}"),
+                ("price", prices),
                 ("buy", "@buy{0,0.[000000]}"),
                 ("sell", "@sell{0,0.[000000]}"),
             ],

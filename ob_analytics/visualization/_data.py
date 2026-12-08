@@ -1552,7 +1552,7 @@ def prepare_queue_position_data(
     end_time: pd.Timestamp | None = None,
     ranks: int = 10,
     min_box_orders: int = MIN_BOX_ORDERS,
-    wait_floor_s: float = 1e-3,
+    wait_floor_s: float | None = None,
     level: Level | str | None = _UNSET,
     queue: pd.DataFrame | None = None,
     lifecycles: pd.DataFrame | None = None,
@@ -1581,7 +1581,19 @@ def prepare_queue_position_data(
     Waits span many powers of ten, so the face draws them on a log axis.  A
     wait below *wait_floor_s* (most often zero: the order ended at the
     instant it joined) is drawn at *wait_floor_s*; ``notice`` says so.
-    ``too_few`` says why the face is empty when no order's wait ended.
+    With ``None`` (the default) the floor is the step of the data's clock:
+    the finest unit, from one nanosecond to one second, that every time an
+    order joined or left the queue is a whole number of.  So a nanosecond
+    clock keeps its microsecond waits, and only the waits the clock cannot
+    tell from zero are drawn at the floor.  ``wait_floor_s`` in the payload
+    is the floor used.
+
+    ``y_range`` covers what is drawn, the whiskers and the dots, and not a
+    longest wait that lies beyond a whisker.  ``y_ticks`` and
+    ``y_tick_labels`` are the ticks of the wait axis, one per power of ten;
+    when a box or a dot sits at the floor, the tick there reads "<" and
+    the floor.  ``too_few`` says why the face is empty when no order's wait
+    ended.
 
     *queue* is ``queue_positions(events, levels="touch")`` and *lifecycles*
     is ``order_lifecycles(events)``, when the caller already has them;
@@ -1608,6 +1620,8 @@ def prepare_queue_position_data(
         "rank_labels": labels,
         "wait_floor_s": wait_floor_s,
         "y_range": None,
+        "y_ticks": None,
+        "y_tick_labels": None,
         "notice": "",
         "too_few": "",
     }
@@ -1618,6 +1632,10 @@ def prepare_queue_position_data(
         )
         return payload
 
+    if wait_floor_s is None:
+        ended = waits["joined"] + pd.to_timedelta(waits["wait_s"], unit="s")
+        wait_floor_s = _clock_step_s(pd.concat([waits["joined"], ended]))
+        payload["wait_floor_s"] = wait_floor_s
     frame = pd.DataFrame(
         {
             "rank_group": np.minimum(waits["start_rank"].to_numpy(), ranks) - 1,
@@ -1643,15 +1661,31 @@ def prepare_queue_position_data(
     payload["boxes"] = pd.DataFrame(boxes) if boxes else empty_boxes
     if dots:
         payload["dots"] = pd.concat(dots, ignore_index=True)
-    payload["y_range"] = (
-        wait_floor_s / 2,
-        float(frame["wait_s"].max()) * 2,
+    drawn = np.concatenate(
+        [
+            payload["boxes"][["p10", "p90"]].to_numpy(dtype=float).ravel(),
+            payload["dots"]["wait_s"].to_numpy(dtype=float),
+        ]
     )
+    low, high = float(drawn.min()), float(drawn.max())
+    payload["y_range"] = (low / 2, high * 3)
+    ticks = _decades(low / 2, high * 3, most=12)
+    at_floor = low <= wait_floor_s
+    floor_text = _seconds_label(wait_floor_s)
+    payload["y_ticks"] = ticks
+    payload["y_tick_labels"] = [
+        f"< {floor_text}"
+        if at_floor and math.isclose(tick, wait_floor_s)
+        else _seconds_label(tick)
+        for tick in ticks
+    ]
+    if at_floor and not any(math.isclose(tick, wait_floor_s) for tick in ticks):
+        payload["y_ticks"] = [wait_floor_s, *ticks]
+        payload["y_tick_labels"] = [f"< {floor_text}", *payload["y_tick_labels"]]
     if floored:
         payload["notice"] = (
-            f"{floored:,} of {len(waits):,} orders ended within "
-            f"{_plain_number(wait_floor_s * 1e3)} ms of joining; they are drawn "
-            f"at {_plain_number(wait_floor_s * 1e3)} ms"
+            f"{floored:,} of {len(waits):,} orders ended within {floor_text} "
+            f"of joining; they are drawn at {floor_text}"
         )
     return payload
 
@@ -3165,13 +3199,19 @@ def prepare_volume_profile_data(
     """Volume profile: the size traded at each price, buys and sells stacked.
 
     The bins come from :func:`~ob_analytics.bars.volume_profile`, which cuts
-    the traded price range into at most *price_bins* bins.  The payload holds
-    ``profile`` (that table, with ``price_mid``, the centre of each bin),
-    ``bin_height`` (the width of a bin in price), ``y_range`` and
-    ``too_few``.  With fewer than *min_trades* trades (by default, none),
-    ``too_few`` says so and the face draws that message in place of the bars.
+    the traded price range into at most *price_bins* bins, each a whole
+    number of price steps.  The payload holds ``profile`` (that table, with
+    ``price_mid``, the middle of the prices a bin holds, and ``price_last``,
+    the highest of them), ``bin_height`` (the width of a bin in price),
+    ``y_range`` and ``too_few``.  A bar is drawn ``bin_height`` tall and
+    centred on ``price_mid``, so the bar of a bin that holds one price is
+    centred on that price.  ``y_range`` is at least ten bins tall, so one or
+    two bars do not fill the panel, and does not go below zero.  With fewer
+    than *min_trades* trades (by default, none), ``too_few`` says so and the
+    face draws that message in place of the bars.
     """
-    from ob_analytics.bars import volume_profile
+    from ob_analytics._utils import price_scale
+    from ob_analytics.bars import _price_step, volume_profile
 
     resolve_level("volume_profile", level)
     start_time, end_time = _default_start_end(trades, start_time, end_time)
@@ -3186,13 +3226,20 @@ def prepare_volume_profile_data(
             "too_few": (_too_few_trades(len(win), min_trades, "the profile")),
         }
     profile = volume_profile(win, price_bins=price_bins)
-    profile["price_mid"] = (profile["price_low"] + profile["price_high"]) / 2
-    lo = float(profile["price_low"].iloc[0])
-    hi = float(profile["price_high"].iloc[-1])
+    step = _price_step(win, win["price"].to_numpy(dtype=np.float64)) / price_scale(
+        win, "volume_profile"
+    )
+    height = float(profile["price_high"].iloc[0] - profile["price_low"].iloc[0])
+    profile["price_last"] = profile["price_high"] - step
+    profile["price_mid"] = (profile["price_low"] + profile["price_last"]) / 2
+    lo = float(profile["price_low"].iloc[0]) - step / 2
+    hi = float(profile["price_high"].iloc[-1]) - step / 2
+    spare = max(0.0, 10 * height - (hi - lo)) / 2
+    low, high = (lo - spare) - 0.02 * (hi - lo), (hi + spare) + 0.02 * (hi - lo)
     return {
         "profile": profile,
-        "bin_height": float(profile["price_high"].iloc[0] - lo),
-        "y_range": padded_range((lo, hi), 0.02),
+        "bin_height": height,
+        "y_range": (max(low, min(lo, 0.0)), high),
         "too_few": "",
     }
 
@@ -3476,36 +3523,65 @@ def prepare_cancellations_l3_data(
     events: pd.DataFrame,
     start_time: pd.Timestamp | None = None,
     end_time: pd.Timestamp | None = None,
-    age_floor_s: float = 1e-3,
-    distance_floor_bps: float = 0.05,
+    age_floor_s: float | None = None,
+    tick_size: float | None = None,
     distance_cap_bps: float = 1_000.0,
     bins: int = 30,
     *,
     lifecycles: pd.DataFrame | None = None,
 ) -> dict[str, Any]:
-    """Per-order cancellations: each cancelled order as one age x distance point.
+    """Per-order cancellations: cancelled orders counted by age and placement.
 
     The L3 (MBO) counterpart to the ``cancellations`` volume map.  Where the L2
-    map aggregates cancelled *volume* over price and time, this keeps each
-    cancelled order as a distinct point: ``age_s`` (seconds it rested between
-    creation and deletion) against ``distance_from_touch`` (absolute bps from
-    the prevailing best at creation), split by side.
+    map aggregates cancelled *volume* over price and time, this counts the
+    cancelled orders, one grid per side, by ``age_s`` (the seconds an order
+    rested between creation and deletion) and by where it was placed against
+    the best price on its own side.
 
     Cancellations are deleted *cancelled-limit* orders, matching the L2 face.
     The table comes from :func:`~ob_analytics.analytics.cancelled_orders`;
-    this step keeps the orders cancelled inside the window and puts both axes
-    on a log scale.
-    Both axes are heavy-tailed and span several orders of magnitude -- the
-    latent populations (fleeting sub-100ms fishing at the touch, patient
-    human-scale orders, deep orders pulled later) only separate on **log-log**
-    axes, so the face is a per-side density, not a linear scatter: each side's
-    orders counted in a *bins* x *bins* grid of cells, evenly spaced on both
-    log axes and shared by the two sides.
-    Instead of clipping the tails (which also clips the structure) the floors
-    *age_floor_s* / *distance_floor_bps* keep instant cancels and at-touch
-    placements on-scale (log cannot show zero).  *distance_cap_bps* drops only
-    the degenerate aggressiveness values (orders priced against a near-empty
-    opposite best, which blow up to absurd bps) -- not real resting depth.
+    this step keeps the orders cancelled inside the window.
+
+    Both measures come in whole steps and span several powers of ten.  An age
+    is a whole number of steps of the data's clock: the step is
+    *age_floor_s*, or with ``None`` (the default) the finest unit, from one
+    nanosecond to one second, that every timestamp of *events* is a whole
+    number of.  A placement is a whole number of ticks: the tick is
+    *tick_size*, or with ``None`` the ``tick_size`` on the ``attrs`` of
+    *events*, or without one the smallest gap between two prices of the
+    cancelled orders.  The cells hold whole steps and grow evenly on a log
+    scale, about *bins* of them along each axis, so no cell falls between
+    two steps.
+
+    A log scale has no place for zero, so an age of less than one clock step
+    and a placement at the touch each get a cell of their own.  Orders placed
+    inside the spread (they improved the best price) are counted above the
+    touch row and orders placed behind the touch below it, each on its own
+    log scale away from the touch.  *distance_cap_bps* leaves out orders
+    placed further than that from the touch: they are priced against a
+    near-empty book, not resting depth.
+
+    ``bids`` and ``asks`` hold the orders of each side, with ``age_s``,
+    ``distance_from_touch`` (the placement in basis points, without its
+    sign), ``age_steps`` (the age in clock steps) and ``ticks_from_touch``
+    (the placement in ticks, positive inside the spread and negative behind
+    the touch).
+
+    Both sides share one grid, so the two panels compare cell for cell.
+    ``age_edges`` are the column edges in seconds, for a log axis, and
+    ``distance_edges`` the row edges, for a plain axis on which zero is the
+    middle of the touch row.  ``age_ticks``, ``age_tick_labels``,
+    ``distance_ticks`` and ``distance_tick_labels`` are the ticks of each
+    axis: the tick of the first age column reads "<" and the clock step when
+    that column holds the ages under one step, and the placement ticks are
+    in basis points with a plus inside the spread and a minus behind the
+    touch.  ``age_cells`` and ``distance_cells`` name each column and row,
+    ``touch_band`` is the two edges of the touch row and ``distance_label``
+    the title of the placement axis.  ``bid_counts``, ``ask_counts`` and
+    ``counts`` (both sides together) are the counts, one row per placement
+    cell and one column per age cell, ``NaN`` where a cell holds no order,
+    and ``count_range`` is the range the colours span.  All are ``None``
+    when no order is left to count.
 
     *lifecycles* is ``order_lifecycles(events)`` when the caller already has
     it; ``None`` (the default) builds it here.
@@ -3521,74 +3597,345 @@ def prepare_cancellations_l3_data(
         & (cancels["timestamp"] <= end_time)
         & (cancels["age_s"] >= 0)
     ].copy()
-
-    cancels["age_s"] = cancels["age_s"].clip(lower=age_floor_s)
-    cancels["distance_from_touch"] = (
-        cancels["distance_bps"].abs().clip(lower=distance_floor_bps)
-    )
+    cancels["distance_from_touch"] = cancels["distance_bps"].abs()
     cancels = cancels[cancels["distance_from_touch"] <= distance_cap_bps]
+
+    step_s = (
+        float(age_floor_s)
+        if age_floor_s is not None
+        else _clock_step_s(events["timestamp"])
+    )
+    price = cancels["price"].to_numpy(dtype=float)
+    tick = float(tick_size) if tick_size is not None else _price_tick(events, price)
+    signed_bps = cancels["distance_bps"].to_numpy(dtype=float)
+    side = np.where(cancels["direction"] == "bid", 1.0, -1.0)
+    best = price / (1.0 + side * signed_bps / 1e4)
+    cancels["age_steps"] = _whole_steps(cancels["age_s"], step_s)
+    cancels["ticks_from_touch"] = np.rint(signed_bps / 1e4 * best / tick).astype(
+        np.int64
+    )
+    tick_bps = float(np.median(tick / best * 1e4)) if len(cancels) else 0.0
 
     bids = cancels[cancels["direction"] == "bid"]
     asks = cancels[cancels["direction"] == "ask"]
-    return {"bids": bids, "asks": asks, **_cancel_density(bids, asks, bins)}
+    return {
+        "bids": bids,
+        "asks": asks,
+        **_cancel_density(bids, asks, bins, step_s=step_s, tick_bps=tick_bps),
+    }
+
+
+def _clock_step_s(timestamps: pd.Series) -> float:
+    """The step of the clock that wrote *timestamps*, in seconds.
+
+    The largest of one second, one millisecond, one microsecond and the
+    other powers of ten down to one nanosecond that every timestamp is a
+    whole number of.  One nanosecond when there is no timestamp.
+    """
+    stamps = pd.Series(timestamps).dropna()
+    if stamps.empty:
+        return 1e-9
+    nanos = epoch_ns(stamps)
+    for power in range(9, 0, -1):
+        if not (nanos % 10**power).any():
+            return 10.0 ** (power - 9)
+    return 1e-9
+
+
+def _whole_steps(seconds: pd.Series, step_s: float) -> np.ndarray:
+    """How many whole steps of *step_s* each of *seconds* holds."""
+    steps = seconds.to_numpy(dtype=float) / step_s
+    return np.floor(steps + 1e-6).astype(np.int64)
+
+
+def _price_tick(frame: pd.DataFrame, prices: np.ndarray) -> float:
+    """The price step of *prices*, in their own units.
+
+    One for integer ticks; the ``tick_size`` on the ``attrs`` of *frame* for
+    display prices when it has one.  Otherwise the smallest gap between two
+    of *prices*, or, for a single price, a ten-thousandth of its size.
+    """
+    if np.issubdtype(np.asarray(prices).dtype, np.integer):
+        return 1.0
+    tick = frame.attrs.get("tick_size")
+    if tick is not None and float(tick) > 0:
+        return float(tick)
+    prices = np.asarray(prices, dtype=float)
+    distinct = np.unique(prices[np.isfinite(prices)])
+    distinct = np.unique([float(f"{p:.12g}") for p in distinct])
+    gaps = np.diff(distinct)
+    if gaps.size:
+        return float(gaps.min())
+    size = abs(float(distinct[0])) if distinct.size else 0.0
+    return 10.0 ** (math.floor(math.log10(size)) - 4) if size > 0 else 1.0
+
+
+def _seconds_label(seconds: float) -> str:
+    """*seconds* in the largest of s, ms, µs and ns that keeps it at one or more."""
+    units = (("s", 1.0), ("ms", 1e-3), ("µs", 1e-6))
+    unit, size = next(
+        (pair for pair in units if seconds >= pair[1] * (1 - 1e-9)), ("ns", 1e-9)
+    )
+    value = float(f"{seconds / size:.3g}")
+    text = f"{value:,.0f}" if value >= 1000 else _plain_number(value)
+    return f"{text} {unit}"
+
+
+def _whole_step_bounds(lowest: int, highest: int, bins: int) -> np.ndarray:
+    """Where cells of whole steps start, from *lowest* to *highest* steps.
+
+    At most *bins* cells, growing evenly on a log scale.  Cell ``i`` holds
+    the steps from ``bounds[i]`` to ``bounds[i + 1] - 1``, so every cell holds
+    a whole number of steps and no cell falls between two steps.
+    """
+    spaced = np.geomspace(float(lowest), float(highest) + 1.0, int(bins) + 1)
+    bounds = np.unique(np.rint(spaced).astype(np.int64))
+    bounds[0], bounds[-1] = lowest, highest + 1
+    return bounds
+
+
+def _decades(low: float, high: float, most: int = 6) -> list[float]:
+    """The powers of ten from *low* to *high*, thinned evenly to at most *most*."""
+    if not (low > 0 and high >= low):
+        return []
+    first = math.ceil(math.log10(low) - 1e-9)
+    last = math.floor(math.log10(high) + 1e-9)
+    powers = list(range(first, last + 1))
+    stride = max(1, -(-len(powers) // most))
+    return [10.0**p for p in powers[::stride]]
+
+
+def _age_axis(steps: np.ndarray, step_s: float, bins: int) -> dict[str, Any]:
+    """The age axis of the cancellations grid, for ages of *steps* clock steps.
+
+    ``edges`` are the cell edges in seconds, for a log axis.  ``column`` is
+    the cell of each age.  ``cells`` names each cell, ``ticks`` and
+    ``tick_labels`` are the axis ticks.  Ages of no whole step share the
+    first cell, named and labelled as less than one step.  When the shortest
+    age of one step or more is longer than one step, an empty cell (named
+    ``""``) sets the first cell apart from the rest.
+    """
+    positive = steps[steps > 0]
+    has_zero = bool((steps == 0).any())
+    if positive.size:
+        bounds = _whole_step_bounds(int(positive.min()), int(positive.max()), bins)
+        edges = (bounds - 0.5) * step_s
+        cell = float(np.log10(edges[-1] / edges[0])) / (len(bounds) - 1)
+    else:
+        bounds = np.array([1], dtype=np.int64)
+        edges = np.array([0.5 * step_s])
+        cell = 1.0
+    cells = [
+        _seconds_label(low * step_s)
+        if high == low
+        else f"{_seconds_label(low * step_s)} to {_seconds_label(high * step_s)}"
+        for low, high in zip(bounds[:-1], bounds[1:] - 1, strict=True)
+    ]
+    ticks = _decades(float(bounds[0]) * step_s, float(bounds[-1] - 1) * step_s)
+    if not ticks and positive.size:
+        ticks = sorted({float(bounds[0]) * step_s, float(bounds[-1] - 1) * step_s})
+    tick_labels = [_seconds_label(t) for t in ticks]
+    column = np.searchsorted(bounds, steps, side="right") - 1
+    if has_zero:
+        apart = positive.size > 0 and int(bounds[0]) > 1
+        gap = cell / 2 if apart else 0.0
+        first = math.log10(edges[0])
+        floor_edges = 10.0 ** np.array([first - gap - cell, first - gap])
+        lead = 2 if apart else 1
+        edges = np.concatenate([floor_edges[:lead], edges])
+        cells = [f"less than {_seconds_label(step_s)}", ""][:lead] + cells
+        column = np.where(steps == 0, 0, column + lead)
+        floor_tick = float(np.sqrt(floor_edges[0] * floor_edges[1]))
+        span = math.log10(edges[-1] / edges[0])
+        kept = [
+            (t, label)
+            for t, label in zip(ticks, tick_labels, strict=True)
+            if math.log10(t / floor_tick) > 0.09 * span
+        ]
+        ticks = [floor_tick] + [t for t, _ in kept]
+        tick_labels = [f"< {_seconds_label(step_s)}"] + [label for _, label in kept]
+    return {
+        "edges": edges,
+        "column": column,
+        "cells": cells,
+        "ticks": ticks,
+        "tick_labels": tick_labels,
+    }
+
+
+def _distance_axis(ticks: np.ndarray, tick_bps: float, bins: int) -> dict[str, Any]:
+    """The placement axis of the cancellations grid, for placements of *ticks*.
+
+    *ticks* is positive inside the spread, zero at the touch and negative
+    behind it.  The rows run from the furthest behind the touch at the
+    bottom, through the row of the touch, to the furthest inside the spread
+    at the top.  ``edges`` are the row edges on a plain axis: zero is the
+    middle of the touch row, and each side of it is a log scale of the ticks
+    from the touch.  ``row`` is the row of each placement.  ``cells`` names
+    each row, ``ticks`` and ``tick_labels`` are the axis ticks, in basis
+    points with a plus inside the spread and a minus behind the touch.
+    ``touch_band`` is the edges of the touch row.
+    """
+    behind_reach = int(-ticks.min()) if ticks.size and ticks.min() < 0 else 0
+    inside_reach = int(ticks.max()) if ticks.size and ticks.max() > 0 else 0
+    reach = max(behind_reach, inside_reach)
+    bounds = _whole_step_bounds(1, max(reach, 1), bins)
+    height = float(np.log10(2 * bounds[-1] - 1)) / (len(bounds) - 1)
+    half = height / 2
+
+    def rows_of(zone_reach: int) -> int:
+        if zone_reach == 0:
+            return 0
+        return int(np.searchsorted(bounds, zone_reach, side="right"))
+
+    def position(count: float) -> float:
+        return half + math.log10(2 * count)
+
+    behind, inside = rows_of(behind_reach), rows_of(inside_reach)
+    behind_edges = -(half + np.log10(2.0 * bounds[: behind + 1] - 1))[::-1]
+    inside_edges = half + np.log10(2.0 * bounds[: inside + 1] - 1)
+    edges = np.concatenate(
+        [
+            behind_edges if behind else np.array([-half]),
+            inside_edges if inside else np.array([half]),
+        ]
+    )
+
+    def name(low: int, high: int, where: str) -> str:
+        if high == low:
+            count = "1 tick" if low == 1 else f"{low:,} ticks"
+            bps = _plain_number(low * tick_bps, 3)
+        else:
+            count = f"{low:,} to {high:,} ticks"
+            bps = (
+                f"{_plain_number(low * tick_bps, 3)} to "
+                f"{_plain_number(high * tick_bps, 3)}"
+            )
+        return f"{count} {where} ({bps} bps)"
+
+    def names(zone_rows: int, where: str) -> list[str]:
+        return [
+            name(int(bounds[i]), int(bounds[i + 1] - 1), where)
+            for i in range(zone_rows)
+        ]
+
+    cells = (
+        names(behind, "behind the touch")[::-1]
+        + ["at the touch"]
+        + names(inside, "inside the spread")
+    )
+    step = np.searchsorted(bounds, np.abs(ticks), side="right") - 1
+    row = np.where(
+        ticks == 0, behind, np.where(ticks < 0, behind - 1 - step, behind + 1 + step)
+    )
+
+    def zone_ticks(zone_rows: int, sign: int) -> list[tuple[float, str]]:
+        if zone_rows == 0 or not tick_bps > 0:
+            return []
+        last = int(bounds[zone_rows] - 1)
+        marks = _decades(tick_bps, last * tick_bps, most=5)
+        if len(marks) < 2:
+            marks = sorted({float(f"{tick_bps:.2g}"), float(f"{last * tick_bps:.2g}")})
+        prefix = "+" if sign > 0 else "−"
+        return [
+            (sign * position(max(mark / tick_bps, 0.5)), prefix + _plain_number(mark))
+            for mark in marks
+        ]
+
+    marks = sorted(
+        zone_ticks(behind, -1) + [(0.0, "0")] + zone_ticks(inside, 1),
+        key=lambda mark: mark[0],
+    )
+    return {
+        "edges": edges,
+        "row": row,
+        "cells": cells,
+        "ticks": [at for at, _ in marks],
+        "tick_labels": [label for _, label in marks],
+        "touch_band": (-half, half),
+    }
 
 
 def _cancel_density(
-    bids: pd.DataFrame, asks: pd.DataFrame, bins: int
+    bids: pd.DataFrame,
+    asks: pd.DataFrame,
+    bins: int,
+    *,
+    step_s: float,
+    tick_bps: float,
 ) -> dict[str, Any]:
-    """Count the cancelled orders in a *bins* x *bins* grid of log age x log distance.
+    """Count the cancelled orders in a grid of age by placement from the touch.
 
-    Both sides share the grid, so the two panels compare cell for cell.
-    ``age_edges`` and ``distance_edges`` are the cell edges in seconds and
-    bps, evenly spaced on a log scale.  ``bid_counts``, ``ask_counts`` and
-    ``counts`` (both sides together) are the counts, one row per distance
-    cell and one column per age cell, ``NaN`` where a cell holds no order.
-    ``count_range`` is the smallest and largest count of any cell of the
-    three grids, the range the colours span.  An order with an age or a
-    distance of zero has no place on a log axis and is not counted.  All are
-    ``None`` when no order is left to count.
+    Both sides share the grid, so the two panels compare cell for cell.  The
+    orders carry ``age_steps`` (the age in clock steps of *step_s* seconds)
+    and ``ticks_from_touch`` (the placement in ticks of about *tick_bps*
+    basis points each).  Every cell holds whole steps: see
+    :func:`_age_axis` and :func:`_distance_axis`.
+
+    ``age_edges`` are the column edges in seconds, for a log axis, and
+    ``distance_edges`` the row edges, for a plain axis.  ``age_ticks``,
+    ``age_tick_labels``, ``distance_ticks`` and ``distance_tick_labels`` are
+    the ticks of each axis; the tick of the first age column reads "<" and
+    the clock step when that column holds the ages under one clock step.
+    ``age_cells`` and ``distance_cells`` name each column and row.
+    ``touch_band`` is the two edges of the row of orders placed at the
+    touch, and ``distance_label`` the title of the placement axis.
+    ``bid_counts``, ``ask_counts`` and ``counts`` (both sides together) are
+    the counts, one row per placement cell and one column per age cell,
+    ``NaN`` where a cell holds no order.  ``count_range`` is the smallest and
+    largest count of any cell of the three grids, the range the colours
+    span.  All are ``None`` when no order is left to count.
     """
-    empty: dict[str, Any] = {
-        "age_edges": None,
-        "distance_edges": None,
-        "bid_counts": None,
-        "ask_counts": None,
-        "counts": None,
-        "count_range": None,
-    }
-
-    def on_log_axes(side: pd.DataFrame) -> pd.DataFrame:
-        return side[(side["age_s"] > 0) & (side["distance_from_touch"] > 0)]
-
-    bids, asks = on_log_axes(bids), on_log_axes(asks)
+    keys = (
+        "age_edges",
+        "distance_edges",
+        "age_ticks",
+        "age_tick_labels",
+        "distance_ticks",
+        "distance_tick_labels",
+        "age_cells",
+        "distance_cells",
+        "touch_band",
+        "distance_label",
+        "bid_counts",
+        "ask_counts",
+        "counts",
+        "count_range",
+    )
     both = pd.concat([bids, asks], ignore_index=True)
     if both.empty:
-        return empty
+        return dict.fromkeys(keys)
 
-    def log_edges(values: pd.Series) -> np.ndarray:
-        logs = np.log10(values.to_numpy(dtype=float))
-        lo, hi = float(logs.min()), float(logs.max())
-        if not hi > lo:
-            lo, hi = lo - 0.5, hi + 0.5
-        return np.linspace(lo, hi, bins + 1)
+    age = _age_axis(both["age_steps"].to_numpy(dtype=np.int64), step_s, bins)
+    distance = _distance_axis(
+        both["ticks_from_touch"].to_numpy(dtype=np.int64), tick_bps, bins
+    )
+    n_rows, n_columns = len(distance["cells"]), len(age["cells"])
+    is_bid = np.arange(len(both)) < len(bids)
 
-    age_edges = log_edges(both["age_s"])
-    distance_edges = log_edges(both["distance_from_touch"])
+    def grid(mask: np.ndarray) -> np.ndarray:
+        """The counts of the orders in *mask*, placement rows by age columns."""
+        cell = distance["row"][mask] * n_columns + age["column"][mask]
+        counts = np.bincount(cell, minlength=n_rows * n_columns)
+        return counts.reshape(n_rows, n_columns).astype(float)
 
-    def grid(side: pd.DataFrame) -> np.ndarray:
-        """The counts of *side*, distance cells as rows by age cells as columns."""
-        counts, _, _ = np.histogram2d(
-            np.log10(side["age_s"].to_numpy(dtype=float)),
-            np.log10(side["distance_from_touch"].to_numpy(dtype=float)),
-            bins=[age_edges, distance_edges],
-        )
-        return counts.T
-
-    bid, ask = grid(bids), grid(asks)
+    bid, ask = grid(is_bid), grid(~is_bid)
     total = bid + ask
     return {
-        "age_edges": 10.0**age_edges,
-        "distance_edges": 10.0**distance_edges,
+        "age_edges": age["edges"],
+        "distance_edges": distance["edges"],
+        "age_ticks": age["ticks"],
+        "age_tick_labels": age["tick_labels"],
+        "distance_ticks": distance["ticks"],
+        "distance_tick_labels": distance["tick_labels"],
+        "age_cells": age["cells"],
+        "distance_cells": distance["cells"],
+        "touch_band": distance["touch_band"],
+        "distance_label": (
+            "Placed from the touch (bps, log each way)\n"
+            "+ inside the spread, − behind the touch; "
+            f"1 tick ≈ {_plain_number(tick_bps, 2)} bps"
+        ),
         "bid_counts": np.where(bid == 0, np.nan, bid),
         "ask_counts": np.where(ask == 0, np.nan, ask),
         "counts": np.where(total == 0, np.nan, total),
@@ -4548,6 +4895,7 @@ def prepare_events_histogram_data(
     price_from: float | None = None,
     price_to: float | None = None,
     *,
+    tick_size: float | None = None,
     level: Level | str | None = _UNSET,
 ) -> dict[str, Any]:
     """Prepare data for an events price/volume histogram.
@@ -4559,10 +4907,24 @@ def prepare_events_histogram_data(
     same one the depth heatmap uses) to keep the near-touch distribution legible.
 
     The events are binned here, for every backend: ``edges`` are the bin
-    edges (of width *bw*, or a width chosen from the data when *bw* is
-    ``None``; see :func:`histogram_edges`), and ``bid_counts`` and
-    ``ask_counts`` the events of each side per bin, ``None`` for a side with
-    no events.  ``edges`` is ``None`` when no event is left.
+    edges, and ``bid_counts`` and ``ask_counts`` the events of each side per
+    bin, ``None`` for a side with no events.  ``edges`` is ``None`` when no
+    event is left.
+
+    Prices come in whole ticks, so a price bin holds a whole number of
+    ticks and its edges lie half a tick outside its lowest and highest
+    price: a bin of one tick is centred on its price, and no bin lies below
+    zero.  The tick is *tick_size*, or with ``None`` one for integer ticks,
+    the ``tick_size`` on the ``attrs`` of *events* for display prices, or
+    without one the smallest gap between two prices.  A bin is as many ticks
+    as come nearest to *bw*, and at least one; with *bw* ``None`` the bins
+    are the fewest ticks that keep the face to 100 bins.  Volumes are binned
+    at width *bw*, or a width chosen from the data when *bw* is ``None``;
+    see :func:`histogram_edges`.
+
+    ``x_range`` is the range of the value axis: the bins with a little room
+    on each side, widened to at least ten bin widths so that a single bin is
+    drawn as a bar with room around it, and never below zero.
     """
     resolve_level("events_histogram", level)
     if val not in ("volume", "price"):
@@ -4576,15 +4938,35 @@ def prepare_events_histogram_data(
     if price_to is not None:
         filtered = filtered[filtered["price"] <= price_to]
     edges = None
+    x_range = None
     counts: dict[str, np.ndarray | None] = {"bid": None, "ask": None}
     if not filtered.empty:
-        edges = histogram_edges(filtered[val].to_numpy(dtype=float), bw)
+        values = filtered[val].to_numpy(dtype=float)
+        if val == "price":
+            tick = (
+                float(tick_size)
+                if tick_size is not None
+                else _price_tick(events, filtered[val].to_numpy())
+            )
+            edges, index = _whole_tick_bins(values, tick, bw)
+        else:
+            edges = histogram_edges(values, bw)
+            if values.min() >= 0:
+                edges[0] = max(edges[0], 0.0)
+            index = np.clip(
+                np.searchsorted(edges, values, side="right") - 1, 0, len(edges) - 2
+            )
         for direction in counts:
-            side = filtered.loc[filtered["direction"] == direction, val]
-            if len(side):
-                counts[direction], _ = np.histogram(
-                    side.to_numpy(dtype=float), bins=edges
-                )
+            side = (filtered["direction"] == direction).to_numpy()
+            if side.any():
+                counts[direction] = np.bincount(index[side], minlength=len(edges) - 1)
+        width = float(np.diff(edges).max())
+        reach = float(edges[-1] - edges[0])
+        spare = max(0.02 * reach, (10 * width - reach) / 2)
+        low = float(edges[0]) - spare
+        if values.min() >= 0:
+            low = max(low, 0.0)
+        x_range = (low, float(edges[-1]) + spare)
     return {
         "events": filtered,
         "val": val,
@@ -4592,7 +4974,34 @@ def prepare_events_histogram_data(
         "edges": edges,
         "bid_counts": counts["bid"],
         "ask_counts": counts["ask"],
+        "x_range": x_range,
     }
+
+
+def _whole_tick_bins(
+    prices: np.ndarray, tick: float, bw: float | None, max_bins: int = 100
+) -> tuple[np.ndarray, np.ndarray]:
+    """Bins of whole ticks for *prices*: the bin edges and the bin of each price.
+
+    A bin holds as many ticks as come nearest to *bw*, and at least one; with
+    *bw* ``None``, or when that would make more than ten times *max_bins*
+    bins, the fewest ticks that keep the bins to *max_bins*.  The first edge
+    lies half a tick below the lowest price and the last half a tick above
+    the highest price of the last bin, so a bin of one tick is centred on its
+    price.  An edge that would lie below zero is drawn at zero.
+    """
+    ticks = np.rint(prices / tick).astype(np.int64)
+    lowest = int(ticks.min())
+    span = int(ticks.max()) - lowest + 1
+    fewest = -(-span // max_bins)
+    per_bin = fewest
+    if bw is not None and bw > 0:
+        per_bin = max(1, round(bw / tick), -(-span // (10 * max_bins)))
+    count = -(-span // per_bin)
+    edges = (lowest - 0.5 + per_bin * np.arange(count + 1)) * tick
+    if lowest >= 0:
+        edges[0] = max(edges[0], 0.0)
+    return edges, (ticks - lowest) // per_bin
 
 
 MIN_TRADES = 10
