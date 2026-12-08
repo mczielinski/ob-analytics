@@ -449,11 +449,11 @@ def _set_title(ax: Axes, title: str, notice: str | None, pal: Palette) -> None:
 def _draw_depth_image(ax: Axes, data: dict) -> None:
     """Draw the payload's depth ``image``, colored by volume, with its colorbar.
 
-    The colours, the colorbar ticks and the faint cells come from the
-    payload's ``col_bias``, ``color_limits`` and ``faint_below``, as on the
-    other backends; a cell with no volume is clear.  Each cell is drawn as
-    one flat block: smoothing would blur a book of a few price levels into
-    a gradient.
+    The colours and the colorbar's ticks and title come from the payload's
+    ``col_bias``, ``color_limits`` and ``size_label``, as on the other
+    backends.  A cell with volume is solid and a cell with none is clear.
+    Each cell is drawn as one flat block: smoothing would blur a book of a
+    few price levels into a gradient.
     """
     raster = data["image"]
     cmap = plt.get_cmap("viridis")
@@ -463,7 +463,7 @@ def _draw_depth_image(ax: Axes, data: dict) -> None:
             grid, data["col_bias"], limits=data["color_limits"]
         )
         rgba = cmap(color_t)
-        rgba[..., -1] = level_alpha(grid, data["faint_below"])
+        rgba[..., -1] = level_alpha(grid)
         step = raster["price_step"]
         bottom = raster["price0"] - step / 2
         t0, t1 = mdates.date2num([raster["t0"], raster["t1"]])
@@ -482,7 +482,8 @@ def _draw_depth_image(ax: Axes, data: dict) -> None:
     sm.set_array([])
     cbar = plt.colorbar(sm, ax=ax)
     cbar.set_ticks(tickvals, labels=ticktext)
-    cbar.set_label("Volume")
+    cbar.ax.minorticks_off()
+    cbar.set_label(data["size_label"])
 
 
 @renders("depth_heatmap", L2)
@@ -490,7 +491,12 @@ def _draw_depth_image(ax: Axes, data: dict) -> None:
 def mpl_depth_heatmap(
     data: dict, ax: Axes | None = None, *, theme: PlotTheme = DEFAULT_THEME
 ) -> Figure:
-    """Render the price-level depth heatmap."""
+    """Render the price-level depth heatmap.
+
+    On a figure of its own the legend sits under the time axis, clear of
+    the levels.  On an *ax* the caller passes, the legend stays inside the
+    axes, because the space under them belongs to the caller's layout.
+    """
     pal = theme.palette
     depth = data["depth"]
     spread = data["spread"]
@@ -500,13 +506,11 @@ def mpl_depth_heatmap(
     own_figure = ax is None
     fig, ax = _create_axes(ax, figsize=(12, 7))
 
-    # The depth heatmap reads best on a neutral background: a gray facecolor so
-    # the bright cells and the white midprice line pop, with a white y-grid
-    # (price guides) behind the cells. Other faces keep the default white theme.
-    ax.set_facecolor("#a9a9a9")
+    # The depth heatmap draws on the theme's own background with no grid: a
+    # blank cell means no resting size, and a grid line across it would read
+    # as a thin level. Other faces keep the theme's grid.
     ax.set_axisbelow(True)
     ax.grid(False)
-    ax.grid(True, axis="y", color="white", linewidth=0.8, alpha=0.7)
 
     # An empty book still draws the midprice and trades; the notice under the
     # title says why there are no levels.
@@ -519,9 +523,9 @@ def mpl_depth_heatmap(
             ax.plot(
                 spread_x,
                 spread["midprice"],
-                color="white",
-                linewidth=1.8,
-                zorder=6,
+                color=pal.price_line,
+                linewidth=0.9,
+                zorder=4,
                 label="Midprice",
                 drawstyle="steps-post",
             )
@@ -553,10 +557,10 @@ def mpl_depth_heatmap(
             ax.scatter(
                 mdates.date2num(sells["timestamp"]),
                 sells["price"],
-                s=50,
+                s=36,
                 facecolors="none",
                 edgecolors=pal.sell,
-                linewidths=1.5,
+                linewidths=1.2,
                 zorder=5,
                 marker="v",
                 label="Sell Trades",
@@ -565,10 +569,10 @@ def mpl_depth_heatmap(
             ax.scatter(
                 mdates.date2num(buys["timestamp"]),
                 buys["price"],
-                s=50,
+                s=36,
                 facecolors="none",
                 edgecolors=pal.buy,
-                linewidths=1.5,
+                linewidths=1.2,
                 zorder=5,
                 marker="^",
                 label="Buy Trades",
@@ -587,7 +591,7 @@ def mpl_depth_heatmap(
     ax.set_xlabel("Time")
     ax.set_ylabel("Limit Price")
     notice = data.get("notice") or (NO_DEPTH_NOTICE if depth.empty else None)
-    _set_title(ax, "Price Levels Over Time", notice, pal)
+    _set_title(ax, "Depth Heatmap", notice, pal)
 
     y_range = data.get("y_range")
     if y_range is not None:
@@ -605,10 +609,23 @@ def mpl_depth_heatmap(
     if drew_hidden:
         for h in _hidden_trade_legend_handles(hidden_trades_df, pal):
             by_label[h.get_label()] = h
-    ax.legend(by_label.values(), by_label.keys())
-
+    if data["image"] is not None:
+        by_label[data["blank_label"]] = Patch(
+            facecolor=ax.get_facecolor(), edgecolor=pal.label, linewidth=0.8
+        )
     if own_figure:
+        ax.legend(
+            by_label.values(),
+            by_label.keys(),
+            loc="upper center",
+            bbox_to_anchor=(0.5, -0.13),
+            ncol=4,
+            frameon=False,
+            borderaxespad=0.0,
+        )
         fig.tight_layout()
+    else:
+        ax.legend(by_label.values(), by_label.keys())
     return fig
 
 
@@ -1436,39 +1453,53 @@ def _mpl_l1_card(data: dict, ax: Axes | None, theme: PlotTheme) -> Figure:
 def mpl_book_signals(
     data: dict, ax: Axes | None = None, *, theme: PlotTheme = DEFAULT_THEME
 ) -> Figure:
-    """Predictive touch signals: micro-price vs mid, with an OBI strip.
+    """Predictive touch signals: micro-price vs mid, over an OBI panel.
 
-    Price lines (micro-price vs mid, over the spread ribbon) sit on the primary
-    axis; the order-book-imbalance strip -- touch OBI as a green/red stepped
-    fill, the cumulative-depth OBI as a line -- sits on a twin ``[-1, +1]`` axis
-    behind them.
+    The upper panel holds the prices: the spread as a band between the best
+    bid and the best ask, the mid as a dotted line and the micro-price as a
+    solid line.  Its axis is the payload's ``y_axis``; a triangle at its top
+    or bottom edge marks each time in ``past_axis``, where a quote lies
+    outside it.
+
+    The lower panel holds the order book imbalance (OBI) from -1 to +1 on
+    the same time axis: the touch OBI as a stepped fill from zero, in the
+    buy colour above zero and the sell colour below, and the OBI over
+    several levels as a line.  The panel is cut from the bottom of *ax*.
+    Both legends sit right of the panels, off the data.
     """
+    from matplotlib.legend_handler import HandlerTuple
+    from mpl_toolkits.axes_grid1 import make_axes_locatable
+
     pal = theme.palette
     own_figure = ax is None
-    fig, ax = _create_axes(ax, figsize=(11, 6))
+    fig, ax = _create_axes(ax, figsize=(12, 6.5))
+    obi_ax = make_axes_locatable(ax).append_axes(
+        "bottom", size="42%", pad=0.18, sharex=ax
+    )
     x = mdates.date2num(data["timestamp"])
 
-    # OBI strip on a twin axis, drawn first so the price lines sit above it.
-    ax2 = ax.twinx()
+    # OBI panel: the touch OBI as fills from zero, the depth OBI as a line.
     strip = data["obi_strip"]
     x_strip = mdates.date2num(strip["timestamp"])
+    strip_label = strip.get("label", "OBI, best quotes")
     for part, color in ((strip["above"], pal.buy), (strip["below"], pal.sell)):
-        ax2.fill_between(x_strip, part, 0.0, step="post", color=color, alpha=0.3, lw=0)
-    ax2.plot(
+        obi_ax.fill_between(
+            x_strip, part, 0.0, step="post", color=color, alpha=0.3, lw=0
+        )
+    (depth_line,) = obi_ax.step(
         x,
         data["obi_depth"],
+        where="post",
         color=pal.imbalance,
-        linewidth=1.2,
-        alpha=0.9,
-        label=f"OBI (depth x{data['levels']})",
+        linewidth=1.0,
+        label=f"OBI, {data['levels']} levels",
     )
-    ax2.axhline(y=0, color=pal.rule, linewidth=0.6, alpha=0.5)
-    ax2.set_ylim(-1.05, 1.05)
-    ax2.set_ylabel("OBI")
+    obi_ax.axhline(y=0, color=pal.rule, linewidth=0.6)
+    obi_ax.set_ylim(-1.05, 1.05)
+    obi_ax.set_yticks([-1.0, -0.5, 0.0, 0.5, 1.0])
+    obi_ax.set_ylabel("OBI")
 
-    # Lift the price axis above the strip so its lines are not hidden.
-    ax.set_zorder(ax2.get_zorder() + 1)
-    ax.patch.set_visible(False)
+    # Price panel: the spread band under the mid and the micro-price.
     ax.fill_between(
         x,
         data["best_bid_price"],
@@ -1476,7 +1507,7 @@ def mpl_book_signals(
         step="post",
         color=pal.spread_fill,
         alpha=0.20,
-        label="spread",
+        label="spread (best bid to best ask)",
     )
     ax.step(
         x,
@@ -1497,17 +1528,48 @@ def mpl_book_signals(
         label="micro-price",
     )
 
-    format_time_axis(ax)
-    y_range = data.get("y_range")
-    if y_range is not None:
-        ax.set_ylim(y_range)
-    ax.set_xlabel("Time")
-    ax.set_ylabel("Price")
-    ax.set_title("Book signals — micro-price vs mid, with OBI strip")
+    y_axis = data.get("y_axis") or data.get("y_range")
+    if y_axis is not None:
+        ax.set_ylim(y_axis)
+    past = data.get("past_axis") or {}
+    marked = False
+    for side, edge, marker in (("above", 1.0, "^"), ("below", 0.0, "v")):
+        times = past.get(side)
+        if times is None or not len(times):
+            continue
+        ax.plot(
+            mdates.date2num(times),
+            np.full(len(times), edge),
+            transform=ax.get_xaxis_transform(),
+            linestyle="none",
+            marker=marker,
+            markersize=5,
+            color=pal.reference_line,
+            clip_on=False,
+            label=None if marked else "quote past the axis",
+        )
+        marked = True
 
-    handles_l, labels_l = ax.get_legend_handles_labels()
-    handles_r, labels_r = ax2.get_legend_handles_labels()
-    ax.legend(handles_l + handles_r, labels_l + labels_r, loc="upper right", fontsize=9)
+    ax.tick_params(axis="x", labelbottom=False)
+    format_time_axis(obi_ax)
+    obi_ax.set_xlabel("Time")
+    ax.set_ylabel("Price")
+    ax.set_title("Book signals — micro-price vs mid, and order book imbalance (OBI)")
+
+    outside = {
+        "loc": "upper left",
+        "bbox_to_anchor": (1.01, 1.0),
+        "borderaxespad": 0,
+        "fontsize": 9,
+    }
+    ax.legend(**outside)
+    swatches = tuple(Patch(color=c, alpha=0.3, lw=0) for c in (pal.buy, pal.sell))
+    obi_ax.legend(
+        [swatches, depth_line],
+        [strip_label, depth_line.get_label()],
+        handler_map={tuple: HandlerTuple(ndivide=None, pad=0)},
+        **outside,
+    )
     if own_figure:
         fig.tight_layout()
     return fig

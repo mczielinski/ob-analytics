@@ -10,6 +10,10 @@ decided: "2026-11-30 (#581)"
 every value the heatmap's colours and opacity depend on. The three renderers
 read these values and compute none of their own.
 
+`adr/0011-depth-heatmap-colour-scale.md` replaces decision 3 below (no size
+is drawn faint any more) and changes the colour range of decision 2. The rest
+of this record stands.
+
 ## Context
 
 Before this change the heatmap was three different pictures:

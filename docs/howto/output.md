@@ -159,20 +159,20 @@ from ob_analytics import Pipeline, sample_csv_path
 
 result = Pipeline().run(sample_csv_path())
 
-# col_bias is a power-law gamma: 1.0 (default) is linear so high-volume walls
-# stand out; 0.1 brightens thin levels to expose near-touch structure in
-# heavy-tailed books; <= 0 selects a log scale.
+# col_bias picks the colour scale: <= 0 (default) is a log scale; 1.0 is
+# linear from zero, so only high-volume walls stand out; a value between,
+# such as 0.1, is a power law that brightens thin levels.
 fig = result.plot("depth_heatmap", backend="plotly", col_bias=0.1)
 fig.show()
 fig.write_html("depth.html")
 ```
 
 `backend="bokeh"` (with the `[bokeh]` extra: `pip install "ob-analytics[bokeh]"`)
-renders sixteen concepts the same way: `trade_tape`, `depth_heatmap`,
+renders seventeen concepts the same way: `trade_tape`, `depth_heatmap`,
 `book_snapshot`, `depth_chart`, `order_outcome`, `trade_size`,
 `volume_profile`, `cumulative_signed_volume`, `spread`, `book_shape`,
 `cost_to_trade`, `event_rate`, `order_lifetime`, `data_quality`,
-`mid_response` and `time_of_day`. The result is an
+`mid_response`, `time_of_day` and `book_signals`. The result is an
 interactive figure to save as HTML or put in a Bokeh or Panel page. It is
 drawn once and does not update as new data arrives:
 

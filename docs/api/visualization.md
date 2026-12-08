@@ -33,12 +33,13 @@ fig = plot("trade_tape", level="L2", **prepare.trade_tape(result.trades, level="
 `backend="matplotlib"` (default) returns a Matplotlib figure;
 `backend="plotly"` returns an interactive Plotly figure (requires
 `pip install ob-analytics[interactive]`); `backend="bokeh"` returns a Bokeh
-figure (requires `pip install ob-analytics[bokeh]`) for sixteen concepts:
+figure (requires `pip install ob-analytics[bokeh]`) for seventeen concepts:
 `trade_tape`, `depth_heatmap`, `book_snapshot`, `depth_chart`,
 `order_outcome`, `trade_size`, `volume_profile`,
 `cumulative_signed_volume`, `spread`, `book_shape`, `cost_to_trade`,
-`event_rate`, `order_lifetime`, `data_quality`, `mid_response` and
-`time_of_day` (a grid of one figure per measure). A Bokeh figure is drawn once
+`event_rate`, `order_lifetime`, `data_quality`, `mid_response`,
+`time_of_day` (a grid of one figure per measure) and `book_signals` (a grid
+of two panels). A Bokeh figure is drawn once
 and does not update as new data arrives. Renderers never call `plt.show()`.
 
 Every concept declares a resolution **level** — `Level.L2` (Market-By-Price

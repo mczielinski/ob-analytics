@@ -10,9 +10,9 @@ it in a frame on the gallery page.
 The backend draws ``trade_tape``, ``depth_heatmap``, ``book_snapshot``,
 ``depth_chart``, ``order_outcome``, ``trade_size``, ``volume_profile``,
 ``cumulative_signed_volume``, ``spread``, ``book_shape``, ``cost_to_trade``,
-``event_rate``, ``order_lifetime``, ``data_quality``, ``mid_response`` and
-``time_of_day``, at each level the other backends draw them.  ``time_of_day`` returns a Bokeh
-grid of one figure per measure.  Every other concept is drawn by the Matplotlib default or the
+``event_rate``, ``order_lifetime``, ``data_quality``, ``mid_response``,
+``time_of_day`` and ``book_signals``, at each level the other backends draw them.  ``time_of_day`` returns a Bokeh
+grid of one figure per measure and ``book_signals`` a grid of two panels.  Every other concept is drawn by the Matplotlib default or the
 Plotly backend.
 
 Install via ``pip install ob-analytics[bokeh]``.
@@ -747,6 +747,145 @@ def bokeh_event_rate(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     return fig
 
 
+@renders("book_signals", None)
+def bokeh_book_signals(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
+    """Predictive touch signals: micro-price vs mid, over an OBI panel.
+
+    The upper panel holds the prices: the spread as a band between the best
+    bid and the best ask, the mid as a dotted line and the micro-price as a
+    solid line.  Its axis is the payload's ``y_axis``; a triangle at its top
+    or bottom edge marks each time in ``past_axis``, where a quote lies
+    outside it.
+
+    The lower panel holds the order book imbalance (OBI) from -1 to +1:
+    the touch OBI as stepped fills from zero, from the payload's
+    ``obi_strip``, and the OBI over several levels as a line.  The panels
+    are stacked in a Bokeh grid of one column, with one toolbar, and share
+    the time axis.  Each legend sits right of its panel.
+    """
+    pal = theme.palette
+    bpl = _import_bokeh()
+    from bokeh.layouts import gridplot
+    from bokeh.models import Legend, Range1d, Span
+
+    from ob_analytics.visualization._data import stepped_band
+
+    price = _base_figure(
+        bpl,
+        theme,
+        title="Book signals — micro-price vs mid, and order book imbalance (OBI)",
+        y_axis_label="Price",
+        height=380,
+    )
+    obi = _base_figure(
+        bpl,
+        theme,
+        x_axis_label="Time",
+        y_axis_label="OBI",
+        x_range=price.x_range,
+        y_range=Range1d(start=-1.05, end=1.05),
+        height=240,
+    )
+    x = data["timestamp"]
+
+    band_x, band_y = stepped_band(x, data["best_bid_price"], data["best_ask_price"])
+    price_items = [
+        (
+            "spread (best bid to best ask)",
+            [
+                price.patch(
+                    x=band_x,
+                    y=band_y,
+                    line_width=0,
+                    fill_color=pal.spread_fill,
+                    fill_alpha=0.2,
+                )
+            ],
+        ),
+        (
+            "mid",
+            [
+                price.step(
+                    x=x,
+                    y=data["mid"],
+                    mode="after",
+                    line_color=pal.reference_line,
+                    line_dash="dotted",
+                    line_width=1,
+                )
+            ],
+        ),
+        (
+            "micro-price",
+            [
+                price.step(
+                    x=x,
+                    y=data["microprice"],
+                    mode="after",
+                    line_color=pal.price_line,
+                    line_width=1.6,
+                )
+            ],
+        ),
+    ]
+    y_axis = data.get("y_axis") or data.get("y_range")
+    _apply_y_range(price, y_axis)
+    past = data.get("past_axis") or {}
+    marks = []
+    for side, edge, marker in (
+        ("above", 1, "triangle"),
+        ("below", 0, "inverted_triangle"),
+    ):
+        times = past.get(side)
+        if y_axis is None or times is None or not len(times):
+            continue
+        marks.append(
+            price.scatter(
+                x=times,
+                y=np.full(len(times), y_axis[edge]),
+                marker=marker,
+                size=9,
+                color=pal.reference_line,
+                level="overlay",
+            )
+        )
+    if marks:
+        price_items.append(("quote past the axis", marks))
+
+    strip = data["obi_strip"]
+    fills = [
+        obi.varea_step(
+            x=strip["timestamp"],
+            y1=0,
+            y2=part,
+            step_mode="after",
+            fill_color=color,
+            fill_alpha=0.3,
+        )
+        for part, color in ((strip["above"], pal.buy), (strip["below"], pal.sell))
+    ]
+    depth_line = obi.step(
+        x=x,
+        y=data["obi_depth"],
+        mode="after",
+        line_color=pal.imbalance,
+        line_width=1.2,
+    )
+    obi.add_layout(Span(location=0, dimension="width", line_color=pal.rule))
+    obi.yaxis.ticker = [-1, -0.5, 0, 0.5, 1]
+    _plain_axis(price.yaxis)
+    price.xaxis.major_label_text_font_size = "0pt"
+
+    fills[0].js_link("visible", fills[1], "visible")
+    obi_items = [
+        (strip.get("label", "OBI, best quotes"), fills[:1]),
+        (f"OBI, {data['levels']} levels", [depth_line]),
+    ]
+    for fig, items in ((price, price_items), (obi, obi_items)):
+        fig.add_layout(Legend(items=items, click_policy="hide"), "right")
+    return gridplot([price, obi], ncols=1, toolbar_location="above")
+
+
 @renders("time_of_day", L2)
 def bokeh_time_of_day(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     """Time-of-day profile: one panel per measure over the hours of the day.
@@ -1139,7 +1278,11 @@ def bokeh_order_outcome_per_order(
 
 @renders("depth_heatmap", L2)
 def bokeh_depth_heatmap(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
-    """Render the price-level depth heatmap."""
+    """Render the price-level depth heatmap.
+
+    The plot has no grid: a blank cell means no resting size, and a grid
+    line across the image would read as a thin level.
+    """
     pal = theme.palette
     bpl = _import_bokeh()
     from bokeh.models import (
@@ -1159,11 +1302,13 @@ def bokeh_depth_heatmap(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     fig = _base_figure(
         bpl,
         theme,
-        title="Price Levels Over Time",
+        title="Depth Heatmap",
         notice=data.get("notice") or (NO_DEPTH_NOTICE if depth.empty else None),
         x_axis_label="Time",
         y_axis_label="Limit Price",
     )
+    fig.xgrid.visible = False
+    fig.ygrid.visible = False
 
     raster = data["image"]
     if raster is not None:
@@ -1177,7 +1322,7 @@ def bokeh_depth_heatmap(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
         )
         rgba = np.empty((*grid.shape, 4), dtype=np.uint8)
         rgba[..., :3] = palette[np.rint(color_t * 255).astype(np.int64)]
-        rgba[..., 3] = np.rint(255 * level_alpha(grid, data["faint_below"]))
+        rgba[..., 3] = np.rint(255 * level_alpha(grid))
         mapper = LinearColorMapper(palette=Viridis256, low=0.0, high=1.0)
         step = raster["price_step"]
         t0 = raster["t0"]
@@ -1196,7 +1341,7 @@ def bokeh_depth_heatmap(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
             fig.add_layout(
                 ColorBar(
                     color_mapper=mapper,
-                    title="Volume",
+                    title=data["size_label"],
                     ticker=FixedTicker(ticks=tickvals),
                     major_label_overrides=dict(zip(tickvals, ticktext, strict=True)),
                     width=8,
@@ -1209,7 +1354,7 @@ def bokeh_depth_heatmap(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
                 tooltips=[
                     ("Time", "$x{%F %T}"),
                     ("Price", "$y{0.00}"),
-                    ("Volume", "@volume{0.0000}"),
+                    ("Size", "@volume{0.0000}"),
                 ],
                 formatters={"$x": "datetime"},
             )
@@ -1222,7 +1367,7 @@ def bokeh_depth_heatmap(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
                 y=spread["midprice"],
                 mode="after",
                 line_color=pal.price_line,
-                line_width=1.5,
+                line_width=1.2,
                 legend_label="Midprice",
             )
     elif spread is not None:
@@ -1275,6 +1420,16 @@ def bokeh_depth_heatmap(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
         fig, data["iceberg_chains"], data.get("iceberg_refills"), pal
     )
     _bokeh_hidden_trades_overlay(fig, data.get("hidden_trades"), pal)
+    if raster is not None:
+        fig.scatter(
+            x=[raster["t0"]],
+            y=[float("nan")],
+            marker="square",
+            size=11,
+            fill_color=fig.background_fill_color or "white",
+            line_color=pal.label,
+            legend_label=data["blank_label"],
+        )
 
     _apply_y_range(fig, data.get("y_range"))
     price_ticks = data["price_ticks"]

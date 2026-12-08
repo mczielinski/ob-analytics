@@ -672,11 +672,11 @@ CONCEPTS: tuple[Concept, ...] = (
             )
         },
         "Depth Heatmap",
-        "Resting liquidity through time: one horizontal line per price level, "
-        "colored by available volume; the pale line is the midprice. "
-        "Triangles mark executions (aggressor side). Gaps mean the level "
-        "emptied. Pass col_bias<1 to brighten thin levels and reveal "
-        "near-touch structure. On a per-order run, diamonds mark suspected "
+        "Resting liquidity through time: one row per price level, colored by "
+        "the size resting there on a log scale; the thin dark line is the "
+        "midprice. Triangles mark executions (aggressor side). A blank cell "
+        "means the level held no size. Pass col_bias=1.0 for a linear scale "
+        "from zero. On a per-order run, diamonds mark suspected "
         "iceberg refills (joined by a line per iceberg) and stars mark trades "
         f"against hidden orders, inside the zoom window. {_HIDDEN_LEVELS_NOTE}",
     ),
@@ -1060,7 +1060,6 @@ CONCEPTS: tuple[Concept, ...] = (
         for key, points in (
             ("time_series", 10_000),
             ("l1_ticker", 40_000),
-            ("book_signals", 100_000),
             ("vpin", 5_000),
             ("trade_imbalance", 10_000),
             ("transaction_costs", 10_000),
@@ -1071,6 +1070,7 @@ CONCEPTS: tuple[Concept, ...] = (
             ("roll_spread", 5_000),
         )
     ),
+    Concept("book_signals", {None: Face(_ALL, points=100_000)}),
     Concept(
         "bars",
         {None: Face(_MPL_PLOTLY, Needs(("trades",)), _bars, points=10_000)},

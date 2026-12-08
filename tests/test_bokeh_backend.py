@@ -59,9 +59,7 @@ class TestBiasedColorField:
         t, tickvals, ticktext = biased_color_norm(
             np.array([1.0, 50.5, 100.0]), col_bias=1.0
         )
-        assert t[0] == pytest.approx(0.0)
-        assert t[-1] == pytest.approx(1.0)
-        assert t[1] == pytest.approx(0.5, abs=1e-6)
+        assert t == pytest.approx([0.01, 0.505, 1.0])
         assert len(tickvals) == len(ticktext)
 
     def test_fractional_bias_brightens_low_volume(self) -> None:

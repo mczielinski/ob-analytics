@@ -331,6 +331,7 @@ def _biased_color_norm(
     n_ticks: int = 5,
     *,
     limits: tuple[float, float] | None = None,
+    title: str = "Resting size",
 ) -> tuple[np.ndarray, dict[str, Any]]:
     """Map volumes to [0, 1] color positions under a power/log bias.
 
@@ -340,7 +341,11 @@ def _biased_color_norm(
     but are labeled in original volume units.
     """
     t, tickvals, ticktext = biased_color_norm(volume, col_bias, n_ticks, limits=limits)
-    bar: dict[str, Any] = {"title": "Volume", "x": 1.02, "len": 0.75}
+    bar: dict[str, Any] = {
+        "title": {"text": title, "side": "right"},
+        "x": 1.02,
+        "len": 0.75,
+    }
     if tickvals:
         bar["tickvals"] = tickvals
         bar["ticktext"] = ticktext
@@ -369,18 +374,19 @@ def _hide_axes(fig: Any) -> None:
 _IMAGE_MIN_HEIGHT = 600
 
 
-def _add_depth_image(fig: Any, go: Any, data: dict) -> None:
+def _add_depth_image(fig: Any, go: Any, data: dict, blank_edge: str) -> None:
     """Draw the payload's depth ``image`` behind the other traces.
 
     One image, not one marker per row, keeps the page small however many
-    rows the book has.  The colours, the colorbar ticks and the faint cells
-    come from the payload's ``col_bias``, ``color_limits`` and
-    ``faint_below``, as on the other backends; a cell with no volume is
-    clear.  Each price row is repeated so the image is at least
+    rows the book has.  The colours and the colorbar's ticks and title come
+    from the payload's ``col_bias``, ``color_limits`` and ``size_label``, as
+    on the other backends.  A cell with volume is solid and a cell with none
+    is clear.  Each price row is repeated so the image is at least
     ``_IMAGE_MIN_HEIGHT`` pixels tall: the browser smooths an image it
     stretches, and would blur a few rows into each other.  An invisible
     trace carries the colorbar and spans the image, so the axes take in
-    the whole image.
+    the whole image.  A second one puts the payload's ``blank_label`` in the
+    legend, beside a swatch of the plot's background.
     """
     from matplotlib import colormaps
     from PIL import Image
@@ -396,10 +402,13 @@ def _add_depth_image(fig: Any, go: Any, data: dict) -> None:
     t0, t1 = raster["t0"], raster["t1"]
 
     color_t, colorbar = _biased_color_norm(
-        grid.ravel(), data["col_bias"], limits=data["color_limits"]
+        grid.ravel(),
+        data["col_bias"],
+        limits=data["color_limits"],
+        title=data["size_label"],
     )
     rgba = colormaps["viridis"](color_t.reshape(grid.shape), bytes=True)
-    rgba[..., 3] = np.rint(255 * level_alpha(grid, data["faint_below"]))
+    rgba[..., 3] = np.rint(255 * level_alpha(grid))
     rgba = np.repeat(rgba[::-1], -(-_IMAGE_MIN_HEIGHT // rows), axis=0)
     fig.add_layout_image(
         source=Image.fromarray(np.ascontiguousarray(rgba), "RGBA"),
@@ -434,11 +443,31 @@ def _add_depth_image(fig: Any, go: Any, data: dict) -> None:
             name="Depth",
         )
     )
+    fig.add_trace(
+        go.Scatter(
+            x=[None],
+            y=[None],
+            mode="markers",
+            marker={
+                "symbol": "square",
+                "size": 11,
+                "color": fig.layout.plot_bgcolor or "white",
+                "line": {"width": 1, "color": blank_edge},
+            },
+            hoverinfo="skip",
+            legendrank=2000,
+            name=data["blank_label"],
+        )
+    )
 
 
 @renders("depth_heatmap", L2)
 def plotly_depth_heatmap(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
-    """Render the price-level depth heatmap: the levels as one image."""
+    """Render the price-level depth heatmap: the levels as one image.
+
+    The plot has no grid: a blank cell means no resting size, and a grid
+    line across the image would read as a thin level.
+    """
     pal = theme.palette
     go = _import_plotly()
     depth = data["depth"]
@@ -447,11 +476,11 @@ def plotly_depth_heatmap(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any
     show_mp = data["show_mp"]
 
     notice = data.get("notice") or (NO_DEPTH_NOTICE if depth.empty else None)
-    fig = _base_figure(go, theme, title="Price Levels Over Time", notice=notice)
+    fig = _base_figure(go, theme, title="Depth Heatmap", notice=notice)
 
     if not depth.empty:
-        _add_depth_image(fig, go, data)
-        fig.update_layout(margin={"l": 60, "r": 90, "t": 50, "b": 50})
+        _add_depth_image(fig, go, data, pal.label)
+        fig.update_layout(margin={"l": 60, "r": 110, "t": 50, "b": 50})
 
     if spread is not None and show_mp:
         if "best_bid_price" in spread and "best_ask_price" in spread:
@@ -460,7 +489,7 @@ def plotly_depth_heatmap(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any
                     x=spread["timestamp"],
                     y=spread["midprice"],
                     mode="lines",
-                    line={"color": pal.price_line, "width": 1.5, "shape": "hv"},
+                    line={"color": pal.price_line, "width": 1.2, "shape": "hv"},
                     name="Midprice",
                 )
             )
@@ -535,8 +564,8 @@ def plotly_depth_heatmap(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any
     )
     _add_hidden_trades_overlay(fig, go, data.get("hidden_trades"), pal)
 
-    fig.update_xaxes(title_text="Time")
-    fig.update_yaxes(title_text="Limit Price")
+    fig.update_xaxes(title_text="Time", showgrid=False)
+    fig.update_yaxes(title_text="Limit Price", showgrid=False)
     fig.update_layout(legend=LEGEND_BELOW)
     _apply_y_range(fig, data.get("y_range"))
     _apply_price_ticks(fig, data["price_ticks"])
@@ -2127,17 +2156,27 @@ def _plotly_l1_card(data: dict, theme: PlotTheme) -> Any:
 
 @renders("book_signals", None)
 def plotly_book_signals(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
-    """Predictive touch signals: micro-price vs mid, with an OBI strip.
+    """Predictive touch signals: micro-price vs mid, over an OBI panel.
 
-    Micro-price vs mid (over the spread ribbon) on the price axis; the
-    order-book-imbalance strip -- touch OBI as green/red stepped fills from the
-    payload's ``obi_strip``, cumulative-depth OBI as a line -- on a twin
-    ``[-1, +1]`` axis behind them.
+    The upper panel holds the prices: the spread as a band between the best
+    bid and the best ask, the mid as a dotted line and the micro-price as a
+    solid line.  Its axis is the payload's ``y_axis``; a triangle at its top
+    or bottom edge marks each time in ``past_axis``, where a quote lies
+    outside it.
+
+    The lower panel holds the order book imbalance (OBI) from -1 to +1 on
+    the same time axis: the touch OBI as stepped fills from zero, from the
+    payload's ``obi_strip``, and the OBI over several levels as a line.
+    The legend sits under the panels.
     """
+    from ob_analytics.visualization._data import stepped_band
+
     pal = theme.palette
     go = _import_plotly()
     fig = _base_figure(
-        go, theme, title="Book signals — micro-price vs mid, with OBI strip"
+        go,
+        theme,
+        title="Book signals — micro-price vs mid, and order book imbalance (OBI)",
     )
     ts = data["timestamp"]
 
@@ -2154,7 +2193,7 @@ def plotly_book_signals(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
                 line={"width": 0, "shape": "hv"},
                 fill="tozeroy",
                 fillcolor=_rgba(color, 0.3),
-                name="OBI (touch)",
+                name=strip.get("label", "OBI, best quotes"),
                 legendgroup="obi",
                 showlegend=shown,
                 yaxis="y2",
@@ -2166,30 +2205,23 @@ def plotly_book_signals(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
             x=ts,
             y=data["obi_depth"],
             mode="lines",
-            line={"color": pal.imbalance, "width": 1.4},
-            name=f"OBI (depth x{data['levels']})",
+            line={"color": pal.imbalance, "width": 1.2, "shape": "hv"},
+            name=f"OBI, {data['levels']} levels",
             yaxis="y2",
         )
     )
 
+    band_x, band_y = stepped_band(ts, data["best_bid_price"], data["best_ask_price"])
     fig.add_trace(
         go.Scatter(
-            x=ts,
-            y=data["best_bid_price"],
+            x=band_x,
+            y=band_y,
             mode="lines",
-            line={"color": pal.bid, "width": 1, "shape": "hv"},
-            name="best bid",
-        )
-    )
-    fig.add_trace(
-        go.Scatter(
-            x=ts,
-            y=data["best_ask_price"],
-            mode="lines",
-            line={"color": pal.ask, "width": 1, "shape": "hv"},
-            fill="tonexty",
-            fillcolor="rgba(154,160,166,0.2)",
-            name="best ask",
+            line={"width": 0},
+            fill="toself",
+            fillcolor=_rgba(pal.spread_fill, 0.2),
+            name="spread (best bid to best ask)",
+            hoverinfo="skip",
         )
     )
     fig.add_trace(
@@ -2216,18 +2248,46 @@ def plotly_book_signals(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
         )
     )
 
-    fig.update_xaxes(title_text="Time")
-    fig.update_yaxes(title_text="Price")
-    _apply_y_range(fig, data.get("y_range"))
+    y_axis = data.get("y_axis") or data.get("y_range")
+    past = data.get("past_axis") or {}
+    shown = True
+    for side, edge, symbol in (
+        ("above", 1, "triangle-up"),
+        ("below", 0, "triangle-down"),
+    ):
+        times = past.get(side)
+        if y_axis is None or times is None or not len(times):
+            continue
+        fig.add_trace(
+            go.Scatter(
+                x=times,
+                y=np.full(len(times), y_axis[edge]),
+                mode="markers",
+                marker={"symbol": symbol, "size": 8, "color": pal.reference_line},
+                cliponaxis=False,
+                name="quote past the axis",
+                legendgroup="past",
+                showlegend=shown,
+                hoverinfo="x+name",
+            )
+        )
+        shown = False
+
     fig.update_layout(
+        xaxis={"title": {"text": "Time"}, "anchor": "y2"},
+        yaxis={"title": {"text": "Price"}, "domain": [0.36, 1.0]},
         yaxis2={
             "title": {"text": "OBI"},
-            "overlaying": "y",
-            "side": "right",
+            "domain": [0.0, 0.3],
             "range": [-1.05, 1.05],
-            "showgrid": False,
+            "tickvals": [-1, -0.5, 0, 0.5, 1],
+            "zeroline": True,
+            "zerolinecolor": pal.rule,
         },
+        legend=LEGEND_BELOW,
     )
+    if y_axis is not None:
+        fig.update_layout(yaxis={"range": list(y_axis)})
     return fig
 
 

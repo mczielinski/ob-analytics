@@ -86,11 +86,9 @@ class TestBiasedColorNorm:
 
     def test_linear_is_proportional(self) -> None:
         t, bar = _biased_color_norm(np.array([1.0, 50.5, 100.0]), col_bias=1.0)
-        assert t[0] == pytest.approx(0.0)
-        assert t[-1] == pytest.approx(1.0)
-        assert t[1] == pytest.approx(0.5, abs=1e-6)
+        assert t == pytest.approx([0.01, 0.505, 1.0])
         # Colorbar ticks live in [0,1] but are labeled in real volume units.
-        assert bar["title"] == "Volume"
+        assert bar["title"]["text"] == "Resting size"
         assert len(bar["tickvals"]) == len(bar["ticktext"])
 
     def test_fractional_bias_brightens_low_volume(self) -> None:
@@ -112,7 +110,7 @@ class TestBiasedColorNorm:
     def test_empty_finite_is_safe(self) -> None:
         t, bar = _biased_color_norm(np.array([np.nan, np.nan]), col_bias=0.1)
         assert np.all(t == 0.0)
-        assert bar["title"] == "Volume"
+        assert bar["title"]["text"] == "Resting size"
 
 
 class TestPlotlyPriceLevels:
@@ -139,7 +137,7 @@ class TestPlotlyPriceLevels:
         depth_trace = next(tr for tr in fig.data if tr.name == "Depth")
         # Color is the normalized ramp (cmax == 1), ticks in real volume.
         assert depth_trace.marker.cmax == 1
-        assert depth_trace.marker.colorbar.title.text == "Volume"
+        assert depth_trace.marker.colorbar.title.text == "Resting size (power scale)"
         assert drawn(fig)["scattergl markers"] == 0
 
     def test_spread_overlays_are_step(self, plot_events: pd.DataFrame) -> None:
