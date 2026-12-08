@@ -427,13 +427,16 @@ class TestPlotCancellationsL3:
         assert ax.collections
         assert all(c.get_rasterized() for c in ax.collections)
 
-    def test_axes_are_log_log(self, sample_cancellation_events):
-        # The latent populations only separate on log-log axes.
+    def test_age_axis_is_log_and_placement_ticks_come_from_the_payload(
+        self, sample_cancellation_events
+    ):
+        # The age axis is log; the payload places the placement rows and ticks.
         data = prepare.cancellations(sample_cancellation_events, level="L3")
         fig = plot("cancellations", Level.L3, **data)
         ax = fig.axes[0]
         assert ax.get_xscale() == "log"
-        assert ax.get_yscale() == "log"
+        assert ax.get_yscale() == "linear"
+        assert list(ax.get_yticks()) == data["distance_ticks"]
 
     def test_distance_is_positive_and_floored(self, sample_cancellation_events):
         # Distance becomes |bps| floored at 0.05 so log axes can show it.

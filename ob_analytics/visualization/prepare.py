@@ -125,7 +125,7 @@ def cancellations(
     """Prepare the cancellations plot, an L3 plot.
 
     ``events``, and optionally ``start_time``, ``end_time``,
-    ``age_floor_s``, ``distance_floor_bps`` and ``distance_cap_bps``.
+    ``age_floor_s``, ``tick_size`` and ``distance_cap_bps``.
     Draws each cancellation by how long the order rested and how far from
     the touch it sat.
     """

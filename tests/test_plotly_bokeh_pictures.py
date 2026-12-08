@@ -186,10 +186,13 @@ def test_cancellations_colour_is_log(specs: dict) -> None:
     assert fig.layout.coloraxis.cmin == 0
 
 
-def test_both_cancellation_panels_have_a_log_distance_axis(specs: dict) -> None:
+def test_both_cancellation_panels_share_the_payload_placement_ticks(
+    specs: dict,
+) -> None:
     fig = _draw(specs, "cancellations", L3, "plotly")
-    assert fig.layout.yaxis.type == "log"
-    assert fig.layout.yaxis2.type == "log"
+    assert "0" in fig.layout.yaxis.ticktext
+    assert fig.layout.yaxis2.ticktext == fig.layout.yaxis.ticktext
+    assert fig.layout.xaxis.type == fig.layout.xaxis2.type == "log"
     assert fig.layout.yaxis2.title.text is None
 
 

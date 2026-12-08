@@ -755,37 +755,19 @@ def mpl_depth_chart_per_order(
     return _mpl_depth_curve(data, ax, theme, per_order=True)
 
 
-def _annotate_cancel_populations(ax: Axes, pal: Palette) -> None:
-    """Faint hints for the three latent populations on a log-log cancel panel."""
-
-    def label(x: float, y: float, text: str) -> None:
-        ax.text(
-            x,
-            y,
-            text,
-            transform=ax.transAxes,
-            color=pal.label,
-            fontstyle="italic",
-            fontsize=9,
-            zorder=5,
-        )
-
-    label(0.03, 0.06, "fleeting / fishing\n(<100ms, at touch)")
-    label(0.40, 0.45, "patient / human\n(seconds, few bps)")
-    label(0.62, 0.88, "deep resting\n(pulled later)")
-
-
 @renders("cancellations", L3)
 @_themed
 def mpl_cancellations_per_order(
     data: dict, ax: Axes | None = None, *, theme: PlotTheme = DEFAULT_THEME
 ) -> Figure:
-    """L3 (MBO) cancellations: per-side log-log *density* of age x distance.
+    """L3 (MBO) cancellations: cancelled orders per side, by age and placement.
 
-    The latent populations span orders of magnitude, so a linear scatter
-    crushes everything against the origin.  Each side gets its own log-log
-    grid of the payload's counts (small multiples, bid | ask) where
-    saturation encodes cancelled orders per cell -- density, not magnitude.
+    Each side gets its own grid of the payload's counts (small multiples,
+    bid | ask), where the shade is the cancelled orders in a cell on a log
+    scale.  The ticks, the cell edges and the axis titles all come from the
+    payload: the age axis is a log axis, and the placement axis runs from
+    behind the touch at the bottom to inside the spread at the top.  Two
+    thin lines set off the row of orders placed at the touch.
     """
     cmap = plt.get_cmap("Blues")
     count_range = data["count_range"]
@@ -794,7 +776,7 @@ def mpl_cancellations_per_order(
         # constrained layout: tight_layout cannot place a colorbar spanning two
         # axes (it warns and mis-sizes), so let the constrained engine do it.
         fig, axes = plt.subplots(
-            1, 2, figsize=(14, 6), sharex=True, sharey=True, layout="constrained"
+            1, 2, figsize=(14, 6.5), sharex=True, sharey=True, layout="constrained"
         )
         panels: list[tuple[Axes, np.ndarray | None, str]] = [
             (axes[0], data["bid_counts"], "bid"),
@@ -809,15 +791,14 @@ def mpl_cancellations_per_order(
     last_mesh = None
     for panel_ax, counts, label in panels:
         panel_ax.set_xscale("log")
-        panel_ax.set_yscale("log")
         if counts is not None and count_range is not None:
             mesh = panel_ax.pcolormesh(
                 data["age_edges"],
                 data["distance_edges"],
                 counts,
                 cmap=cmap,
-                # Log color: the instant-cancel spike is orders of magnitude
-                # denser than the patient/deep populations, which a linear ramp
+                # Log color: the densest cells hold orders of magnitude more
+                # orders than the others, which a linear ramp
                 # washes out entirely.
                 norm=mcolors.LogNorm(*count_range),
                 edgecolors="white",
@@ -825,10 +806,18 @@ def mpl_cancellations_per_order(
             )
             mesh.set_rasterized(True)
             last_mesh = mesh
-            _annotate_cancel_populations(panel_ax, theme.palette)
+            for edge in data["touch_band"]:
+                panel_ax.axhline(edge, color=theme.palette.label, linewidth=0.6)
+            panel_ax.set_xticks(data["age_ticks"], data["age_tick_labels"])
+            panel_ax.xaxis.set_minor_locator(mticker.NullLocator())
+            panel_ax.set_yticks(data["distance_ticks"], data["distance_tick_labels"])
+            panel_ax.set_xlim(data["age_edges"][0], data["age_edges"][-1])
+            panel_ax.set_ylim(data["distance_edges"][0], data["distance_edges"][-1])
         panel_ax.set_title(f"Cancelled {label}")
-        panel_ax.set_xlabel("Age at cancel (s, log)")
-        panel_ax.set_ylabel("Distance from touch (bps, log)")
+        panel_ax.set_xlabel("Age at cancel (log)")
+    panels[0][0].set_ylabel(
+        data.get("distance_label") or "Placed from the touch (bps, log each way)"
+    )
 
     if last_mesh is not None:
         # One panel (the caller's ax) takes a single Axes, not a list: the
@@ -837,7 +826,7 @@ def mpl_cancellations_per_order(
         # constrained engine.
         cbar_ax = panels[0][0] if len(panels) == 1 else [p[0] for p in panels]
         cbar = fig.colorbar(last_mesh, ax=cbar_ax)
-        cbar.set_label("Cancelled orders per bin")
+        cbar.set_label("Cancelled orders per cell")
     # Layout is managed by the constrained engine (ax is None) or the caller
     # (ax provided); tight_layout cannot handle the multi-axes colorbar.
     return fig
@@ -1016,7 +1005,8 @@ def mpl_queue_position_per_order(
     ax.set_xlim(-0.6, len(labels) - 0.4)
     ax.set_yscale("log")
     ax.set_ylim(*data["y_range"])
-    ax.yaxis.set_major_formatter(mticker.FuncFormatter(lambda v, _: f"{v:g} s"))
+    ax.set_yticks(data["y_ticks"], data["y_tick_labels"])
+    ax.yaxis.set_minor_locator(mticker.NullLocator())
     ax.set_xlabel("Rank when the order joined the touch queue (1 = front)")
     ax.set_ylabel("Wait until filled or cancelled (log)")
     _set_title(ax, title, data.get("notice"), pal)
@@ -1558,11 +1548,11 @@ def mpl_volume_profile(
         (profile["buy_volume"], profile["sell_volume"], pal.sell, "sell"),
     ):
         ax.barh(
-            profile["price_low"],
+            profile["price_mid"],
             width,
             height=data["bin_height"],
             left=left,
-            align="edge",
+            align="center",
             alpha=0.8,
             color=color,
             label=label,
@@ -2114,7 +2104,12 @@ def mpl_depth_bands(
 def mpl_events_histogram(
     data: dict, ax: Axes | None = None, *, theme: PlotTheme = DEFAULT_THEME
 ) -> Figure:
-    """Render an events price/volume histogram."""
+    """Render an events price/volume histogram.
+
+    Each side is one outline over the payload's bins, with no fill, so where
+    the bid and the ask outlines cover the same bins neither hides the other
+    and no third colour appears.
+    """
     pal = theme.palette
     val = data["val"]
     edges = data["edges"]
@@ -2133,16 +2128,11 @@ def mpl_events_histogram(
     ):
         if counts is None:
             continue
-        ax.stairs(
-            counts,
-            edges,
-            fill=True,
-            facecolor=mcolors.to_rgba(color, 0.35),
-            edgecolor=color,
-            linewidth=1.2,
-            label=label,
-        )
-    ax.legend(title="direction")
+        ax.stairs(counts, edges, fill=False, color=color, linewidth=1.6, label=label)
+    ax.legend()
+    ax.set_xlim(data["x_range"])
+    ax.set_ylim(bottom=0)
+    ax.ticklabel_format(axis="x", style="plain", useOffset=False)
     ax.set_title(f"Events {val} distribution")
     ax.set_xlabel(val.capitalize())
     ax.set_ylabel("Count")
