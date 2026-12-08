@@ -303,7 +303,9 @@ to rest as a passive order at a price inside the book.
 
 **Cancelled-limit**
 : A limit order that is created and then deleted with its full size, at
-any age. It never fills. Its lifecycle outcome is `cancelled`.
+any age. It never fills. Its lifecycle outcome is `cancelled`, unless the only
+delete is the one a capture wrote when it stopped: that order was still
+open, and its outcome is `resting`.
 
 ## Trades
 

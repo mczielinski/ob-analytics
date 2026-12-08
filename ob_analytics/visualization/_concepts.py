@@ -423,7 +423,7 @@ def _order_outcome(s: Scene) -> Binding:
 
 
 def _event_rate_l2(s: Scene) -> Binding:
-    return _bound(_data.prepare_event_rate_l2_data, depth=s.depth)
+    return _bound(_data.prepare_event_rate_l2_data, depth=s.depth, events=s.events)
 
 
 def _event_rate_l3(s: Scene) -> Binding:
@@ -694,7 +694,9 @@ CONCEPTS: tuple[Concept, ...] = (
         "cell of time and price, from the depth table; darker = busier, and a "
         "removal can be a cancel or a fill. L3: each order is "
         "one lifespan from placement to "
-        "outcome - orange = pulled (cancelled), green = rested/filled. L3 also "
+        "outcome - orange = cancelled, green = filled (in full or in part), "
+        "purple = still resting when the window or the data ended, drawn to "
+        "the end of the window. L3 also "
         "overlays iceberg refills and trades against hidden orders.",
     ),
     Concept(
@@ -771,24 +773,32 @@ CONCEPTS: tuple[Concept, ...] = (
         },
         "Order Outcome",
         "How often orders filled, by how far from the touch they were placed. "
-        "Each bar is one placement-distance bin (in bps; above 0 improved the "
-        "touch), cut so the bins hold about the same number of orders: green "
+        "Each bar is one placement-distance bin (in bps): below 0 the order "
+        "was placed behind the touch, the bar labelled 0 holds the orders "
+        "that joined the touch, and above 0 the order improved it. Green "
         "is the share that filled in full, purple the share that filled in "
-        "part, and the rest were cancelled. The number on each bar is its "
-        "orders; a faded bar holds too few to read a rate from. Orders still "
-        "resting are left out.",
+        "part, and the rest were cancelled. The bins are cut at round "
+        "distances, so they do not hold equal numbers of orders: the number "
+        "on each bar is its orders, and a faded bar holds too few to read a "
+        "rate from. Orders still resting when the data ended are left out, "
+        "and so are the orders a capture closed only because it stopped.",
     ),
     Concept(
         "event_rate",
         {
-            L2: Face(_ALL, Needs(("depth",)), _event_rate_l2, points=5_000),
+            L2: Face(
+                _ALL, Needs(("depth",), uses=("events",)), _event_rate_l2, points=5_000
+            ),
             L3: Face(_ALL, Needs(("events",)), _event_rate_l3, points=5_000),
         },
         "Event Rate",
         "How fast the book changed: events per second through the run, "
         "counted in windows of round length and stacked by kind, so the top "
         "edge is the total. L2: the times a price level gained or lost size, "
-        "from the depth table. L3: orders created, changed and deleted.",
+        "from the depth table. L3: orders created, changed and deleted. The "
+        "opening book and the rows a capture writes for the orders still open "
+        "when it stops are not market activity: they are left out, and the "
+        "subtitle says how many.",
     ),
     Concept(
         "time_of_day",
@@ -826,7 +836,8 @@ CONCEPTS: tuple[Concept, ...] = (
         "lifetime falls in that range. Green = filled (in full or in part), "
         "orange = cancelled. Each outcome's bars add up to 100%, so the few "
         "filled orders compare with the many cancelled ones. Orders still "
-        "resting are left out.",
+        "resting when the data ended are left out, and so are the orders a "
+        "capture closed only because it stopped; the subtitle says how many.",
     ),
     Concept(
         "queue_position",

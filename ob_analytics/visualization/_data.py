@@ -1706,8 +1706,13 @@ def _event_rate_payload(
     end_time: pd.Timestamp | None,
     time_bins: int,
     what: str,
+    left_out: str = "",
 ) -> dict[str, Any]:
-    """The event-rate payload of *changes*, one stacked layer per action in *labels*."""
+    """The event-rate payload of *changes*, one stacked layer per action in *labels*.
+
+    *left_out* is a sentence on the rows the caller removed from *changes*;
+    it is added to the notice.
+    """
     from ob_analytics.analytics import event_rate
 
     start_time, end_time = _default_start_end(changes, start_time, end_time)
@@ -1760,10 +1765,20 @@ def _event_rate_payload(
         notice=(
             f"{len(win):,} {what}, counted per {_duration_text(step)}. "
             f"Median {float(np.median(bottom)):,.0f} a second; busiest "
-            f"{peak:,.0f}."
+            f"{peak:,.0f}.{left_out}"
         ),
     )
     return payload
+
+
+def _capture_edge_note(opening: int, closing: int, what: str) -> str:
+    """The sentence of the event-rate notice on the rows left out, or ``""``."""
+    parts = []
+    if opening:
+        parts.append(f"{opening:,} opening-book {what}")
+    if closing:
+        parts.append(f"{closing:,} closing {what}")
+    return f" Left out: {', '.join(parts)}." if parts else ""
 
 
 def prepare_event_rate_l2_data(
@@ -1772,6 +1787,7 @@ def prepare_event_rate_l2_data(
     start_time: pd.Timestamp | None = None,
     end_time: pd.Timestamp | None = None,
     time_bins: int = EVENT_RATE_BINS,
+    events: pd.DataFrame | None = None,
 ) -> dict[str, Any]:
     """L2 (MBP) event rate: how many times a second the price levels changed size.
 
@@ -1784,6 +1800,13 @@ def prepare_event_rate_l2_data(
     Each window's count is divided by its length in seconds.  Only the
     changes from *start_time* to *end_time* are counted.
 
+    The opening book is not a change, so the depth table's first instant is
+    never counted.  *events* is the per-order events the depth table was
+    built from, when there are any.  The changes at the instants of its
+    opening-book rows and of the rows the capture wrote when it stopped
+    (see :func:`prepare_event_rate_l3_data`) are then left out too, and the
+    notice says how many.
+
     The payload holds ``times`` (each window's start and end, so the face
     draws steps), ``layers`` (one dict per action that happened: ``action``,
     ``label``, ``color``, the palette field it is drawn in, and ``bottom``
@@ -1792,13 +1815,27 @@ def prepare_event_rate_l2_data(
     change in the window, ``too_few`` says so and the face draws that
     message in place of the chart.
     """
+    from ob_analytics._capture_edges import closing_rows, opening_rows
+
+    changes = price_level_changes(depth)
+    left_out = ""
+    if events is not None and not events.empty and not changes.empty:
+        at_edge = [
+            changes["timestamp"].isin(events["timestamp"][rows].unique()).to_numpy()
+            for rows in (opening_rows(events), closing_rows(events))
+        ]
+        left_out = _capture_edge_note(
+            int(at_edge[0].sum()), int((at_edge[1] & ~at_edge[0]).sum()), "changes"
+        )
+        changes = changes[~(at_edge[0] | at_edge[1])]
     return _event_rate_payload(
-        price_level_changes(depth),
+        changes,
         {"created": "size added", "deleted": "size removed"},
         start_time=start_time,
         end_time=end_time,
         time_bins=time_bins,
         what="price-level changes",
+        left_out=left_out,
     )
 
 
@@ -1814,14 +1851,24 @@ def prepare_event_rate_l3_data(
     The events are counted by :func:`~ob_analytics.analytics.event_rate`,
     split by action: orders created, changed and deleted.  The windows and
     the payload are those of :func:`prepare_event_rate_l2_data`.
+
+    Two kinds of rows are not market activity and are left out: the opening
+    book (one ``created`` row per order that was already resting when the
+    data starts) and the ``deleted`` rows a capture writes for the orders
+    still open when it stops.  Both arrive at one instant, thousands at a
+    time.  The notice says how many rows of each kind were left out.
     """
+    from ob_analytics._capture_edges import closing_rows, opening_rows
+
+    opening, closing = opening_rows(events), closing_rows(events)
     return _event_rate_payload(
-        events[["timestamp", "action"]],
+        events.loc[~(opening | closing), ["timestamp", "action"]],
         {"created": "created", "changed": "changed", "deleted": "deleted"},
         start_time=start_time,
         end_time=end_time,
         time_bins=time_bins,
         what="order events",
+        left_out=_capture_edge_note(int(opening.sum()), int(closing.sum()), "rows"),
     )
 
 
@@ -1980,14 +2027,17 @@ def prepare_order_lifetime_data(
     orders whose life (placement to fill or cancel) ended in it.  Orders
     that filled in full or in part count as filled.  Each outcome is drawn
     as its share of all orders of that outcome, so the rare filled orders
-    and the many cancelled ones compare on one axis.
+    and the many cancelled ones compare on one axis.  An order still
+    resting when the data ended has no lifetime yet and is left out; that
+    includes every order a capture closed only because it stopped.
 
     The payload holds ``edges`` (the bin edges in seconds, as drawn: a first
     bin that starts at zero is drawn one bin width below its upper edge,
     since a log axis has no zero), ``filled_share`` and
     ``cancelled_share`` (each bin's share of that outcome's orders, in
     percent), ``n_filled`` and ``n_cancelled`` (the orders of each
-    outcome), ``y_range`` and ``notice``.  With no order whose life ended,
+    outcome), ``n_resting`` (the orders left out because they were still
+    resting), ``y_range`` and ``notice``.  With no order whose life ended,
     ``too_few`` says so and the face draws that message in place of the
     chart.
 
@@ -1997,15 +2047,16 @@ def prepare_order_lifetime_data(
     from ob_analytics.book import outcomes_by_lifetime
 
     resolve_level("order_lifetime", level)
-    bins = outcomes_by_lifetime(
-        _lifecycles_of(events, lifecycles), lifetime_bins=lifetime_bins
-    )
+    life = _lifecycles_of(events, lifecycles)
+    bins = outcomes_by_lifetime(life, lifetime_bins=lifetime_bins)
+    n_resting = int((life["outcome"] == "resting").sum())
     payload: dict[str, Any] = {
         "edges": None,
         "filled_share": None,
         "cancelled_share": None,
         "n_filled": 0,
         "n_cancelled": 0,
+        "n_resting": n_resting,
         "y_range": None,
         "notice": "",
         "too_few": "",
@@ -2025,6 +2076,8 @@ def prepare_order_lifetime_data(
             f"The first bar also holds orders that ended at the instant they "
             f"were placed (lifetime 0, up to {_plain_number(edges[1] * 1e3, 2)} ms)."
         )
+    if n_resting:
+        notice = f"{notice} Left out: {n_resting:,} orders still resting.".strip()
     filled = (bins["n_filled"] + bins["n_partial"]).to_numpy(dtype=np.float64)
     cancelled = bins["n_cancelled"].to_numpy(dtype=np.float64)
     n_filled, n_cancelled = int(filled.sum()), int(cancelled.sum())
@@ -2595,13 +2648,64 @@ MIN_BIN_ORDERS = 30
 needs before its bar is drawn at full strength; a bar of fewer is faded."""
 
 
+_ABOVE_ZERO = float(np.nextafter(0.0, 1.0))
+"""The smallest distance above 0: the upper edge of the bin that holds only 0."""
+
+
 def _distance_label(low: float, high: float) -> str:
-    """The x label of one placement-distance bin, in basis points."""
+    """The x label of one placement-distance bin, in basis points.
+
+    A bin holds distances from *low* up to, but not including, *high*.  The
+    bin that holds only 0 is labelled ``0``, and the bin that starts just
+    above 0 says so.
+    """
+    if low == 0.0 and high == _ABOVE_ZERO:
+        return "0"
+    if low == _ABOVE_ZERO:
+        return "> 0" if np.isinf(high) else f"> 0 to {high:g}"
     if np.isinf(low):
         return f"< {high:g}"
     if np.isinf(high):
         return f"\u2265 {low:g}"
     return f"{low:g} to {high:g}"
+
+
+def _round_cuts(values: np.ndarray, bins: int) -> np.ndarray:
+    """Up to ``bins - 1`` round edges that cut *values* into bins of similar size.
+
+    Each edge is the place where an equal share of *values* would fall,
+    rounded to two significant figures.  Edges that round to the same number
+    merge, and an edge at or beyond the smallest or largest value is dropped,
+    so there can be fewer.
+    """
+    if values.size == 0 or bins < 2:
+        return np.empty(0)
+    cuts = np.quantile(values, np.linspace(0, 1, bins + 1)[1:-1])
+    rounded = np.unique([float(f"{cut:.2g}") for cut in cuts])
+    return rounded[(rounded > values.min()) & (rounded < values.max())]
+
+
+def _distance_edges(distance: np.ndarray, bins: int) -> np.ndarray:
+    """The edges between the placement-distance bins of the order outcome face.
+
+    A distance of exactly 0 (the order joined the touch) gets a bin of its
+    own, so it is never mixed with orders placed behind the touch or with
+    orders that improved it.  The other bins are shared between the two
+    sides of 0 by how many orders each side holds, and cut by
+    :func:`_round_cuts`.
+    """
+    below, above = distance[distance < 0], distance[distance > 0]
+    spare = max(int(bins) - int((distance == 0).any()), 0)
+    sides = int(below.size > 0) + int(above.size > 0)
+    if sides == 2:
+        share = below.size / (below.size + above.size)
+        n_below = min(max(round(spare * share), 1), max(spare - 1, 1))
+        n_above = max(spare - n_below, 1)
+    else:
+        n_below = n_above = max(spare, 1)
+    return np.r_[
+        _round_cuts(below, n_below), 0.0, _ABOVE_ZERO, _round_cuts(above, n_above)
+    ]
 
 
 def prepare_order_outcome_data(
@@ -2623,7 +2727,21 @@ def prepare_order_outcome_data(
     :func:`~ob_analytics.book.fill_rate_by_distance`.  Each bar is one
     distance bin: the share of its orders that filled in full, with the
     share that filled in part stacked on top.  The rest were cancelled.
-    Orders still resting are left out.
+    Orders still resting when the data ended are left out, and so is every
+    order a capture closed only because it stopped: their outcome is not
+    known.
+
+    When *distance_bins* is an int of three or more it is the most bins to
+    draw.  Orders that joined the touch (a distance of exactly 0) get a bar
+    of their own, labelled ``0``.  The other bars are shared between the
+    orders placed behind the touch and those that improved it, by how many
+    orders each side holds.  Their edges are cut where each bar would hold the same
+    number of orders and then rounded to two significant figures, so the
+    bars do not hold equal numbers: many orders share one distance, a
+    whole number of ticks from the touch.  A sequence gives the edges
+    themselves, and an int below three leaves no room for a bar at 0:
+    :func:`~ob_analytics.book.fill_rate_by_distance` takes both as they
+    are.
 
     The payload holds ``bins`` (the
     :func:`~ob_analytics.book.fill_rate_by_distance` table, with ``label``,
@@ -2631,7 +2749,8 @@ def prepare_order_outcome_data(
     percent, and ``thin``, whether the bin holds fewer than *min_bin_orders*
     orders), ``min_bin_orders``, ``touch_at`` (the x position of the bin
     edge at a distance of 0, between two bars, or ``None`` when no edge is
-    at 0), ``notice`` and ``too_few``.  A thin bar is
+    at 0 or the touch has a bar of its own), ``notice`` and ``too_few``.
+    A thin bar is
     drawn faded, and every bar is labelled with its number of orders, so a
     high rate from a few orders is not over-read.  With fewer than
     *min_bin_orders* orders in all, ``too_few`` says so and the face draws
@@ -2646,6 +2765,14 @@ def prepare_order_outcome_data(
     start_time, end_time = _default_start_end(events, start_time, end_time)
     life = _lifecycles_of(events, lifecycles)
     placed = life[(life["placed_ts"] >= start_time) & (life["placed_ts"] <= end_time)]
+    own_touch_bin = False
+    if isinstance(distance_bins, (int, np.integer)) and distance_bins >= 3:
+        own_touch_bin = True
+        ended = placed["outcome"].isin(("filled", "partial", "cancelled"))
+        distance = placed.loc[ended, "aggressiveness_bps"].to_numpy(dtype=np.float64)
+        distance_bins = _distance_edges(
+            distance[np.isfinite(distance)], int(distance_bins)
+        ).tolist()
     bins = fill_rate_by_distance(placed, distance_bins=distance_bins)
     total = int(bins["n_orders"].sum())
     payload: dict[str, Any] = {
@@ -2670,7 +2797,8 @@ def prepare_order_outcome_data(
     bins["partial_pct"] = 100 * bins["partial_rate"]
     bins["thin"] = bins["n_orders"] < min_bin_orders
     at_touch = np.flatnonzero(bins["distance_low"].to_numpy() == 0)
-    payload["touch_at"] = float(at_touch[0]) - 0.5 if at_touch.size else None
+    if at_touch.size and not own_touch_bin:
+        payload["touch_at"] = float(at_touch[0]) - 0.5
     if bins["thin"].any():
         payload["notice"] = (
             f"Faded bars hold fewer than {min_bin_orders} orders, too few to "

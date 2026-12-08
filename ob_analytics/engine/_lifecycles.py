@@ -63,10 +63,12 @@ class OrderLifecycles:
         ``float64`` for one holding float sizes.
     end_ts : numpy.ndarray
         Termination time in int64 nanoseconds, or :data:`~ob_analytics.engine.
-        NAT_NS` while the order is still resting.
+        NAT_NS` while the order is still resting.  An order that only the end
+        of the capture closed is still resting.
     outcome : numpy.ndarray
         :class:`Outcome` codes.  When the classifier set the order types,
-        every ``cancelled-limit`` order has the cancelled outcome.
+        every ``cancelled-limit`` order has the cancelled outcome, except one
+        that only the end of the capture closed: that order is resting.
     """
 
     order_id: np.ndarray
@@ -160,6 +162,11 @@ def order_lifecycles(
     for it (LOBSTER); the ``created`` row itself is excluded from the test so a
     zero-size placement does not terminate itself.
 
+    A row the capture wrote when it stopped (``events.is_closing``) does not
+    end an order.  The capture closes every order still open with a ``deleted``
+    row at its last instant; the venue removed none of them, so an order whose
+    only ending is such a row is still resting.
+
     Parameters
     ----------
     events : OrderEvents
@@ -194,13 +201,13 @@ def order_lifecycles(
 
     # Termination: an explicit delete, or an outstanding size exhausted after
     # placement.  The earliest of the two ends the order.
-    terminal = np.flatnonzero(
-        known
-        & (
-            (events.action == Action.DELETED)
-            | ((events.action != Action.CREATED) & (events.volume <= 0))
-        )
+    ends_order = known & (
+        (events.action == Action.DELETED)
+        | ((events.action != Action.CREATED) & (events.volume <= 0))
     )
+    if events.is_closing is not None:
+        ends_order &= ~events.is_closing.astype(bool)
+    terminal = np.flatnonzero(ends_order)
     end_ts = np.full(n, np.iinfo(np.int64).max, dtype=np.int64)
     np.minimum.at(end_ts, slot[terminal], events.timestamp[terminal])
     terminated = end_ts != np.iinfo(np.int64).max
