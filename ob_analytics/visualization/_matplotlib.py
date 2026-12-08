@@ -767,10 +767,20 @@ def mpl_cancellations_per_order(
     scale.  The ticks, the cell edges and the axis titles all come from the
     payload: the age axis is a log axis, and the placement axis runs from
     behind the touch at the bottom to inside the spread at the top.  Two
-    thin lines set off the row of orders placed at the touch.
+    thin lines set off the row of orders placed at the touch.  In a window,
+    the cursor readout names the cell under the cursor, as the hover text
+    does on Plotly.
     """
     cmap = plt.get_cmap("Blues")
     count_range = data["count_range"]
+    ages, placements = data["age_cells"], data["distance_cells"]
+
+    def cell_under(x: float, y: float) -> str:
+        column = int(np.searchsorted(data["age_edges"], x, side="right")) - 1
+        row = int(np.searchsorted(data["distance_edges"], y, side="right")) - 1
+        if not (0 <= column < len(ages) and 0 <= row < len(placements)):
+            return ""
+        return f"age: {ages[column]}, placed: {placements[row]}"
 
     if ax is None:
         # constrained layout: tight_layout cannot place a colorbar spanning two
@@ -813,6 +823,7 @@ def mpl_cancellations_per_order(
             panel_ax.set_yticks(data["distance_ticks"], data["distance_tick_labels"])
             panel_ax.set_xlim(data["age_edges"][0], data["age_edges"][-1])
             panel_ax.set_ylim(data["distance_edges"][0], data["distance_edges"][-1])
+            panel_ax.format_coord = cell_under
         panel_ax.set_title(f"Cancelled {label}")
         panel_ax.set_xlabel("Age at cancel (log)")
     panels[0][0].set_ylabel(

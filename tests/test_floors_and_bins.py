@@ -334,6 +334,23 @@ class TestCancellationsBackendsAgree:
             )
         assert fig.axes[0].get_ylabel() == data["distance_label"]
 
+    def test_the_matplotlib_cursor_readout_names_the_cell_as_plotly_hover_does(
+        self, data: dict
+    ) -> None:
+        pytest.importorskip("plotly.graph_objects")
+        ax = plot("cancellations", Level.L3, **data).axes[0]
+        hover = plot("cancellations", Level.L3, backend="plotly", **data).data[0].text
+        age_edges, distance_edges = data["age_edges"], data["distance_edges"]
+        for row in range(len(distance_edges) - 1):
+            for column in range(len(age_edges) - 1):
+                x = float(np.sqrt(age_edges[column] * age_edges[column + 1]))
+                y = float((distance_edges[row] + distance_edges[row + 1]) / 2)
+                readout = ax.format_coord(x, y)
+                assert data["age_cells"][column] in readout
+                assert data["distance_cells"][row] in readout
+                assert data["distance_cells"][row] in hover[row][column]
+        assert ax.format_coord(float(age_edges[-1]) * 10, 0.0) == ""
+
     def test_plotly_draws_the_same_ticks_edges_and_touch_lines(
         self, data: dict
     ) -> None:
