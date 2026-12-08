@@ -422,11 +422,11 @@ def _set_title(ax: Axes, title: str, notice: str | None, pal: Palette) -> None:
 def _draw_depth_image(ax: Axes, data: dict) -> None:
     """Draw the payload's depth ``image``, colored by volume, with its colorbar.
 
-    The colours, the colorbar ticks and the faint cells come from the
-    payload's ``col_bias``, ``color_limits`` and ``faint_below``, as on the
-    other backends; a cell with no volume is clear.  Each cell is drawn as
-    one flat block: smoothing would blur a book of a few price levels into
-    a gradient.
+    The colours and the colorbar's ticks and title come from the payload's
+    ``col_bias``, ``color_limits`` and ``size_label``, as on the other
+    backends.  A cell with volume is solid and a cell with none is clear.
+    Each cell is drawn as one flat block: smoothing would blur a book of a
+    few price levels into a gradient.
     """
     raster = data["image"]
     cmap = plt.get_cmap("viridis")
@@ -436,7 +436,7 @@ def _draw_depth_image(ax: Axes, data: dict) -> None:
             grid, data["col_bias"], limits=data["color_limits"]
         )
         rgba = cmap(color_t)
-        rgba[..., -1] = level_alpha(grid, data["faint_below"])
+        rgba[..., -1] = level_alpha(grid)
         step = raster["price_step"]
         bottom = raster["price0"] - step / 2
         t0, t1 = mdates.date2num([raster["t0"], raster["t1"]])
@@ -455,7 +455,8 @@ def _draw_depth_image(ax: Axes, data: dict) -> None:
     sm.set_array([])
     cbar = plt.colorbar(sm, ax=ax)
     cbar.set_ticks(tickvals, labels=ticktext)
-    cbar.set_label("Volume")
+    cbar.ax.minorticks_off()
+    cbar.set_label(data["size_label"])
 
 
 @renders("depth_heatmap", L2)
@@ -463,7 +464,12 @@ def _draw_depth_image(ax: Axes, data: dict) -> None:
 def mpl_depth_heatmap(
     data: dict, ax: Axes | None = None, *, theme: PlotTheme = DEFAULT_THEME
 ) -> Figure:
-    """Render the price-level depth heatmap."""
+    """Render the price-level depth heatmap.
+
+    On a figure of its own the legend sits under the time axis, clear of
+    the levels.  On an *ax* the caller passes, the legend stays inside the
+    axes, because the space under them belongs to the caller's layout.
+    """
     pal = theme.palette
     depth = data["depth"]
     spread = data["spread"]
@@ -473,13 +479,11 @@ def mpl_depth_heatmap(
     own_figure = ax is None
     fig, ax = _create_axes(ax, figsize=(12, 7))
 
-    # The depth heatmap reads best on a neutral background: a gray facecolor so
-    # the bright cells and the white midprice line pop, with a white y-grid
-    # (price guides) behind the cells. Other faces keep the default white theme.
-    ax.set_facecolor("#a9a9a9")
+    # The depth heatmap draws on the theme's own background with no grid: a
+    # blank cell means no resting size, and a grid line across it would read
+    # as a thin level. Other faces keep the theme's grid.
     ax.set_axisbelow(True)
     ax.grid(False)
-    ax.grid(True, axis="y", color="white", linewidth=0.8, alpha=0.7)
 
     # An empty book still draws the midprice and trades; the notice under the
     # title says why there are no levels.
@@ -492,9 +496,9 @@ def mpl_depth_heatmap(
             ax.plot(
                 spread_x,
                 spread["midprice"],
-                color="white",
-                linewidth=1.8,
-                zorder=6,
+                color=pal.price_line,
+                linewidth=0.9,
+                zorder=4,
                 label="Midprice",
                 drawstyle="steps-post",
             )
@@ -526,10 +530,10 @@ def mpl_depth_heatmap(
             ax.scatter(
                 mdates.date2num(sells["timestamp"]),
                 sells["price"],
-                s=50,
+                s=36,
                 facecolors="none",
                 edgecolors=pal.sell,
-                linewidths=1.5,
+                linewidths=1.2,
                 zorder=5,
                 marker="v",
                 label="Sell Trades",
@@ -538,10 +542,10 @@ def mpl_depth_heatmap(
             ax.scatter(
                 mdates.date2num(buys["timestamp"]),
                 buys["price"],
-                s=50,
+                s=36,
                 facecolors="none",
                 edgecolors=pal.buy,
-                linewidths=1.5,
+                linewidths=1.2,
                 zorder=5,
                 marker="^",
                 label="Buy Trades",
@@ -560,7 +564,7 @@ def mpl_depth_heatmap(
     ax.set_xlabel("Time")
     ax.set_ylabel("Limit Price")
     notice = data.get("notice") or (NO_DEPTH_NOTICE if depth.empty else None)
-    _set_title(ax, "Price Levels Over Time", notice, pal)
+    _set_title(ax, "Depth Heatmap", notice, pal)
 
     y_range = data.get("y_range")
     if y_range is not None:
@@ -578,10 +582,23 @@ def mpl_depth_heatmap(
     if drew_hidden:
         for h in _hidden_trade_legend_handles(hidden_trades_df, pal):
             by_label[h.get_label()] = h
-    ax.legend(by_label.values(), by_label.keys())
-
+    if data["image"] is not None:
+        by_label[data["blank_label"]] = Patch(
+            facecolor=ax.get_facecolor(), edgecolor=pal.label, linewidth=0.8
+        )
     if own_figure:
+        ax.legend(
+            by_label.values(),
+            by_label.keys(),
+            loc="upper center",
+            bbox_to_anchor=(0.5, -0.13),
+            ncol=4,
+            frameon=False,
+            borderaxespad=0.0,
+        )
         fig.tight_layout()
+    else:
+        ax.legend(by_label.values(), by_label.keys())
     return fig
 
 

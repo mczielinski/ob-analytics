@@ -1236,7 +1236,11 @@ def bokeh_order_outcome_per_order(
 
 @renders("depth_heatmap", L2)
 def bokeh_depth_heatmap(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
-    """Render the price-level depth heatmap."""
+    """Render the price-level depth heatmap.
+
+    The plot has no grid: a blank cell means no resting size, and a grid
+    line across the image would read as a thin level.
+    """
     pal = theme.palette
     bpl = _import_bokeh()
     from bokeh.models import (
@@ -1256,11 +1260,13 @@ def bokeh_depth_heatmap(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     fig = _base_figure(
         bpl,
         theme,
-        title="Price Levels Over Time",
+        title="Depth Heatmap",
         notice=data.get("notice") or (NO_DEPTH_NOTICE if depth.empty else None),
         x_axis_label="Time",
         y_axis_label="Limit Price",
     )
+    fig.xgrid.visible = False
+    fig.ygrid.visible = False
 
     raster = data["image"]
     if raster is not None:
@@ -1274,7 +1280,7 @@ def bokeh_depth_heatmap(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
         )
         rgba = np.empty((*grid.shape, 4), dtype=np.uint8)
         rgba[..., :3] = palette[np.rint(color_t * 255).astype(np.int64)]
-        rgba[..., 3] = np.rint(255 * level_alpha(grid, data["faint_below"]))
+        rgba[..., 3] = np.rint(255 * level_alpha(grid))
         mapper = LinearColorMapper(palette=Viridis256, low=0.0, high=1.0)
         step = raster["price_step"]
         t0 = raster["t0"]
@@ -1293,7 +1299,7 @@ def bokeh_depth_heatmap(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
             fig.add_layout(
                 ColorBar(
                     color_mapper=mapper,
-                    title="Volume",
+                    title=data["size_label"],
                     ticker=FixedTicker(ticks=tickvals),
                     major_label_overrides=dict(zip(tickvals, ticktext, strict=True)),
                     width=8,
@@ -1306,7 +1312,7 @@ def bokeh_depth_heatmap(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
                 tooltips=[
                     ("Time", "$x{%F %T}"),
                     ("Price", "$y{0.00}"),
-                    ("Volume", "@volume{0.0000}"),
+                    ("Size", "@volume{0.0000}"),
                 ],
                 formatters={"$x": "datetime"},
             )
@@ -1319,7 +1325,7 @@ def bokeh_depth_heatmap(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
                 y=spread["midprice"],
                 mode="after",
                 line_color=pal.price_line,
-                line_width=1.5,
+                line_width=1.2,
                 legend_label="Midprice",
             )
     elif spread is not None:
@@ -1372,6 +1378,16 @@ def bokeh_depth_heatmap(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
         fig, data["iceberg_chains"], data.get("iceberg_refills"), pal
     )
     _bokeh_hidden_trades_overlay(fig, data.get("hidden_trades"), pal)
+    if raster is not None:
+        fig.scatter(
+            x=[raster["t0"]],
+            y=[float("nan")],
+            marker="square",
+            size=11,
+            fill_color=fig.background_fill_color or "white",
+            line_color=pal.label,
+            legend_label=data["blank_label"],
+        )
 
     _apply_y_range(fig, data.get("y_range"))
     price_ticks = data["price_ticks"]

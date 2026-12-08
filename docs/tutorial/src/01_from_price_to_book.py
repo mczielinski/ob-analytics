@@ -279,7 +279,7 @@ fig = plot_sample_heatmap(result, col_bias=0.4)
 
 # %% [markdown]
 # Bright bands are heavy standing offers (the crowd's version of Dana's
-# 3-lot); the dark band through the middle is the spread around the mid
+# 3-lot); the blank band through the middle is the spread around the mid
 # — the same dashed line as in the toy frames.
 #
 # **Next:** [L1 → L2 → L3](02_three_resolutions.md) — three resolutions

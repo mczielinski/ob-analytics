@@ -938,40 +938,20 @@ class TestDepthHeatmapColours:
         assert list(colorbar.get_yticks()) == ticks
         assert [t.get_text() for t in colorbar.get_yticklabels()] == labels
 
-    def test_matplotlib_draws_cells_under_faint_below_faint(self, plot_events):
+    def test_matplotlib_draws_every_cell_with_size_solid(self, plot_events):
         data = prepare.depth_heatmap(self._depth(plot_events))
         fig = plot("depth_heatmap", **data)
         (image,) = fig.axes[0].images
         alpha = np.asarray(image.get_array())[..., -1].ravel()
-        assert set(np.round(alpha, 3)) <= {0.0, _data.FAINT_ALPHA, 1.0}
-        assert (alpha == _data.FAINT_ALPHA).any() and (alpha == 1.0).any()
+        assert set(np.round(alpha, 3)) == {0.0, 1.0}
 
     def test_payload_image_is_the_depth_raster(self, plot_events):
         data = prepare.depth_heatmap(self._depth(plot_events))
-        expected = _data.depth_raster(data["depth"])
+        expected = _data.depth_raster(
+            data["depth"], price_step=data["image"]["price_step"]
+        )
         assert expected is not None
         np.testing.assert_array_equal(data["image"]["volume"], expected["volume"])
-
-
-class TestFaintLimit:
-    """A level is faint under a low quantile of the sizes, whatever the unit."""
-
-    def test_is_the_low_quantile_of_positive_sizes(self):
-        volume = np.array([np.nan, 0.0, *range(1, 101)], dtype=float)
-        expected = np.quantile(np.arange(1.0, 101.0), _data.FAINT_QUANTILE)
-        assert _data.faint_limit(volume) == pytest.approx(expected)
-
-    def test_no_positive_size_has_no_limit(self):
-        assert _data.faint_limit(np.array([np.nan, 0.0])) is None
-        assert (_data.level_alpha(np.array([1.0, np.nan]), None) == [1.0, 0.0]).all()
-
-    def test_the_same_share_is_faint_in_btc_and_in_shares(self):
-        rng = np.random.default_rng(0)
-        btc = rng.lognormal(-2.0, 1.5, 5_000)
-        shares = np.rint(rng.lognormal(5.0, 1.0, 5_000))
-        for volume in (btc, shares):
-            faint = _data.level_alpha(volume, _data.faint_limit(volume)) < 1
-            assert faint.mean() == pytest.approx(_data.FAINT_QUANTILE, abs=0.02)
 
 
 class TestPriceLevelsColBias:
@@ -991,12 +971,12 @@ class TestPriceLevelsColBias:
         )
         assert drawn(fig)["image"] > 0
 
-    def test_default_bias_is_linear(self):
-        # The library default is the hero linear look (col_bias=1.0).
+    def test_default_bias_is_log(self):
+        # The library default is the log scale (col_bias=0.0).
         import inspect
 
         sig = inspect.signature(prepare.depth_heatmap)
-        assert sig.parameters["col_bias"].default == 1.0
+        assert sig.parameters["col_bias"].default == 0.0
 
     def test_midprice_overlay_is_step(self, plot_events):
         # The midprice holds until the book changes, like the best bid/ask
@@ -1251,7 +1231,7 @@ class TestPriceLevelsNotice:
         title = next(
             t
             for t in ax.get_children()
-            if isinstance(t, Text) and t.get_text() == "Price Levels Over Time"
+            if isinstance(t, Text) and t.get_text() == "Depth Heatmap"
         )
         return title, notice
 
@@ -1260,7 +1240,7 @@ class TestPriceLevelsNotice:
         ax = plot("depth_heatmap", **data).axes[0]
         assert ax.images
         title, notice = self._title_and_notice(ax)
-        assert title.get_text() == "Price Levels Over Time"
+        assert title.get_text() == "Depth Heatmap"
         assert notice.get_text() == data["notice"]
 
     @pytest.mark.parametrize("width", [12, 6, 4])
@@ -1319,7 +1299,7 @@ class TestPriceLevelsNotice:
         fig = plot("depth_heatmap", backend="plotly", **data)
         title = fig.layout.title
         first, second = title.text.split("<br>")
-        assert first == "Price Levels Over Time"
+        assert first == "Depth Heatmap"
         assert data["notice"] in second
         assert (title.yref, title.y, title.yanchor) == ("paper", 1.0, "bottom")
         assert title.automargin

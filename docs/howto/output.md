@@ -159,9 +159,9 @@ from ob_analytics import Pipeline, sample_csv_path
 
 result = Pipeline().run(sample_csv_path())
 
-# col_bias is a power-law gamma: 1.0 (default) is linear so high-volume walls
-# stand out; 0.1 brightens thin levels to expose near-touch structure in
-# heavy-tailed books; <= 0 selects a log scale.
+# col_bias picks the colour scale: <= 0 (default) is a log scale; 1.0 is
+# linear from zero, so only high-volume walls stand out; a value between,
+# such as 0.1, is a power law that brightens thin levels.
 fig = result.plot("depth_heatmap", backend="plotly", col_bias=0.1)
 fig.show()
 fig.write_html("depth.html")

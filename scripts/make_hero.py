@@ -2,8 +2,8 @@
 
 Renders the bundled Bitstamp sample's busiest window as the depth heatmap shown
 in README.md and on the docs home page. The depth_heatmap face already provides
-the gray background, white midprice line, and white y-gridlines; this recipe
-adds the hero-specific bits:
+the blank background for empty cells, the thin midprice line and the legend
+under the time axis; this recipe adds the hero-specific bits:
 
   * a focused time window (the busiest N minutes) + price band around the action,
   * a biased viridis palette (``col_bias`` < 1) so resting liquidity walls glow,
@@ -77,7 +77,7 @@ def main() -> None:
     )
 
     ax = next(
-        (a for a in fig.axes if a.get_title() == "Price Levels Over Time"), fig.axes[0]
+        (a for a in fig.axes if a.get_title(loc="left") == "Depth Heatmap"), fig.axes[0]
     )
     step = max(1, round(args.window_min / 5))
     ax.xaxis.set_major_locator(mdates.MinuteLocator(interval=step))
