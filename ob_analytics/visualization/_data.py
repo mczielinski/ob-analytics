@@ -7,6 +7,7 @@ DataFrames into plain dicts consumable by **any** rendering backend
 
 from __future__ import annotations
 
+import colorsys
 import itertools
 import math
 import warnings
@@ -18,6 +19,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from loguru import logger
+from matplotlib.colors import to_rgb
 
 from ob_analytics._utils import (
     _UNSET,
@@ -54,7 +56,11 @@ from ob_analytics.schemas import depth_bins, validate_columns
 from ob_analytics.trade_sign import mid_before, resolve_direction
 from ob_analytics.visualization import _levels
 from ob_analytics.visualization._labels import format_number, size_label
-from ob_analytics.visualization._palette import iceberg_opacity
+from ob_analytics.visualization._palette import (
+    DEFAULT_PALETTE,
+    Palette,
+    iceberg_opacity,
+)
 from ob_analytics.visualization._thinning import (
     SERIES_BINS,
     Thinned,
@@ -420,32 +426,48 @@ def biased_color_norm(
     return t, tickvals, ticktext
 
 
-_VP_HUE_ANCHORS: dict[
-    str, tuple[tuple[float, float, float], tuple[float, float, float]]
-] = {
-    "blue": ((0.031, 0.318, 0.612), (0.871, 0.921, 0.969)),
-    "orange": ((0.651, 0.212, 0.012), (0.992, 0.906, 0.808)),
-}
+_LUMA_WEIGHTS = (0.2126, 0.7152, 0.0722)
+"""The share of red, green and blue in a colour's value in grayscale."""
+
+_DEPTH_BAND_LUMA_AT_TOUCH = 0.285
+_DEPTH_BAND_LUMA_FARTHEST = 0.915
+
+
+def _hue_at_luma(colour: str, luma: float) -> tuple[float, float, float]:
+    """The strongest colour with the hue of *colour* and the grayscale value *luma*.
+
+    A gray, black or white *colour* has no hue and gives a gray.
+    """
+    hue, saturation, _ = colorsys.rgb_to_hsv(*to_rgb(colour))
+    red, green, blue = colorsys.hsv_to_rgb(hue, 1.0 if saturation else 0.0, 1.0)
+    full = sum(w * c for w, c in zip(_LUMA_WEIGHTS, (red, green, blue)))
+    if luma <= full:
+        shade = luma / full
+        return red * shade, green * shade, blue * shade
+    tint = (luma - full) / (1.0 - full)
+    return (
+        red + (1.0 - red) * tint,
+        green + (1.0 - green) * tint,
+        blue + (1.0 - blue) * tint,
+    )
 
 
 def _depth_band_palette(
-    n: int, hue: str = "blue"
+    n: int, hue: str = DEFAULT_PALETTE.bid
 ) -> tuple[tuple[float, float, float, float], ...]:
-    """Depth-from-touch gradient for one book side, shared by every backend.
+    """Depth-from-touch gradient for one book side, shared by the backends.
 
     Distance-from-touch is ordered, so the *n* steps walk monotonically in
-    luminance — but **importance ↦ salience**: index ``0`` is the near-touch
-    band (most actionable liquidity) and is the *darkest*/most saturated,
-    fading outward to a pale tint at the far-depth band (index ``n - 1``).
-    This inverts the legacy pale-at-touch ramp.
+    luminance: index ``0`` is the near-touch band (most actionable liquidity)
+    and is the *darkest*, fading outward to a pale tint at the far-depth band
+    (index ``n - 1``).
 
-    *hue* selects the colour family (``"blue"`` for bids, ``"orange"`` for
-    asks -- the package-wide CVD convention).  Both families share a luminance
-    ramp so the two sides stay distinguishable in grayscale print while
-    remaining CVD-safe in colour: the dark and pale ends of the blue and
-    orange families are matched in luminance to within 0.02.
+    *hue* is a side colour of the theme.  Only its hue is used.  The grayscale
+    value of each step is the same for every *hue*, so the two sides read the
+    same in grayscale print and differ by hue alone in colour.
     """
-    dark, pale = _VP_HUE_ANCHORS.get(hue, _VP_HUE_ANCHORS["blue"])
+    dark = _hue_at_luma(hue, _DEPTH_BAND_LUMA_AT_TOUCH)
+    pale = _hue_at_luma(hue, _DEPTH_BAND_LUMA_FARTHEST)
     span = max(n - 1, 1)
     return tuple(
         (
@@ -456,6 +478,20 @@ def _depth_band_palette(
         )
         for i in range(n)
     )
+
+
+def depth_band_colors(
+    bids_cols: Sequence[str], asks_cols: Sequence[str], palette: Palette
+) -> dict[str, tuple[float, float, float, float]]:
+    """The colour of each depth band in *palette*'s bid and ask hues.
+
+    *bids_cols* and *asks_cols* name each side's bands from the best price
+    outward.
+    """
+    return {
+        **dict(zip(asks_cols, _depth_band_palette(len(asks_cols), palette.ask))),
+        **dict(zip(bids_cols, _depth_band_palette(len(bids_cols), palette.bid))),
+    }
 
 
 def _default_start_end(
@@ -4809,9 +4845,10 @@ def prepare_depth_bands_data(
         outward), ``colors_dict``, ``legend_entries`` (``(label, rgba)``
         from the farthest ask band to the farthest bid band: the bands that
         hold size, or :data:`DEPTH_BAND_LEGEND` of them a side when there
-        are more), ``legend_title``, ``unit`` (``"ticks"`` or ``"bps"``),
-        ``ask_volume`` / ``bid_volume`` (the size of all of a side's bands
-        together at each step, as positive numbers), ``max_ask`` /
+        are more; both hold the default palette's colours, and the renderers
+        draw the theme's), ``legend_title``, ``unit`` (``"ticks"`` or
+        ``"bps"``), ``ask_volume`` / ``bid_volume`` (the size of all of a
+        side's bands together at each step, as positive numbers), ``max_ask`` /
         ``max_bid`` (the largest of each), ``y_range``, ``y_ticks`` /
         ``y_tick_text`` (the volume axis, labelled without a sign),
         ``step``, ``notice`` (the window, the step and what a band is),
@@ -4852,13 +4889,10 @@ def prepare_depth_bands_data(
         -np.cumsum(bid_means, axis=1), index=index, columns=bids_cols
     ).rename_axis(index="timestamp")
 
-    ask_pal = list(_depth_band_palette(count, hue="orange"))
-    bid_pal = list(_depth_band_palette(count, hue="blue"))
-    colors_dict = dict(zip(asks_cols, ask_pal))
-    colors_dict.update(zip(bids_cols, bid_pal))
-    legend_entries = [
-        (asks_cols[i], ask_pal[i]) for i in reversed(_legend_picks(ask_means))
-    ] + [(bids_cols[i], bid_pal[i]) for i in _legend_picks(bid_means)]
+    colors_dict = depth_band_colors(bids_cols, asks_cols, DEFAULT_PALETTE)
+    listed = [asks_cols[i] for i in reversed(_legend_picks(ask_means))]
+    listed += [bids_cols[i] for i in _legend_picks(bid_means)]
+    legend_entries = [(band, colors_dict[band]) for band in listed]
 
     max_ask = float(asks_cumsum.iloc[:, -1].max()) if len(index) else float("nan")
     max_bid = float(-bids_cumsum_neg.iloc[:, -1].min()) if len(index) else float("nan")

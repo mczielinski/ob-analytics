@@ -30,6 +30,7 @@ from ob_analytics.visualization._data import (
     QUEUE_WAIT_OFFSETS,
     biased_color_norm,
     check_book_payload_level,
+    depth_band_colors,
     events_histogram_label,
     events_histogram_title,
     l1_card_texts,
@@ -3028,7 +3029,7 @@ def plotly_depth_bands(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     go = _import_plotly()
     asks_cumsum = data["asks_cumsum"]
     bids_cumsum_neg = data["bids_cumsum_neg"]
-    colors_dict = data["colors_dict"]
+    colors = depth_band_colors(data["bids_cols"], data["asks_cols"], pal)
 
     if asks_cumsum.empty:
         return _base_figure(go, theme, title=face_title("depth_bands", "no data"))
@@ -3060,7 +3061,7 @@ def plotly_depth_bands(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
                     mode="lines",
                     line=line,
                     fill="tozeroy" if col == cols[0] else "tonexty",
-                    fillcolor=_to_rgb(colors_dict[col]),
+                    fillcolor=_to_rgb(colors[col]),
                     name=str(col),
                     showlegend=False,
                     customdata=np.abs(total - previous),
@@ -3071,13 +3072,17 @@ def plotly_depth_bands(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
 
     # The legend: the payload's choice of bands.  Hue = side, luminance =
     # distance from the best price.  Marker-only, no data on the axes.
-    for label, color in data["legend_entries"]:
+    for label, _ in data["legend_entries"]:
         fig.add_trace(
             go.Scatter(
                 x=[None],
                 y=[None],
                 mode="markers",
-                marker={"size": 10, "color": _to_rgb(color), "symbol": "square"},
+                marker={
+                    "size": 10,
+                    "color": _to_rgb(colors[label]),
+                    "symbol": "square",
+                },
                 name=label,
                 showlegend=True,
                 hoverinfo="skip",
