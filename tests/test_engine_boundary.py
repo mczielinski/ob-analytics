@@ -110,6 +110,14 @@ class TestCallersUseTheInterface:
             "depth.py",
             "_engine_frames.py",
             "visualization/_data.py",
+            "visualization/_data_common.py",
+            "visualization/_data_depth.py",
+            "visualization/_data_book.py",
+            "visualization/_data_quotes.py",
+            "visualization/_data_trades.py",
+            "visualization/_data_measures.py",
+            "visualization/_data_orders.py",
+            "visualization/_data_events.py",
         ],
     )
     def test_no_reach_into_engine_internals(self, module: str) -> None:

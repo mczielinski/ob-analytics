@@ -353,7 +353,7 @@ class TestQueueAgeRanks:
             {"timestamp": grid.columns, "id": [1, 2, 3, 4], "action": "created"}
         )
         monkeypatch.setattr(
-            "ob_analytics.visualization._data.require_per_order_events",
+            "ob_analytics.visualization._data_quotes.require_per_order_events",
             lambda *a: None,
         )
         data = prepare_liquidity_at_touch_l3_data(events, max_ranks=3)

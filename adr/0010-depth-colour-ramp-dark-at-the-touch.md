@@ -8,7 +8,7 @@ decided: "2026-06-14 (commit 51c8dfdc)"
 
 The depth-bands face stacks the volume of each side of the book in bands of
 distance from the touch. Each band gets a colour from `_depth_band_palette` in
-`ob_analytics/visualization/_data.py`. This record says how those colours are
+`ob_analytics/visualization/_data_depth.py`. This record says how those colours are
 chosen. It was written later, from code comments and the commit that made the
 change. It was changed on 2026-12-08, when the ramps began to take their hues
 from the theme.
