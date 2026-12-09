@@ -42,6 +42,7 @@ from ob_analytics.visualization._data import (
     QUEUE_WAIT_OFFSETS,
     biased_color_norm,
     check_book_payload_level,
+    depth_band_colors,
     events_histogram_label,
     events_histogram_title,
     l1_card_texts,
@@ -2287,7 +2288,7 @@ def mpl_depth_bands(
     pal = theme.palette
     asks_cumsum = data["asks_cumsum"]
     bids_cumsum_neg = data["bids_cumsum_neg"]
-    colors_dict = data["colors_dict"]
+    colors = depth_band_colors(data["bids_cols"], data["asks_cols"], pal)
     edge: dict[str, Any] = (
         {"edgecolor": pal.rule, "linewidth": 0.3} if data["edges"] else {"linewidth": 0}
     )
@@ -2313,7 +2314,7 @@ def mpl_depth_bands(
                 prev,
                 current,
                 step="post",
-                facecolor=colors_dict[band],
+                facecolor=colors[band],
                 **edge,
             )
             prev = current
@@ -2333,8 +2334,8 @@ def mpl_depth_bands(
     # Hue = side, luminance = distance from the best price.
     ax.legend(
         handles=[
-            Patch(facecolor=color, label=label)
-            for label, color in data["legend_entries"]
+            Patch(facecolor=colors[label], label=label)
+            for label, _ in data["legend_entries"]
         ],
         title=data["legend_title"],
         loc="center left",
