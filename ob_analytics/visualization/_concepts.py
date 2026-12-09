@@ -42,6 +42,7 @@ from ob_analytics.exceptions import ConfigError
 from ob_analytics.protocols import Level, Needs
 from ob_analytics.quality import DataQualitySummary
 from ob_analytics.visualization import _data, _levels
+from ob_analytics.visualization._clock import UTC, on_clock
 from ob_analytics.visualization._renderers import RendererKey
 
 L2, L3 = Level.L2, Level.L3
@@ -81,6 +82,9 @@ class Scene:
         The time zone of the run's trading session
         (:attr:`~ob_analytics.pipeline.PipelineResult.session_tz`), or
         ``None`` when the source knows none.
+    summary_skipped : pandas.Timedelta
+        How much of the run's start ``depth_summary`` leaves out: one minute,
+        or nothing on a run shorter than that.
     build_lifecycles, build_queue : callable
         Return the run's lifecycles and touch queue in display units.  The
         gallery reads them from the result's own accessors, so a table the
@@ -108,6 +112,7 @@ class Scene:
     summary_end: pd.Timestamp
     focus: _data.FocusWindow
     session_tz: str | None
+    summary_skipped: pd.Timedelta
     build_lifecycles: Callable[[], pd.DataFrame] = field(repr=False, compare=False)
     build_queue: Callable[[], pd.DataFrame] = field(repr=False, compare=False)
     build_overlay: Callable[[], dict[str, pd.DataFrame]] = field(
@@ -215,8 +220,8 @@ class Scene:
 
     @property
     def snapshot_label(self) -> str:
-        """The time of the book faces, for their titles."""
-        return self.zoom_end.strftime("%H:%M")
+        """The time of the book faces, for their titles, on the run's clock."""
+        return on_clock(self.zoom_end, self.session_tz or UTC).strftime("%H:%M")
 
 
 @dataclass(frozen=True)
@@ -721,7 +726,7 @@ CONCEPTS: tuple[Concept, ...] = (
         "cell of time and price, from the depth table; darker = busier, and a "
         "removal can be a cancel or a fill. L3: each order is "
         "one lifespan from placement to "
-        "outcome - amber = cancelled, indigo = filled (in full or in part), "
+        "outcome - brown = cancelled, indigo = filled (in full or in part), "
         "pink = still resting when the window or the data ended, drawn to "
         "the end of the window. L3 also "
         "overlays iceberg refills and trades against hidden orders.",
@@ -866,7 +871,7 @@ CONCEPTS: tuple[Concept, ...] = (
         "How long orders lived, from placement to fill or cancel, on a log "
         "scale: each bar is the share of the orders of one outcome whose "
         "lifetime falls in that range. Indigo = filled (in full or in part), "
-        "amber = cancelled. Each outcome's bars add up to 100%, so the few "
+        "brown = cancelled. Each outcome's bars add up to 100%, so the few "
         "filled orders compare with the many cancelled ones. Orders still "
         "resting when the data ended are left out, and so are the orders a "
         "capture closed only because it stopped; the subtitle says how many.",
@@ -884,7 +889,7 @@ CONCEPTS: tuple[Concept, ...] = (
         "Queue Position",
         "How long orders at the touch waited, by the rank they joined the "
         "queue at (1 = front), over the whole run. Each box is one rank and "
-        "one outcome: indigo = filled (in full or in part), amber = "
+        "one outcome: indigo = filled (in full or in part), brown = "
         "cancelled. The box spans the middle half of the waits, the line is "
         "the median, and the whiskers run from the 10th to the 90th "
         "percentile. The wait runs from joining the queue to filling or "
@@ -911,7 +916,7 @@ CONCEPTS: tuple[Concept, ...] = (
         "Liquidity at the Touch",
         "Liquidity a marketable order meets first. L2: resting size at the "
         "best ask (above zero) and the best bid (below zero). On a "
-        "per-order run, an event rug beneath (gray = created, amber = "
+        "per-order run, an event rug beneath (gray = created, brown = "
         "cancelled, indigo = filled) marks when the book "
         "churned. L3: the "
         "touch queue's composition, asks over bids - each cell is the age of "

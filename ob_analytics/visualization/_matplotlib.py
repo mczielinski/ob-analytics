@@ -52,12 +52,12 @@ from ob_analytics.visualization._data import (
     trade_tape_layers,
 )
 from ob_analytics.visualization._labels import (
-    TIME_AXIS_LABEL,
     format_number,
     format_tick,
     instant_text,
     size_label,
     tick_decimals,
+    time_axis_label,
 )
 from ob_analytics.visualization._palette import Palette
 from ob_analytics.visualization._theme import DEFAULT_THEME, PlotTheme
@@ -223,7 +223,9 @@ def format_time_axis(ax: Axes) -> None:
     showed); for unit-converted axes only the tick style changes (the
     default formatter rendered "02 02:45"-style day prefixes).
 
-    The ticks are in UTC.  A tick at midnight reads ``00:00`` with the new
+    The ticks read the times as drawn: UTC, or the wall clock of the run's
+    session time zone when the plot is drawn with one (the axis label names
+    it).  A tick at midnight reads ``00:00`` with the new
     day under it, and the date the ticks leave out is written once at the
     end of the axis, as ``2026-11-10``.
     """
@@ -278,7 +280,7 @@ def mpl_time_series(
     fig, ax = _create_axes(ax, figsize=(10, 6))
     sns.lineplot(data=df, x="ts", y="val", drawstyle="steps-post", ax=ax)
     ax.set_title(data["title"])
-    ax.set_xlabel(TIME_AXIS_LABEL)
+    ax.set_xlabel(time_axis_label())
     ax.set_ylabel(data["y_label"])
     format_time_axis(ax)
     ax.grid(True)
@@ -380,7 +382,7 @@ def mpl_trade_tape_aggregate(
     ]
 
     ax.set_title(face_title("trade_tape"))
-    ax.set_xlabel(TIME_AXIS_LABEL)
+    ax.set_xlabel(time_axis_label())
     ax.set_ylabel("Price")
     y_range = data.get("y_range")
     if y_range is not None:
@@ -709,7 +711,7 @@ def mpl_depth_heatmap(
     # axis off the date units converter (see its docstring).
     format_time_axis(ax)
 
-    ax.set_xlabel(TIME_AXIS_LABEL)
+    ax.set_xlabel(time_axis_label())
     ax.set_ylabel("Limit price")
     notice = data.get("notice") or (NO_DEPTH_NOTICE if depth.empty else None)
     _set_title(ax, face_title("depth_heatmap"), notice, pal)
@@ -774,7 +776,7 @@ def mpl_order_activity_aggregate(
     cbar = fig.colorbar(mesh, ax=ax)
     cbar.set_label("Changes per cell")
     format_time_axis(ax)
-    ax.set_xlabel(TIME_AXIS_LABEL)
+    ax.set_xlabel(time_axis_label())
     ax.set_ylabel("Price")
     ax.set_yticks(data["price_ticks"])
     _set_title(ax, title, f"{data['n_changes']:,} size changes to price levels", pal)
@@ -1074,7 +1076,7 @@ def mpl_order_activity_per_order(
     if price_ticks is not None:
         ax.set_yticks(price_ticks)
 
-    ax.set_xlabel(TIME_AXIS_LABEL)
+    ax.set_xlabel(time_axis_label())
     ax.set_ylabel("Limit price")
     ax.set_title(face_title("order_activity", "order lifecycles, place to outcome"))
 
@@ -1255,7 +1257,7 @@ def mpl_liquidity_at_touch_aggregate(
     if data.get("y_range") is not None:
         ax.set_ylim(data["y_range"])
         ax.set_yticks(data["y_ticks"], data["y_tick_text"])
-    ax.set_xlabel(TIME_AXIS_LABEL)
+    ax.set_xlabel(time_axis_label())
     ax.set_ylabel(size_label("Size at the touch", "asks above zero, bids below"))
     _set_title(ax, face_title("liquidity_at_touch"), data.get("notice"), pal)
     if len(ts) > 0:
@@ -1321,7 +1323,7 @@ def _mpl_queue_ages(fig: Figure, ax: Axes, data: dict, *, time_label: bool) -> N
 
     format_time_axis(ax)
     if time_label:
-        ax.set_xlabel(TIME_AXIS_LABEL)
+        ax.set_xlabel(time_axis_label())
     ax.set_ylabel(f"Queue rank (1 = front, {side})")
     ax.set_title(face_title("liquidity_at_touch", f"queue composition, {side} side"))
 
@@ -1389,7 +1391,7 @@ def mpl_price_view(
     y_range = data.get("y_range")
     if y_range is not None:
         ax.set_ylim(y_range)
-    ax.set_xlabel(TIME_AXIS_LABEL)
+    ax.set_xlabel(time_axis_label())
     ax.set_ylabel("Price")
     ax.set_title(face_title("price_view"))
     ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1.0), borderaxespad=0.0)
@@ -1437,7 +1439,7 @@ def mpl_spread(
     )
     format_time_axis(ax)
     ax.set_ylim(data["y_range"])
-    ax.set_xlabel(TIME_AXIS_LABEL)
+    ax.set_xlabel(time_axis_label())
     ax.set_ylabel("Spread (quote currency)")
     _set_title(ax, title, data.get("notice"), pal)
     ax.legend(loc="upper right")
@@ -1468,7 +1470,7 @@ def mpl_cost_to_trade(
         ax.plot(x, values, color=color, linewidth=1.2, label=label)
     ax.set_ylim(*data["y_range"])
     format_time_axis(ax)
-    ax.set_xlabel(TIME_AXIS_LABEL)
+    ax.set_xlabel(time_axis_label())
     ax.set_ylabel("Cost (bps of the mid)")
     _set_title(ax, title, data.get("notice"), pal)
     ax.legend(loc="upper left")
@@ -1548,7 +1550,7 @@ def mpl_l1_ticker(
         borderaxespad=0.0,
     )
     format_time_axis(ax)
-    ax.set_xlabel(TIME_AXIS_LABEL)
+    ax.set_xlabel(time_axis_label())
     ax.set_ylabel("Price")
     _set_title(
         ax,
@@ -1702,7 +1704,7 @@ def mpl_book_signals(
 
     ax.tick_params(axis="x", labelbottom=False)
     format_time_axis(obi_ax)
-    obi_ax.set_xlabel(TIME_AXIS_LABEL)
+    obi_ax.set_xlabel(time_axis_label())
     ax.set_ylabel("Price")
     ax.set_title(face_title("book_signals"))
 
@@ -1857,7 +1859,7 @@ def mpl_cumulative_signed_volume(
     ax.axhline(0, color=pal.rule, linewidth=0.8)
     format_time_axis(ax)
     ax.set_ylim(data["y_range"])
-    ax.set_xlabel(TIME_AXIS_LABEL)
+    ax.set_xlabel(time_axis_label())
     ax.set_ylabel(size_label("Signed volume", "buys minus sells"))
     ax.set_title(title)
     ax.legend(loc="upper left")
@@ -1930,7 +1932,7 @@ def mpl_event_rate(
     ax.set_ylim(*data["y_range"])
     ax.set_xlim(x[0], x[-1])
     format_time_axis(ax)
-    ax.set_xlabel(TIME_AXIS_LABEL)
+    ax.set_xlabel(time_axis_label())
     ax.set_ylabel("Events per second")
     _set_title(ax, title, data.get("notice"), pal)
     ax.legend(loc="upper left")
@@ -2095,7 +2097,7 @@ def mpl_data_quality(
     ax.set_yticklabels([lane["label"] for lane in reversed(lanes)])
     ax.yaxis.grid(False)
     format_time_axis(ax)
-    ax.set_xlabel(TIME_AXIS_LABEL)
+    ax.set_xlabel(time_axis_label())
     _set_title(ax, title, data.get("notice"), pal)
     if any(lane["marks"] for lane in lanes):
         ax.legend(loc="upper left", bbox_to_anchor=(1.0, 1.0))
@@ -2232,7 +2234,7 @@ def mpl_trade_tape_per_order(
     y_range = data.get("y_range")
     if y_range is not None:
         ax.set_ylim(y_range)
-    ax.set_xlabel(TIME_AXIS_LABEL)
+    ax.set_xlabel(time_axis_label())
     ax.set_ylabel("Execution price")
     ax.set_title(face_title("trade_tape", "maker order lifecycles"))
     if any_pts:
@@ -2325,7 +2327,7 @@ def mpl_depth_bands(
     if data["y_range"] is not None:
         ax.set_ylim(data["y_range"])
         ax.set_yticks(data["y_ticks"], data["y_tick_text"])
-    ax.set_xlabel(TIME_AXIS_LABEL)
+    ax.set_xlabel(time_axis_label())
     ax.set_ylabel(size_label("Resting volume", "asks above zero, bids below"))
     format_time_axis(ax)
     _set_title(ax, face_title("depth_bands"), data.get("notice"), pal)
@@ -2413,7 +2415,7 @@ def mpl_vpin(
         # A capture shorter than one bucket fills none; an empty datetime
         # column makes ax.bar raise, so draw the bare panel instead.
         ax.set_ylim(0, 1.05)
-        ax.set_xlabel(TIME_AXIS_LABEL)
+        ax.set_xlabel(time_axis_label())
         ax.set_ylabel("VPIN")
         ax.set_title(face_title("vpin", "no complete buckets"))
         return fig
@@ -2462,7 +2464,7 @@ def mpl_vpin(
         )
 
     ax.set_ylim(0, 1.05)
-    ax.set_xlabel(TIME_AXIS_LABEL)
+    ax.set_xlabel(time_axis_label())
     ax.set_ylabel("VPIN")
     ax.set_title(face_title("vpin"))
     format_time_axis(ax)
@@ -2521,7 +2523,7 @@ def mpl_window_measure(
         marker="o",
         markersize=4,
     )
-    ax.set_xlabel(TIME_AXIS_LABEL)
+    ax.set_xlabel(time_axis_label())
     ax.set_ylabel(data["ylabel"])
     _set_title(ax, data["title"], data["notice"], pal)
     format_time_axis(ax)
@@ -2603,7 +2605,7 @@ def mpl_transaction_costs(
     # the edge rather than flattening them.
     if data.get("y_range") is not None:
         ax.set_ylim(data["y_range"])
-    ax.set_xlabel(TIME_AXIS_LABEL)
+    ax.set_xlabel(time_axis_label())
     ax.set_ylabel("Basis points")
     _set_title(ax, title, data.get("notice"), pal)
     format_time_axis(ax)
@@ -2664,7 +2666,7 @@ def mpl_trade_imbalance(
 
     ax.axhline(y=0, color=pal.rule, linewidth=0.8, alpha=0.6)
     ax.set_ylim(-1.05, 1.05)
-    ax.set_xlabel(TIME_AXIS_LABEL)
+    ax.set_xlabel(time_axis_label())
     ax.set_ylabel("Trade imbalance")
     _set_title(ax, face_title("trade_imbalance"), data.get("notice"), pal)
     format_time_axis(ax)
@@ -2753,7 +2755,7 @@ def mpl_trade_imbalance_by_window(
     pad = 0.0 if x[-1] > x[0] else 1 / 86_400
     ax.set_xlim(x[0] - pad, x[-1] + pad)
     format_time_axis(ax)
-    ax.set_xlabel(TIME_AXIS_LABEL)
+    ax.set_xlabel(time_axis_label())
     _set_title(ax, title, data.get("notice"), pal)
     colors = {"buy": pal.buy, "sell": pal.sell}
     ax.legend(
@@ -2894,7 +2896,7 @@ def mpl_hidden_executions(
         ax.set_title(face_title("hidden_executions", "none to draw"))
         _draw_notice(ax, data["none_text"], pal)
 
-    ax.set_xlabel(TIME_AXIS_LABEL)
+    ax.set_xlabel(time_axis_label())
     ax.set_ylabel("Price")
     format_time_axis(ax)
     y_range = data.get("y_range")
@@ -2964,7 +2966,7 @@ def mpl_trading_halts(
             pal,
         )
 
-    ax.set_xlabel(TIME_AXIS_LABEL)
+    ax.set_xlabel(time_axis_label())
     ax.set_ylabel("Price")
     format_time_axis(ax)
     ax.legend(loc="upper left")
@@ -3048,7 +3050,7 @@ def mpl_bars(
     label = data.get("label", "")
     ax.set_title(face_title("bars", label))
     if on_clock:
-        ax.set_xlabel(TIME_AXIS_LABEL)
+        ax.set_xlabel(time_axis_label())
         format_time_axis(ax)
     else:
         positions, labels = data["ticks"]

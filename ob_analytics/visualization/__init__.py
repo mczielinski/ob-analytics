@@ -44,11 +44,14 @@ from matplotlib.axes import Axes
 from ob_analytics._utils import _UNSET
 from ob_analytics.exceptions import ConfigError
 from ob_analytics.protocols import Level
+from ob_analytics.schemas import checked_session_tz
 from ob_analytics.visualization import (  # noqa: F401
     _concepts,
     _data as _viz_data,
     _levels,
 )
+from ob_analytics.visualization._clock import on_clock
+from ob_analytics.visualization._labels import plot_words
 from ob_analytics.visualization._matplotlib import format_time_axis, save_figure
 from ob_analytics.visualization._palette import DEFAULT_PALETTE, Palette
 from ob_analytics.visualization._renderers import (
@@ -132,7 +135,12 @@ def plot(
     **data
         Prepared plot data, as returned by the matching ``prepare`` function.
         May include ``theme=PlotTheme(...)`` to override :data:`DEFAULT_THEME`
-        for this call, on any backend.
+        for this call, on any backend.  May also include ``session_tz``, an
+        IANA time zone such as ``"America/New_York"``: the time axis is then
+        drawn on that zone's clock and its label names the zone, in place of
+        UTC.  And ``size_unit``, the name of the instrument's unit such as
+        ``"BTC"`` or ``"shares"``, which the size axes write in place of
+        "instrument units".
 
     Returns
     -------
@@ -145,9 +153,14 @@ def plot(
         *level*).  The message names the backends that do.
     ConfigError
         If *level* was left out and *backend* draws *concept* at both L2 and
-        L3, or *ax* is given for a backend other than Matplotlib.
+        L3, *ax* is given for a backend other than Matplotlib, or
+        ``session_tz`` is not a time zone.
     """
     theme = data.pop("theme", None)
+    session_tz = data.pop("session_tz", None)
+    size_unit = data.pop("size_unit", None)
+    if session_tz is not None:
+        session_tz = checked_session_tz(session_tz)
     _load_backend(backend)
 
     _check_ax(ax, backend)
@@ -165,9 +178,11 @@ def plot(
                 UserWarning,
                 stacklevel=2,
             )
-    if backend == "matplotlib":
-        return renderer(data, ax, **kwargs)
-    return renderer(data, **kwargs)
+    with plot_words(session_tz, size_unit) as words:
+        data = on_clock(data, words.time_zone)
+        if backend == "matplotlib":
+            return renderer(data, ax, **kwargs)
+        return renderer(data, **kwargs)
 
 
 # The shared display windows: the busiest stretch of time, and the

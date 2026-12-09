@@ -61,7 +61,7 @@ black on a thin stem. Dark magenta keeps a hue a reader can name and stays
 | `sell` | `#D55E00` | `#8E0152` dark magenta | 9.23 |
 | `filled` | `#009E73` | `#332288` indigo | 12.17 |
 | `partial` | `#CC79A7` | no change | 3.06 |
-| `cancelled` | `#E69F00` | `#A67C00` dark amber | 3.82 |
+| `cancelled` | `#E69F00` | `#5C4505` brown | 9.10 |
 | `threshold` | `#f39c12` | `#B9770E` | 3.68 |
 | `series` | `#5dade2` | `#2E86C1` | 3.97 |
 | `spread_fill` | `#9aa0a6` | `#80868B` | 3.68 |
@@ -74,7 +74,11 @@ Buy and sell also differ in lightness (0.26 and 0.06), so they stay apart in
 grayscale.
 
 The outcome colours among themselves: filled and partial 0.35, filled and
-cancelled 0.45, partial and cancelled 0.35. Filled and buy: 0.31.
+cancelled 0.32, partial and cancelled 0.42. Filled and buy: 0.31.
+
+Cancelled against the colours of the other two sets, lowest of the three
+distances: ask 0.15, sell 0.16, buy 0.31, bid 0.39. Against the dark price
+line (`#222222`): 0.15.
 
 A test checks the 3 to 1 contrast of the ten colours a mark is drawn in
 (bid, ask, buy, sell, filled, cancelled, threshold, series, spread fill and
@@ -91,12 +95,14 @@ differ.
 - `spread_fill` meets 3 to 1 as a solid colour. Faces draw the spread band
   at 20% to 35% opacity, so the band itself is paler; the lines at its edges
   carry the reading.
-- Cancelled (dark amber) and ask (vermillion) are close for a colour-blind
-  reader: 0.03. They meet on two faces. On the per-order Order Activity
-  map a cancelled order is a thin line and an ask-side iceberg refill is a
-  diamond with a dark edge. On Liquidity at the Touch the ask is a line above
-  zero and the cancelled marks are ticks in a strip under the plot. The amber
-  before this record was 0.14 from ask, so this pair is worse than it was.
+- Cancelled is brown, the amber it was made darker. The first choice of this
+  record was a dark amber (`#A67C00`, contrast 3.82). For a reader with a
+  red-green colour deficiency it was 0.03 from ask, where the amber before
+  this record (`#E69F00`) was 0.14. The two meet on the per-order Order
+  Activity map and in the event strip of Liquidity at the Touch. The brown is
+  0.15 from ask. A brown that is farther from ask is nearer to the dark price
+  line: 0.15 from each is the most this hue gives. A hue with more room
+  (a blue or a green) is the hue of bid, filled or buy.
 - Bid and buy are 0.17 apart for full colour vision, as before. No face in
   the gallery draws a bid mark and a buy mark of the same shape.
 - A theme with its own `Palette` is not checked. The rule holds for the

@@ -40,10 +40,10 @@ from ob_analytics.visualization._data import (
     trade_tape_layers,
 )
 from ob_analytics.visualization._labels import (
-    TIME_AXIS_LABEL,
     format_number,
     instant_text,
     size_label,
+    time_axis_label,
 )
 from ob_analytics.visualization._palette import Palette
 from ob_analytics.visualization._theme import DEFAULT_THEME, PlotTheme
@@ -307,7 +307,7 @@ def bokeh_trade_tape_aggregate(data: dict, *, theme: PlotTheme = DEFAULT_THEME) 
         bpl,
         theme,
         title=face_title("trade_tape"),
-        x_axis_label=TIME_AXIS_LABEL,
+        x_axis_label=time_axis_label(),
         y_axis_label="Price",
     )
     sides = {
@@ -365,7 +365,7 @@ def bokeh_trade_tape_per_order(data: dict, *, theme: PlotTheme = DEFAULT_THEME) 
         bpl,
         theme,
         title=face_title("trade_tape", "maker order lifecycles"),
-        x_axis_label=TIME_AXIS_LABEL,
+        x_axis_label=time_axis_label(),
         y_axis_label="Execution price",
     )
 
@@ -600,7 +600,7 @@ def bokeh_cumulative_signed_volume(
         bpl,
         theme,
         title=title,
-        x_axis_label=TIME_AXIS_LABEL,
+        x_axis_label=time_axis_label(),
         y_axis_label=size_label("Signed volume", "buys minus sells"),
         y_range=Range1d(start=data["y_range"][0], end=data["y_range"][1]),
     )
@@ -640,7 +640,7 @@ def bokeh_spread(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
         theme,
         title=title,
         notice=data.get("notice"),
-        x_axis_label=TIME_AXIS_LABEL,
+        x_axis_label=time_axis_label(),
         y_axis_label="Spread (quote currency)",
         y_range=Range1d(start=data["y_range"][0], end=data["y_range"][1]),
     )
@@ -687,7 +687,7 @@ def bokeh_cost_to_trade(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
         theme,
         title=title,
         notice=data.get("notice"),
-        x_axis_label=TIME_AXIS_LABEL,
+        x_axis_label=time_axis_label(),
         y_axis_label="Cost (bps of the mid)",
         y_range=Range1d(start=data["y_range"][0], end=data["y_range"][1]),
     )
@@ -799,7 +799,7 @@ def bokeh_event_rate(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
         theme,
         title=title,
         notice=data.get("notice"),
-        x_axis_label=TIME_AXIS_LABEL,
+        x_axis_label=time_axis_label(),
         y_axis_label="Events per second",
         y_range=Range1d(start=data["y_range"][0], end=data["y_range"][1]),
     )
@@ -853,7 +853,7 @@ def bokeh_book_signals(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     obi = _base_figure(
         bpl,
         theme,
-        x_axis_label=TIME_AXIS_LABEL,
+        x_axis_label=time_axis_label(),
         y_axis_label="OBI",
         x_range=price.x_range,
         y_range=Range1d(start=-1.05, end=1.05),
@@ -1166,7 +1166,7 @@ def bokeh_data_quality(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
         theme,
         title=title,
         notice=data.get("notice"),
-        x_axis_label=TIME_AXIS_LABEL,
+        x_axis_label=time_axis_label(),
         x_range=Range1d(
             start=lo.tz_convert(None) if lo.tzinfo else lo,
             end=hi.tz_convert(None) if hi.tzinfo else hi,
@@ -1377,7 +1377,7 @@ def bokeh_depth_heatmap(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
         theme,
         title=face_title("depth_heatmap"),
         notice=data.get("notice") or (NO_DEPTH_NOTICE if depth.empty else None),
-        x_axis_label=TIME_AXIS_LABEL,
+        x_axis_label=time_axis_label(),
         y_axis_label="Limit price",
     )
     fig.xgrid.visible = False
@@ -1621,7 +1621,7 @@ def _bokeh_book_bars(
     # White per-order separators (dark ones vanished against the fill).
     line_color = "white" if per_order else None
     line_width = 1.0 if per_order else 0.0
-    for side, color, label in ((bids, pal.bid, "Bid"), (asks, pal.ask, "Ask")):
+    for side, color, label in ((bids, pal.bid, "bid"), (asks, pal.ask, "ask")):
         if side.empty:
             continue
         fig.hbar(
@@ -1699,8 +1699,8 @@ def _bokeh_depth_curve(
     )
 
     for side, color, label in (
-        (data["bid_curve"], pal.bid, "Bid"),
-        (data["ask_curve"], pal.ask, "Ask"),
+        (data["bid_curve"], pal.bid, "bid"),
+        (data["ask_curve"], pal.ask, "ask"),
     ):
         if side.empty:
             continue

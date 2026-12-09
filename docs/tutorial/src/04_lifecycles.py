@@ -128,7 +128,7 @@ lc[
 #
 # The lifecycle table has a natural picture, the `order_activity` face
 # at L3: each order one horizontal bar at its price, from placement to
-# outcome — indigo filled, amber cancelled, pink still resting, line width
+# outcome — indigo filled, brown cancelled, pink still resting, line width
 # proportional to size. The ladders below anchor it: the book as it
 # stood at four decisive instants, so every lifeline's start and end
 # can be checked against a state you can read directly:
@@ -153,7 +153,7 @@ fig = plot_lifecycle_story(events, toy_trades(), at_s=[6, 40, 46, 57])
 #   is Alice's fill, and the pink that outlives it is Ivy. This face
 #   trades legibility for per-order identity — chapter 1's keyframes
 #   showed the queue; this shows the *durations*.
-# - At **98**, Dana's thick amber bar (3 lots) ends in a ○ at t=40,
+# - At **98**, Dana's thick brown bar (3 lots) ends in a ○ at t=40,
 #   while Chen's thin pink line — overprinted on top of it from t=5 —
 #   carries on to the edge alone.
 #
@@ -284,7 +284,7 @@ from ob_analytics.visualization import plot, prepare
 fig = plot("order_outcome", level="L3", **prepare.order_outcome(result.events))
 
 # %% [markdown]
-# The indigo fills cluster at the dashed touch line while the amber
+# The indigo fills cluster at the dashed touch line while the brown
 # cancellations spread away from it, at every size: **where you stand,
 # not how big you are, decides whether you trade.**
 #

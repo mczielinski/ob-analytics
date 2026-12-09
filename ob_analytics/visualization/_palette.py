@@ -54,8 +54,9 @@ class Palette:
     filled, partial, cancelled : str
         Order-outcome fate: fully executed / partly executed with the
         remainder removed / removed without any execution.  Indigo, pink
-        and dark amber: not the aggressor colours, so a filled order is not
-        read as a buy.
+        and brown: not the aggressor colours, so a filled order is not read
+        as a buy, and a brown dark enough that a reader with a red-green
+        colour deficiency does not read a cancelled order as an ask.
     hidden_trade : str
         A trade that printed inside the visible spread, against an order the
         book did not show.
@@ -99,7 +100,7 @@ class Palette:
 
     filled: str = "#332288"
     partial: str = "#CC79A7"
-    cancelled: str = "#A67C00"
+    cancelled: str = "#5C4505"
 
     # Hidden liquidity overlay (depth heatmap / order activity map). Icebergs
     # take their side colour from bid/ask.

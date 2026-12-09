@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import html as html_mod
 import inspect
+import json
+import re
 import warnings
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
@@ -42,6 +44,7 @@ from ob_analytics.flow_toxicity import TRADE_IMBALANCE_WINDOWS
 from ob_analytics.pipeline import PipelineResult
 from ob_analytics.protocols import Level
 from ob_analytics.quality import DataQualitySummary
+from ob_analytics.schemas import SYMBOL_COLUMN
 from ob_analytics.visualization import (
     PlotTheme,
     _check_ax,
@@ -51,7 +54,8 @@ from ob_analytics.visualization import (
     plot,
     save_figure,
 )
-from ob_analytics.visualization._labels import TIME_ZONE
+from ob_analytics.visualization._clock import UTC, on_clock
+from ob_analytics.visualization._labels import plot_words
 from ob_analytics.visualization._renderers import (
     _BACKEND_MODULES,
     _kind_text,
@@ -100,6 +104,9 @@ class PlotSpec:
         ``prepare_<name>_data`` helper returning the renderer payload.
     prep_kwargs : dict
         Keyword arguments passed to *prepare*.
+    note : str
+        A sentence a level-less card shows under its plots.  A concept card
+        takes its note from the concept.
     """
 
     name: str
@@ -107,6 +114,7 @@ class PlotSpec:
     plot_name: str
     prepare: Callable[..., dict]
     prep_kwargs: dict[str, Any] = field(default_factory=dict)
+    note: str = ""
 
 
 @dataclass(frozen=True)
@@ -142,10 +150,19 @@ class PlotConcept:
 
 @dataclass
 class GalleryModel:
-    """The gallery's inventory: leveled concepts + level-less analytics."""
+    """The gallery's inventory: leveled concepts + level-less analytics.
+
+    ``session_tz`` is the run's session time zone, or ``None``: the gallery
+    draws every time axis on that zone's clock, and on UTC without one.
+    ``size_unit`` is the name of the instrument's unit, such as ``"BTC"`` or
+    ``"shares"``, or ``None`` when it is not known: the size axes then read
+    "instrument units".  Set either before the gallery is drawn to change it.
+    """
 
     concepts: list[PlotConcept]
     analytics: list[PlotSpec] = field(default_factory=list)
+    session_tz: str | None = None
+    size_unit: str | None = None
 
 
 def _zoom_window(
@@ -226,23 +243,34 @@ def _window_note(scene: _concepts.Scene, variants: dict[Level, PlotSpec]) -> str
     A face bound with a start and an end time shows that window; any other
     face shows the whole run.  The card says so, because the gallery zooms
     some faces to one stretch of the run and a reader cannot tell which from the
-    axis alone.  When the card's faces differ, each level is named.
+    axis alone.  A face drawn from the scene's depth summary does not show
+    the start of the run that the summary leaves out, and the card says that
+    too.  The times are on the run's clock: its session time zone, or UTC.
+    When the card's faces differ, each level is named.
     """
     clock = scene.events if not scene.events.empty else scene.depth
     if clock.empty:
         return ""
     run = (clock["timestamp"].min(), clock["timestamp"].max())
-    one_day = run[0].date() == run[1].date()
+    zone = scene.session_tz or UTC
+    one_day = on_clock(run[0], zone).date() == on_clock(run[1], zone).date()
+    skipped = scene.summary_skipped
 
     def stamp(time: pd.Timestamp) -> str:
-        return f"{time:%H:%M:%S}" if one_day else f"{time:%Y-%m-%d %H:%M:%S}"
+        local = on_clock(time, zone)
+        return f"{local:%H:%M:%S}" if one_day else f"{local:%Y-%m-%d %H:%M:%S}"
 
     def shown(spec: PlotSpec) -> str:
         start = spec.prep_kwargs.get("start_time")
         end = spec.prep_kwargs.get("end_time")
+        late = bool(skipped) and any(
+            value is scene.depth_summary for value in spec.prep_kwargs.values()
+        )
         if start is None or end is None or (start <= run[0] and end >= run[1]):
-            return "the whole run"
-        return f"{stamp(start)} to {stamp(end)} {TIME_ZONE}, not the whole run"
+            return f"the whole run{_skipped_text(skipped) if late else ''}"
+        if late and start < run[0] + skipped:
+            start = run[0] + skipped
+        return f"{stamp(start)} to {stamp(end)} {zone}, not the whole run"
 
     texts = {level: shown(spec) for level, spec in variants.items()}
     if not texts:
@@ -253,6 +281,13 @@ def _window_note(scene: _concepts.Scene, variants: dict[Level, PlotSpec]) -> str
         f"{level.value} shows {text}."
         for level, text in sorted(texts.items(), key=lambda item: item[0].value)
     )
+
+
+def _skipped_text(skipped: pd.Timedelta) -> str:
+    """How a card says that its faces leave out the start of the run."""
+    minutes = skipped / pd.Timedelta(minutes=1)
+    length = "minute" if minutes == 1 else f"{minutes:g} minutes"
+    return f" except its first {length}, while the book fills"
 
 
 def _compute_settings(metric: Any) -> frozenset[str]:
@@ -283,6 +318,9 @@ def _metric_payload(metric: Any, result: PipelineResult, **settings: Any) -> dic
 _GALLERY_SETTINGS: dict[str, dict[str, Any]] = {"vpin": {"bucket_volume": "fit"}}
 
 
+_WHOLE_RUN_NOTE = "Shows the whole run."
+
+
 def _metric_cards(result: PipelineResult) -> list[PlotSpec]:
     """Build one card per registered metric that applies to *result*.
 
@@ -300,7 +338,8 @@ def _metric_cards(result: PipelineResult) -> list[PlotSpec]:
     *result* is the run as it is, not converted with
     :func:`~ob_analytics.display.display_result`: every metric reports in the
     instrument's own units from the run's own frames, so a card shows the
-    numbers ``result.metric(name)`` returns.  The one exception is a setting
+    numbers ``result.metric(name)`` returns.  A metric measures every row of
+    the run, and its card says so.  The one exception is a setting
     in :data:`_GALLERY_SETTINGS`: VPIN's buckets are fitted to the capture,
     and the card says so when that changed them.
     """
@@ -312,6 +351,7 @@ def _metric_cards(result: PipelineResult) -> list[PlotSpec]:
             metric.title,
             metric.name,
             partial(_metric_payload, metric, result, **_gallery_settings(metric)),
+            note=_WHOLE_RUN_NOTE,
         )
         for metric in applicable_metrics(result)
     ]
@@ -437,7 +477,40 @@ def build_gallery_model(result: PipelineResult) -> GalleryModel:
     # The metrics report in the instrument's own units, so they read the
     # result before it is converted to display units.
     scene = result._keep("gallery_scene", lambda: _scene(result))
-    return GalleryModel(concepts=_concept_cards(scene), analytics=_metric_cards(result))
+    return GalleryModel(
+        concepts=_concept_cards(scene),
+        analytics=_metric_cards(result),
+        session_tz=result.session_tz,
+        size_unit=size_unit_of(result),
+    )
+
+
+_PAIR = re.compile(r"^([A-Za-z0-9]+)/[A-Za-z]+$")
+
+
+def size_unit_of(result: PipelineResult) -> str | None:
+    """The name of the unit *result*'s sizes are in, when the run records it.
+
+    A run whose rows are tagged with one ``symbol`` written as a pair with a
+    slash, such as ``"BTC/USD"``, trades its base asset: the unit is
+    ``"BTC"``.  Any other run gives ``None``: a symbol such as ``"AAPL"``,
+    ``"BTC-PERPETUAL"`` or ``"BTC/USD:USD"`` does not say whether the sizes
+    are shares, coins or contracts, and a run with no ``symbol`` column says
+    nothing.  Pass ``size_unit`` to
+    :func:`plot_result` or :func:`generate_gallery` to name the unit yourself.
+    """
+    return result._keep("size_unit", lambda: _pair_base(result))
+
+
+def _pair_base(result: PipelineResult) -> str | None:
+    symbols: set[str] = set()
+    for frame in (result.trades, result.events, result.depth):
+        if SYMBOL_COLUMN in frame.columns:
+            symbols.update(str(s) for s in frame[SYMBOL_COLUMN].dropna().unique())
+    if len(symbols) != 1:
+        return None
+    pair = _PAIR.match(next(iter(symbols)))
+    return pair.group(1).upper() if pair else None
 
 
 def _scene(raw_result: PipelineResult) -> _concepts.Scene:
@@ -468,7 +541,7 @@ def _scene(raw_result: PipelineResult) -> _concepts.Scene:
 
     offset = clock["timestamp"].min() + pd.Timedelta(minutes=1)
     summary = depth_summary[depth_summary["timestamp"] >= offset]
-    if summary.empty:
+    if summary.empty or len(summary) == len(depth_summary):
         # A run shorter than a minute keeps its whole summary, so the
         # summary faces draw whenever the run has a summary, as
         # available_concepts says.
@@ -487,6 +560,9 @@ def _scene(raw_result: PipelineResult) -> _concepts.Scene:
         summary_end=summary_end,
         focus=focus,
         session_tz=raw_result.session_tz,
+        summary_skipped=offset - clock["timestamp"].min()
+        if summary is not depth_summary
+        else pd.Timedelta(0),
         build_lifecycles=lambda: display_result(
             raw_result.lifecycles(), table="lifecycles", config=raw_result.config
         ),
@@ -517,6 +593,7 @@ def plot_result(
     backend: str = "matplotlib",
     ax: Axes | None = None,
     theme: PlotTheme | None = None,
+    size_unit: str | None = None,
     **overrides: Any,
 ) -> Any:
     """Render one plot *concept* straight from a :class:`PipelineResult`.
@@ -551,6 +628,11 @@ def plot_result(
     theme : PlotTheme or None
         Theme for this call, on any backend; ``None`` uses
         :data:`~ob_analytics.visualization.DEFAULT_THEME`.
+    size_unit : str, optional
+        The name of the instrument's unit, such as ``"shares"``, for the size
+        axes.  Left out, it is read from the run when the run records it
+        (:func:`size_unit_of`), and the axes read "instrument units" when it
+        does not.
     **overrides
         Extra keyword arguments merged over the prepare call (e.g.
         ``col_bias=0.1`` for the depth heatmap).  For a metric, each goes to
@@ -574,6 +656,23 @@ def plot_result(
         If *level* was left out and *result* has *concept* at both L2 and
         L3, or *ax* is given for a backend other than Matplotlib.
     """
+    with plot_words(result.session_tz, size_unit or size_unit_of(result)):
+        return _plot_result(
+            result, concept, level, backend=backend, ax=ax, theme=theme, **overrides
+        )
+
+
+def _plot_result(
+    result: PipelineResult,
+    concept: str,
+    level: Level | str | None,
+    *,
+    backend: str,
+    ax: Axes | None,
+    theme: PlotTheme | None,
+    **overrides: Any,
+) -> Any:
+    """Do what :func:`plot_result` does, with the run's zone and unit set."""
     from ob_analytics.metrics import METRICS
 
     _load_backend(backend)
@@ -968,6 +1067,7 @@ def _project(
             _Card(
                 spec.title,
                 _backend_panels(spec.plot_name, None, spec, spec.name, backends),
+                note=spec.note,
             )
         )
     return cards
@@ -981,6 +1081,7 @@ def generate_gallery(
     view: str = "both",
     backends: list[str] | None = None,
     title: str = "ob-analytics Plot Gallery",
+    size_unit: str | None = None,
 ) -> Path:
     """Render a gallery view and write a standalone HTML page.
 
@@ -1010,11 +1111,22 @@ def generate_gallery(
         (plotly if available) so the two columns carry L2 vs L3.
     title : str
         Gallery page title.
+    size_unit : str, optional
+        The name of the instrument's unit, such as ``"shares"``, for the size
+        axes.  Left out, the model's ``size_unit`` is used, which
+        :func:`build_gallery_model` reads from the run when the run records
+        it; the axes read "instrument units" when it does not.
 
     Returns
     -------
     Path
         Path to the generated HTML gallery file.
+
+    Notes
+    -----
+    Every time axis is drawn on the clock of the model's ``session_tz`` (the
+    run's session time zone) and its label names the zone; without one the
+    axes are in UTC.
     """
     import matplotlib
 
@@ -1086,7 +1198,8 @@ def generate_gallery(
             if panel.backend not in rendered_dirs:
                 (out / panel.backend).mkdir(parents=True, exist_ok=True)
                 rendered_dirs.add(panel.backend)
-            panel.rendered = _render_and_save(panel, out, plt, prepared)
+            with plot_words(model.session_tz, size_unit or model.size_unit):
+                panel.rendered = _render_and_save(panel, out, plt, prepared)
         for extra in (_payload_note(prepared), _thinned_note(prepared)):
             if extra:
                 card.note = f"{card.note} {extra}" if card.note else extra
@@ -1208,6 +1321,48 @@ def _thinned_note(prepared: dict[tuple[int, int], dict | Exception]) -> str:
     return ""
 
 
+NO_WEBGL_NOTE = (
+    "This plot has more points than a browser draws without WebGL, and WebGL "
+    "is off in this browser. Turn on hardware acceleration in the browser's "
+    "settings to see the plot. The Matplotlib backend draws the same plot as "
+    "a picture."
+)
+
+_NO_WEBGL_SCRIPT = """
+(function () {
+  var gl = null;
+  try {
+    var canvas = document.createElement("canvas");
+    gl = canvas.getContext("webgl") || canvas.getContext("experimental-webgl");
+  } catch (e) {}
+  if (gl) { return; }
+  var plot = document.getElementById("{plot_id}");
+  var note = document.createElement("p");
+  note.className = "ob-no-webgl";
+  note.setAttribute("role", "alert");
+  note.style.cssText =
+    "font: 15px sans-serif; margin: 16px; padding: 12px; border: 1px solid #888;";
+  note.textContent = %s;
+  plot.parentNode.insertBefore(note, plot);
+})();
+"""
+
+
+def _no_webgl_script(fig: Any) -> str | None:
+    """The script a Plotly page runs to say that it needs WebGL, or ``None``.
+
+    A face with more points than :data:`~ob_analytics.visualization._plotly.WEBGL_FROM`
+    in one trace is drawn with WebGL, because SVG is too slow for it.  In a
+    browser with WebGL off, Plotly draws no plot and writes only that WebGL
+    is not supported.  The script puts :data:`NO_WEBGL_NOTE` over that, which
+    says what to do.  A figure with no WebGL trace
+    needs no script.
+    """
+    if not any(str(trace.type).endswith("gl") for trace in fig.data):
+        return None
+    return _NO_WEBGL_SCRIPT % json.dumps(NO_WEBGL_NOTE)
+
+
 def _fit_panel_width(fig: Any) -> None:
     """Let a Bokeh figure take the width of the gallery panel it is shown in.
 
@@ -1269,7 +1424,11 @@ def _render_and_save(
             save_figure(fig, f"{target}.png")
             plt.close(fig)
         elif panel.backend == "plotly":
-            fig.write_html(f"{target}.html", include_plotlyjs="cdn")
+            fig.write_html(
+                f"{target}.html",
+                include_plotlyjs="cdn",
+                post_script=_no_webgl_script(fig),
+            )
         elif panel.backend == "bokeh":
             from bokeh.io import save as bokeh_save
 
