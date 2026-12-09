@@ -15,7 +15,8 @@ without a new test.  Each figure must pass three checks:
   the sizes the renderer was given, which are in the instrument's units
   (:func:`~ob_analytics.display.display_result`).
 
-An axis is told by its title: ``Time``; a title with the word ``price``; a
+An axis is told by its title: the time axis label; a title with the word ``price`` and not the word
+``change``; a
 title that names a size, volume or liquidity.  An untitled axis is not
 checked.  The range and unit checks read matplotlib and plotly figures; a bokeh
 figure computes its ranges in the browser, so it is checked for marks only.
@@ -47,6 +48,7 @@ from ob_analytics.display import display_result
 from ob_analytics.pipeline import PipelineResult
 from ob_analytics.protocols import Level
 from ob_analytics.visualization import _concepts, _data, plot
+from ob_analytics.visualization._labels import TIME_AXIS_LABEL
 from ob_analytics.visualization.gallery import (
     PlotSpec,
     bars_card,
@@ -148,6 +150,7 @@ def faces(bundled_sample_result: PipelineResult) -> Faces:
 
 
 _PRICE = re.compile(r"\bprice\b", re.IGNORECASE)
+_CHANGE = re.compile(r"\bchange\b", re.IGNORECASE)
 _SIZE = re.compile(r"size|volume|liquidity", re.IGNORECASE)
 # ``placed`` is the order outcome's size at placement.
 _PAYLOAD_SIZE = re.compile(r"vol|size|liquidity|placed", re.IGNORECASE)
@@ -163,11 +166,11 @@ class Axis:
 
     @property
     def is_time(self) -> bool:
-        return self.title.strip().lower() == "time"
+        return self.title.strip() == TIME_AXIS_LABEL
 
     @property
     def is_price(self) -> bool:
-        return bool(_PRICE.search(self.title))
+        return bool(_PRICE.search(self.title)) and not _CHANGE.search(self.title)
 
     @property
     def is_size(self) -> bool:
@@ -260,7 +263,7 @@ def _plotly_axes(fig: Any) -> Iterator[Axis]:
             if (getattr(trace, f"{letter}axis", None) or letter) == ref
             for v in _plotly_values(trace, letter)
         ]
-        time = title.strip().lower() == "time"
+        time = title.strip() == TIME_AXIS_LABEL
         marks = _extent(values, time)
         view = marks
         if axis_layout.range is not None:

@@ -416,7 +416,10 @@ class TestFace:
     @pytest.mark.parametrize("backend", ("matplotlib", "plotly"))
     @pytest.mark.parametrize(
         ("rule", "x_title"),
-        (("time", "Time"), ("tick", "Bar (labelled by close time)")),
+        (
+            ("time", "Time (UTC)"),
+            ("tick", "Bar number, in order (each label is a bar's close time, UTC)"),
+        ),
     )
     def test_both_backends_title_the_axes_alike(
         self, toy: pd.DataFrame, backend: str, rule: str, x_title: str
@@ -436,7 +439,7 @@ class TestFace:
         else:
             price, volume = sorted(fig.axes, key=lambda ax: ax.get_ylabel() != "Price")
             titles = (price.get_xlabel(), price.get_ylabel(), volume.get_ylabel())
-        assert titles == (x_title, "Price", "Volume")
+        assert titles == (x_title, "Price", "Volume (instrument units)")
 
     @pytest.mark.parametrize("backend", ("matplotlib", "plotly"))
     def test_a_flat_bar_is_coloured_as_rising(
@@ -484,10 +487,12 @@ class TestFace:
         fig = plot("bars", backend="plotly", **prepare.bars(cut))
 
         assert fig.layout.showlegend
-        assert [t.name for t in fig.data if t.showlegend is not False] == [
-            "close up / net buying",
-            "close down / net selling",
-        ]
+        assert {t.name for t in fig.data if t.showlegend is not False} == {
+            "candle: close at or above open",
+            "candle: close below open",
+            "volume strip: more bought than sold",
+            "volume strip: more sold than bought",
+        }
 
     def test_card_labels_itself_from_the_frame(self, toy: pd.DataFrame) -> None:
         from ob_analytics.visualization.gallery import bars_card

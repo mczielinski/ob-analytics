@@ -5,24 +5,28 @@
 matplotlib, plotly, and bokeh renderers read every colour from it, so one
 concept looks the same in each backend and a theme recolours all of them.
 
-Three categorical vocabularies, one hue pair/triple each:
+Three categorical vocabularies, each with colours of its own, so a plot that
+shows two of them at once can tell them apart:
 
 * **Side** (resting order's side): bid / ask — book snapshot, depth chart,
   cancellations, best-quote lines.
-* **Fate** (order lifecycle outcome): the competing-risks split filled /
-  partial / cancelled.
 * **Aggressor** (taker side of an execution): buy / sell — trade tape, trade
   markers, and trade imbalance.
+* **Fate** (order lifecycle outcome): the competing-risks split filled /
+  partial / cancelled.
 
 The rest are neutral marks (price and reference lines, zero rules, labels)
 and the accent colours of the analytics faces.
 
-The default hues derive from the Okabe–Ito colorblind-safe palette and were
-verified under Machado-matrix deuteranopia simulation (the most common
-color-vision deficiency): every pair keeps a normalized RGB distance ≥ 0.26
-(dominant pairs ≥ 0.5), where the previous buy-green/sell-red pair collapsed
-to 0.13.  Luminances are spread (0.37–0.64) so the classes also survive
-grayscale.
+Every colour that draws a mark has a contrast of 3 to 1 or more against a
+white background.  The one exception is ``hidden_trade``, a yellow that is
+always drawn with a dark edge.
+
+The side and aggressor hues were checked under Machado-matrix simulation of
+deuteranopia and protanopia: every pair of bid, ask, buy and sell keeps a
+normalized RGB distance of 0.20 or more.  Buy and sell differ in lightness
+as well as hue, so they also survive grayscale.  ``adr/0015`` records the
+numbers and what was traded off.
 """
 
 from __future__ import annotations
@@ -45,10 +49,13 @@ class Palette:
         Side of a resting order (Okabe–Ito blue / vermillion).
     buy, sell : str
         Aggressor side of an execution: buyer-initiated (lifts the ask) and
-        seller-initiated (hits the bid).
+        seller-initiated (hits the bid).  Bluish green and dark magenta: not
+        the side colours, so a sell is not read as an ask.
     filled, partial, cancelled : str
         Order-outcome fate: fully executed / partly executed with the
-        remainder removed / removed without any execution.
+        remainder removed / removed without any execution.  Indigo, pink
+        and dark amber: not the aggressor colours, so a filled order is not
+        read as a buy.
     hidden_trade : str
         A trade that printed inside the visible spread, against an order the
         book did not show.
@@ -86,13 +93,13 @@ class Palette:
     bid: str = "#0072B2"
     ask: str = "#D55E00"
 
-    # Aggressor (taker side) — bluish green / vermillion
+    # Aggressor (taker side) — bluish green / dark magenta
     buy: str = "#009E73"
-    sell: str = "#D55E00"
+    sell: str = "#8E0152"
 
-    filled: str = "#009E73"
+    filled: str = "#332288"
     partial: str = "#CC79A7"
-    cancelled: str = "#E69F00"
+    cancelled: str = "#A67C00"
 
     # Hidden liquidity overlay (depth heatmap / order activity map). Icebergs
     # take their side colour from bid/ask.
@@ -102,13 +109,13 @@ class Palette:
     reference_line: str = "#888888"
     rule: str = "#444444"
     label: str = "#555555"
-    spread_fill: str = "#9aa0a6"
+    spread_fill: str = "#80868B"
     neutral: str = "#7f8c8d"
 
-    series: str = "#5dade2"
+    series: str = "#2E86C1"
     emphasis: str = "#e74c3c"
-    threshold: str = "#f39c12"
-    secondary_axis: str = "#f1c40f"
+    threshold: str = "#B9770E"
+    secondary_axis: str = "#9A7D0A"
     imbalance: str = "#6d28d9"
     effective_spread: str = "#0072B2"
     realized_spread: str = "#CC79A7"

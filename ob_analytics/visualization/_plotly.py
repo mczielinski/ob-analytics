@@ -21,14 +21,29 @@ import pandas as pd
 from ob_analytics.exceptions import ConfigError
 from ob_analytics.protocols import Level
 from ob_analytics.visualization import _renderers
+from ob_analytics.visualization._concepts import face_title
 from ob_analytics.visualization._data import (
+    BAR_AXIS_LABEL,
+    BAR_LEGEND,
     NO_DEPTH_NOTICE,
+    QUEUE_WAIT_BOX_WIDTH,
+    QUEUE_WAIT_OFFSETS,
     biased_color_norm,
     check_book_payload_level,
+    events_histogram_label,
+    events_histogram_title,
     l1_card_texts,
     level_alpha,
     mpl_marker_area_to_plotly_size,
+    refill_marker_size,
     trade_tape_layers,
+)
+from ob_analytics.visualization._labels import (
+    TIME_AXIS_LABEL,
+    TIME_ZONE,
+    format_number,
+    instant_text,
+    size_label,
 )
 from ob_analytics.visualization._palette import Palette
 from ob_analytics.visualization._theme import DEFAULT_THEME, PlotTheme
@@ -207,6 +222,21 @@ def _format_axes(fig: Any) -> Any:
     return fig
 
 
+WEBGL_FROM = 20_000
+
+
+def _scatter(go: Any, **trace: Any) -> Any:
+    """A scatter trace, drawn with WebGL only when it holds many points.
+
+    A browser with WebGL off shows an error in place of a WebGL plot.  SVG
+    draws anywhere, but slows down past some tens of thousands of points.  So
+    a trace of up to :data:`WEBGL_FROM` points is a ``Scatter`` and a larger
+    one a ``Scattergl``.
+    """
+    kind = go.Scattergl if len(trace["x"]) > WEBGL_FROM else go.Scatter
+    return kind(**trace)
+
+
 #: A legend in one row along the bottom of the figure, under the x axis,
 #: where it covers no data, colour bar or right-hand axis.
 LEGEND_BELOW: dict[str, Any] = {
@@ -253,7 +283,7 @@ def plotly_time_series(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
             name=data["y_label"],
         )
     )
-    fig.update_xaxes(title_text="Time")
+    fig.update_xaxes(title_text=TIME_AXIS_LABEL)
     fig.update_yaxes(title_text=data["y_label"])
     return fig
 
@@ -270,7 +300,7 @@ def plotly_trade_tape_aggregate(data: dict, *, theme: PlotTheme = DEFAULT_THEME)
     """
     pal = theme.palette
     go = _import_plotly()
-    fig = _base_figure(go, theme, title="Trade Prices")
+    fig = _base_figure(go, theme, title=face_title("trade_tape"))
     sides = {
         "buy": (data["buys"], pal.buy, "buy (lifts ask)"),
         "sell": (data["sells"], pal.sell, "sell (hits bid)"),
@@ -297,7 +327,8 @@ def plotly_trade_tape_aggregate(data: dict, *, theme: PlotTheme = DEFAULT_THEME)
         # "hv" steps: the mid holds until the book changes; linear
         # interpolation would paint a ramp between sparse samples.
         fig.add_trace(
-            go.Scattergl(
+            _scatter(
+                go,
                 x=mid_line["timestamp"],
                 y=mid_line["mid"],
                 mode="lines",
@@ -319,7 +350,7 @@ def plotly_trade_tape_aggregate(data: dict, *, theme: PlotTheme = DEFAULT_THEME)
         _, color, label = sides[side]
         _plotly_lollipops(fig, go, rows, color, label, group=side, stems=False)
 
-    fig.update_xaxes(title_text="Time", type="date")
+    fig.update_xaxes(title_text=TIME_AXIS_LABEL, type="date")
     fig.update_yaxes(title_text="Price")
     _apply_y_range(fig, data.get("y_range"))
     return fig
@@ -476,7 +507,7 @@ def plotly_depth_heatmap(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any
     show_mp = data["show_mp"]
 
     notice = data.get("notice") or (NO_DEPTH_NOTICE if depth.empty else None)
-    fig = _base_figure(go, theme, title="Depth Heatmap", notice=notice)
+    fig = _base_figure(go, theme, title=face_title("depth_heatmap"), notice=notice)
 
     if not depth.empty:
         _add_depth_image(fig, go, data, pal.label)
@@ -564,8 +595,8 @@ def plotly_depth_heatmap(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any
     )
     _add_hidden_trades_overlay(fig, go, data.get("hidden_trades"), pal)
 
-    fig.update_xaxes(title_text="Time", showgrid=False)
-    fig.update_yaxes(title_text="Limit Price", showgrid=False)
+    fig.update_xaxes(title_text=TIME_AXIS_LABEL, showgrid=False)
+    fig.update_yaxes(title_text="Limit price", showgrid=False)
     fig.update_layout(legend=LEGEND_BELOW)
     _apply_y_range(fig, data.get("y_range"))
     _apply_price_ticks(fig, data["price_ticks"])
@@ -582,7 +613,7 @@ def plotly_order_activity_aggregate(
     rest, and the colour bar is labelled in counts at each power of ten.
     """
     go = _import_plotly()
-    title = "Price-level changes"
+    title = face_title("order_activity", "price-level changes")
     if data["too_few"]:
         return _too_few_figure(go, theme, title, data["too_few"])
     fig = _base_figure(
@@ -614,7 +645,7 @@ def plotly_order_activity_aggregate(
             ),
         )
     )
-    fig.update_xaxes(title_text="Time")
+    fig.update_xaxes(title_text=TIME_AXIS_LABEL)
     fig.update_yaxes(title_text="Price", tickvals=data["price_ticks"], **PRICE_TICKS)
     return fig
 
@@ -659,6 +690,11 @@ def _book_bar_traces(
     ]
 
 
+def _book_size_label(per_order: bool) -> str:
+    """The size axis of a book face: per order, or the total at each level."""
+    return size_label("Size", "per order" if per_order else "total per level")
+
+
 def _plotly_book_bars(
     data: dict, *, per_order: bool, theme: PlotTheme = DEFAULT_THEME
 ) -> Any:
@@ -672,7 +708,7 @@ def _plotly_book_bars(
     check_book_payload_level(data, per_order=per_order)
     go = _import_plotly()
     fig = _base_figure(
-        go, theme, title=data["timestamp"].strftime("%Y-%m-%d %H:%M:%S UTC")
+        go, theme, title=face_title("book_snapshot", instant_text(data["timestamp"]))
     )
 
     width = 0.9 * data["bar_thickness"]
@@ -691,9 +727,7 @@ def _plotly_book_bars(
             )
 
     fig.update_layout(barmode="overlay")
-    fig.update_xaxes(
-        title_text="Size (per order)" if per_order else "Size", rangemode="tozero"
-    )
+    fig.update_xaxes(title_text=_book_size_label(per_order), rangemode="tozero")
     fig.update_yaxes(title_text="Price")
     return fig
 
@@ -706,7 +740,7 @@ def _plotly_depth_curve(
     check_book_payload_level(data, per_order=per_order)
     go = _import_plotly()
     fig = _base_figure(
-        go, theme, title=data["timestamp"].strftime("%Y-%m-%d %H:%M:%S UTC")
+        go, theme, title=face_title("depth_chart", instant_text(data["timestamp"]))
     )
 
     mode = "lines+markers" if per_order else "lines"
@@ -731,7 +765,7 @@ def _plotly_depth_curve(
         )
 
     fig.update_xaxes(title_text="Price")
-    fig.update_yaxes(title_text="Cumulative liquidity")
+    fig.update_yaxes(title_text=size_label("Cumulative liquidity"))
     return fig
 
 
@@ -1126,8 +1160,9 @@ def _plotly_book_replay(
     height, top, bottom = 700, 110, 200
     fig.update_layout(
         title={
-            "text": "Book replay "
-            + snapshots[0]["timestamp"].strftime("%Y-%m-%d (UTC)"),
+            "text": face_title(
+                "book_replay", f"{snapshots[0]['timestamp']:%Y-%m-%d} ({TIME_ZONE})"
+            ),
             "y": 0.98,
             "yanchor": "top",
         },
@@ -1154,13 +1189,13 @@ def _plotly_book_replay(
         },
     )
     fig.update_xaxes(
-        title_text="Size (per order)" if per_order else "Size",
+        title_text=_book_size_label(per_order),
         range=[0, size_max * 1.05],
         row=1,
         col=1,
     )
     fig.update_xaxes(
-        title_text="Time",
+        title_text=TIME_AXIS_LABEL,
         range=[snapshots[0]["timestamp"], snapshots[-1]["timestamp"]],
         row=1,
         col=2,
@@ -1328,7 +1363,7 @@ def plotly_cancellations_per_order(
         cols=2,
         shared_yaxes=True,
         horizontal_spacing=0.06,
-        subplot_titles=("Cancelled bid", "Cancelled ask"),
+        subplot_titles=("bid orders", "ask orders"),
     )
     fig.update_layout(template=_template(go, theme))
     count_range = data["count_range"]
@@ -1347,7 +1382,7 @@ def plotly_cancellations_per_order(
             ticktext=[f"{10**p:,.0f}" for p in powers],
         )
     fig.update_layout(
-        title={"text": "Cancelled orders by age and placement from the touch"},
+        title={"text": face_title("cancellations")},
         coloraxis=coloraxis,
         hovermode="closest",
     )
@@ -1463,7 +1498,8 @@ def _plotly_lollipops(
     if stems:
         xs, ys = _vstem_xy(side["timestamp"], side["mid"], side["price"])
         fig.add_trace(
-            go.Scattergl(
+            _scatter(
+                go,
                 x=xs,
                 y=ys,
                 mode="lines",
@@ -1477,7 +1513,8 @@ def _plotly_lollipops(
         )
     if markers:
         fig.add_trace(
-            go.Scattergl(
+            _scatter(
+                go,
                 x=side["timestamp"],
                 y=side["price"],
                 mode="markers",
@@ -1519,7 +1556,8 @@ def _add_iceberg_overlay(
         ys.extend([*chain["price"], None])
     for i, ((direction, opacity), (xs, ys)) in enumerate(traces.items()):
         fig.add_trace(
-            go.Scattergl(
+            _scatter(
+                go,
                 x=xs,
                 y=ys,
                 mode="lines",
@@ -1528,30 +1566,34 @@ def _add_iceberg_overlay(
                     "width": 1.4,
                 },
                 opacity=opacity,
-                name="Iceberg chain",
+                name="Iceberg chain (side colour)",
                 legendgroup="iceberg_chain",
                 showlegend=i == 0,
                 hoverinfo="skip",
             )
         )
     if refills is not None and not refills.empty:
-        colors = np.where(refills["direction"].to_numpy() == "bid", pal.bid, pal.ask)
-        fig.add_trace(
-            go.Scatter(
-                x=refills["timestamp"],
-                y=refills["price"],
-                mode="markers",
-                marker={
-                    "symbol": "diamond",
-                    "size": 8,
-                    "color": colors,
-                    "line": {"width": 1, "color": "black"},
-                },
-                name="Iceberg refill",
-                hovertemplate="Iceberg %{customdata}<br>Time: %{x}<br>Price: %{y}<extra></extra>",
-                customdata=refills["iceberg"],
+        size = 1.4 * refill_marker_size(len(refills))
+        for side, color in (("bid", pal.bid), ("ask", pal.ask)):
+            marks = refills[refills["direction"].to_numpy() == side]
+            if marks.empty:
+                continue
+            fig.add_trace(
+                go.Scatter(
+                    x=marks["timestamp"],
+                    y=marks["price"],
+                    mode="markers",
+                    marker={
+                        "symbol": "diamond",
+                        "size": size,
+                        "color": color,
+                        "line": {"width": 0.8, "color": "black"},
+                    },
+                    name=f"Iceberg refill ({side})",
+                    hovertemplate="Iceberg %{customdata}<br>Time: %{x}<br>Price: %{y}<extra></extra>",
+                    customdata=marks["iceberg"],
+                )
             )
-        )
 
 
 def _add_hidden_trades_overlay(
@@ -1568,7 +1610,8 @@ def _add_hidden_trades_overlay(
         hidden["timestamp"], hidden["best_bid_price"], hidden["best_ask_price"]
     )
     fig.add_trace(
-        go.Scattergl(
+        _scatter(
+            go,
             x=xs,
             y=ys,
             mode="lines",
@@ -1614,13 +1657,17 @@ def plotly_order_activity_per_order(
 ) -> Any:
     """L3 (MBO) order activity: each order one lifecycle bar, coloured by fate.
 
-    Uses ``Scattergl`` (WebGL) like the L2 ``plotly_order_activity_aggregate`` it pairs with: a
-    per-order face draws one segment per limit order, so the line cloud is large
-    and the SVG ``Scatter`` path does not scale.
+    A per-order face draws one segment per limit order.  A line cloud of more
+    than :data:`WEBGL_FROM` points is drawn with WebGL (``Scattergl``); a
+    smaller one is drawn as SVG, which needs no WebGL in the browser.
     """
     pal = theme.palette
     go = _import_plotly()
-    fig = _base_figure(go, theme, title="Order lifecycles (place → outcome)")
+    fig = _base_figure(
+        go,
+        theme,
+        title=face_title("order_activity", "order lifecycles, place to outcome"),
+    )
     show_markers = data["show_markers"]
     for side, color, label, symbol in (
         (data["filled"], pal.filled, "filled", "x-thin-open"),
@@ -1631,7 +1678,8 @@ def plotly_order_activity_per_order(
             continue
         xs, ys = _segments_xy(side["start_ts"], side["end_ts"], side["price"])
         fig.add_trace(
-            go.Scattergl(
+            _scatter(
+                go,
                 x=xs,
                 y=ys,
                 mode="lines",
@@ -1663,8 +1711,8 @@ def plotly_order_activity_per_order(
             showarrow=False,
             font={"size": 10, "color": pal.label},
         )
-    fig.update_xaxes(title_text="Time")
-    fig.update_yaxes(title_text="Limit Price")
+    fig.update_xaxes(title_text=TIME_AXIS_LABEL)
+    fig.update_yaxes(title_text="Limit price")
     _apply_y_range(fig, data.get("y_range"))
     _apply_price_ticks(fig, data["price_ticks"])
     return fig
@@ -1672,7 +1720,8 @@ def plotly_order_activity_per_order(
 
 def _end_markers(go: Any, x: Any, y: Any, color: str, symbol: str, label: str) -> Any:
     """The marks at the end of each order of one fate (× filled, ○ cancelled)."""
-    return go.Scattergl(
+    return _scatter(
+        go,
         x=x,
         y=y,
         mode="markers",
@@ -1697,7 +1746,7 @@ def plotly_queue_position_per_order(
     """
     pal = theme.palette
     go = _import_plotly()
-    title = "Queue waits at the touch, by starting rank"
+    title = face_title("queue_position", "waits at the touch, by starting rank")
     if data["too_few"]:
         return _too_few_figure(go, theme, title, data["too_few"])
     fig = _base_figure(go, theme, title=title, notice=data.get("notice"))
@@ -1705,10 +1754,13 @@ def plotly_queue_position_per_order(
     boxes, dots = data["boxes"], data["dots"]
     for fate, color in (("filled", pal.filled), ("cancelled", pal.cancelled)):
         box = boxes[boxes["fate"] == fate]
+        offset = QUEUE_WAIT_OFFSETS[fate]
         if not box.empty:
+            x = box["rank_group"].to_numpy(dtype=float) + offset
             fig.add_trace(
                 go.Box(
-                    x=[labels[i] for i in box["rank_group"]],
+                    x=x,
+                    width=QUEUE_WAIT_BOX_WIDTH,
                     q1=box["p25"],
                     median=box["median"],
                     q3=box["p75"],
@@ -1716,42 +1768,48 @@ def plotly_queue_position_per_order(
                     upperfence=box["p90"],
                     name=fate,
                     legendgroup=fate,
-                    offsetgroup=fate,
                     marker_color=color,
                     fillcolor=_rgba(color, 0.35),
                     line={"color": color, "width": 1.5},
                     customdata=box["n_orders"],
-                    hovertemplate=(
-                        f"{fate}, rank %{{x}}: %{{customdata:,}} orders<extra></extra>"
-                    ),
+                    hovertemplate=(f"{fate}: %{{customdata:,}} orders<extra></extra>"),
+                )
+            )
+            fig.add_trace(
+                go.Scatter(
+                    x=x,
+                    y=box["p90"],
+                    mode="text",
+                    text=[f"{n:,}" for n in box["n_orders"]],
+                    textposition="top center",
+                    textfont={"size": 9, "color": pal.label},
+                    legendgroup=fate,
+                    showlegend=False,
+                    hoverinfo="skip",
                 )
             )
         dot = dots[dots["fate"] == fate]
         if not dot.empty:
             fig.add_trace(
-                go.Box(
-                    x=[labels[i] for i in dot["rank_group"]],
+                go.Scatter(
+                    x=dot["rank_group"].to_numpy(dtype=float) + offset,
                     y=dot["wait_s"],
+                    mode="markers",
                     name=fate,
                     legendgroup=fate,
-                    offsetgroup=fate,
                     showlegend=box.empty,
-                    boxpoints="all",
-                    pointpos=0,
-                    jitter=0,
-                    fillcolor="rgba(0,0,0,0)",
-                    line={"width": 0},
                     marker={"color": color, "size": 5},
                     hovertemplate="%{y:.3g} s<extra></extra>",
                 )
             )
     low, high = data["y_range"]
-    fig.update_layout(boxmode="group")
+    fig.update_layout(boxmode="overlay")
     fig.update_xaxes(
         title_text="Rank when the order joined the touch queue (1 = front)",
-        type="category",
-        categoryorder="array",
-        categoryarray=labels,
+        tickmode="array",
+        tickvals=list(range(len(labels))),
+        ticktext=labels,
+        range=[-0.6, len(labels) - 0.4],
     )
     fig.update_yaxes(
         title_text="Wait until filled or cancelled (log)",
@@ -1770,24 +1828,29 @@ def plotly_liquidity_at_touch_aggregate(
     """L2 (MBP) liquidity at the touch: best bid/ask resting size over time."""
     pal = theme.palette
     go = _import_plotly()
-    fig = _base_figure(go, theme, title="Liquidity at the touch")
+    fig = _base_figure(
+        go, theme, title=face_title("liquidity_at_touch"), notice=data.get("notice")
+    )
     ts = data["timestamp"]
-    # Thin, part-transparent step lines, as on matplotlib, so the bid line
-    # still shows where the ask line is drawn over it.
-    for vol, color, label in (
-        (data["bid_vol"], pal.bid, "Best bid size"),
-        (data["ask_vol"], pal.ask, "Best ask size"),
+    # Thin step lines, as on matplotlib: the ask above zero and the bid
+    # below it, so neither series is drawn over the other.
+    for vol, sign, color, label in (
+        (data["ask_vol"], 1.0, pal.ask, "Best ask size (above zero)"),
+        (data["bid_vol"], -1.0, pal.bid, "Best bid size (below zero)"),
     ):
+        sizes = np.asarray(vol, dtype=float)
         fig.add_trace(
             go.Scatter(
                 x=ts,
-                y=vol,
+                y=sign * sizes,
+                customdata=sizes,
                 mode="lines",
                 line={"color": color, "width": 0.9, "shape": "hv"},
-                opacity=0.7,
                 name=label,
+                hovertemplate="%{customdata:,}<extra>" + label + "</extra>",
             )
         )
+    fig.add_hline(y=0, line_color=pal.rule, line_width=0.8)
 
     rug = data.get("rug")
     if rug is not None:
@@ -1803,7 +1866,8 @@ def plotly_liquidity_at_touch_aggregate(
             if t is not None and len(t):
                 name = f"{cat.capitalize()} (event)"
                 fig.add_trace(
-                    go.Scattergl(
+                    _scatter(
+                        go,
                         x=t,
                         y=[level] * len(t),
                         yaxis="y2",
@@ -1841,8 +1905,19 @@ def plotly_liquidity_at_touch_aggregate(
                     )
                 )
 
-    fig.update_xaxes(title_text="Time")
-    fig.update_yaxes(title_text="Size at touch")
+    fig.update_xaxes(title_text=TIME_AXIS_LABEL)
+    fig.update_yaxes(
+        title_text=size_label("Size at the touch", "asks above zero, bids below")
+    )
+    if data.get("y_range") is not None:
+        fig.update_layout(
+            yaxis={
+                "range": list(data["y_range"]),
+                "tickmode": "array",
+                "tickvals": data["y_ticks"],
+                "ticktext": data["y_tick_text"],
+            }
+        )
     return fig
 
 
@@ -1855,28 +1930,54 @@ def plotly_liquidity_at_touch_per_order(
     A ``go.Heatmap`` of order age over time x FIFO rank (rank 1 = front, at the
     bottom); pale = recent churn, dark = sticky liquidity.
     """
-    go = _import_plotly()
-    side = data.get("side", "bid")
-    fig = _base_figure(go, theme, title=f"Queue composition at the touch ({side})")
-    ages = data["ages"]
-    max_rank = data["max_rank"]
-    if max_rank and ages.size:
-        import pandas as pd
+    import pandas as pd
+    from plotly.subplots import make_subplots
 
-        fig.add_trace(
-            go.Heatmap(
-                z=ages,
-                x=pd.to_datetime(data["times"]),
-                y=list(range(1, max_rank + 1)),
-                colorscale="Blues",
-                colorbar={"title": "Age (s)"},
-                hovertemplate=(
-                    "Time: %{x}<br>Rank: %{y}<br>Age: %{z:.1f}s<extra></extra>"
+    go = _import_plotly()
+    opposite = data.get("opposite")
+    if opposite is None:
+        panels = [data]
+        detail = f"queue composition, {data.get('side', 'bid')} side"
+    else:
+        panels = [data, opposite] if data["side"] == "ask" else [opposite, data]
+        detail = "queue composition, asks over bids"
+    fig = make_subplots(
+        rows=len(panels),
+        cols=1,
+        shared_xaxes=True,
+        vertical_spacing=0.06,
+        figure=_base_figure(go, theme, title=face_title("liquidity_at_touch", detail)),
+    )
+    if len(panels) > 1:
+        fig.update_layout(height=700)
+    top = data.get("age_top") or None
+    for row, panel in enumerate(panels, start=1):
+        ages = panel["ages"]
+        max_rank = panel["max_rank"]
+        if max_rank and ages.size:
+            fig.add_trace(
+                go.Heatmap(
+                    z=ages,
+                    x=pd.to_datetime(panel["times"]),
+                    y=list(range(1, max_rank + 1)),
+                    colorscale="Blues",
+                    zmin=0,
+                    zmax=top,
+                    showscale=not any(t.type == "heatmap" for t in fig.data),
+                    colorbar={"title": "Order age (s)"},
+                    hovertemplate=(
+                        "Time: %{x}<br>Rank: %{y}<br>Age: %{z:.1f}s<extra></extra>"
+                    ),
                 ),
+                row=row,
+                col=1,
             )
+        fig.update_yaxes(
+            title_text=f"Queue rank (1 = front, {panel.get('side', 'bid')})",
+            row=row,
+            col=1,
         )
-    fig.update_xaxes(title_text="Time")
-    fig.update_yaxes(title_text=f"Queue rank (1 = front, {side})")
+    fig.update_xaxes(title_text=TIME_AXIS_LABEL, row=len(panels), col=1)
     return fig
 
 
@@ -1887,8 +1988,8 @@ def plotly_price_view(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     go = _import_plotly()
     ts = data["timestamp"]
     if len(ts) == 0:
-        return _base_figure(go, theme, title="Price view (no data)")
-    fig = _base_figure(go, theme, title="Price view — spread ribbon + microprice")
+        return _base_figure(go, theme, title=face_title("price_view", "no data"))
+    fig = _base_figure(go, theme, title=face_title("price_view"))
 
     fig.add_trace(
         go.Scatter(
@@ -1964,7 +2065,8 @@ def plotly_price_view(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
             if side.empty:
                 continue
             fig.add_trace(
-                go.Scattergl(
+                _scatter(
+                    go,
                     x=side["timestamp"],
                     y=side["price"],
                     mode="markers",
@@ -1973,7 +2075,7 @@ def plotly_price_view(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
                 )
             )
 
-    fig.update_xaxes(title_text="Time")
+    fig.update_xaxes(title_text=TIME_AXIS_LABEL)
     fig.update_yaxes(title_text="Price")
     fig.update_layout(legend={"traceorder": "normal"})
     _apply_y_range(fig, data.get("y_range"))
@@ -1985,7 +2087,7 @@ def plotly_spread(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     """Spread through time: best ask minus best bid, with its range per window."""
     pal = theme.palette
     go = _import_plotly()
-    title = "Quoted spread"
+    title = face_title("spread")
     if data["too_few"]:
         return _too_few_figure(go, theme, title, data["too_few"])
     fig = _base_figure(go, theme, title=title, notice=data.get("notice"))
@@ -2026,7 +2128,7 @@ def plotly_spread(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
             hovertemplate="%{y:,.6~g}",
         )
     )
-    fig.update_xaxes(title_text="Time")
+    fig.update_xaxes(title_text=TIME_AXIS_LABEL)
     fig.update_yaxes(title_text="Spread (quote currency)")
     _apply_y_range(fig, data.get("y_range"))
     return fig
@@ -2037,15 +2139,15 @@ def plotly_cost_to_trade(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any
     """Cost to trade: the cost of buying and of selling one size, through time."""
     pal = theme.palette
     go = _import_plotly()
-    title = "Cost to trade"
+    title = face_title("cost_to_trade")
     if data["too_few"]:
         return _too_few_figure(go, theme, title, data["too_few"])
     fig = _base_figure(go, theme, title=title, notice=data.get("notice"))
     x = pd.DatetimeIndex(data["timestamp"])
     size = data["size"]
     for values, color, label in (
-        (data["buy_bps"], pal.buy, f"buy {size:g}"),
-        (data["sell_bps"], pal.sell, f"sell {size:g}"),
+        (data["buy_bps"], pal.buy, f"buy {format_number(size)}"),
+        (data["sell_bps"], pal.sell, f"sell {format_number(size)}"),
     ):
         fig.add_trace(
             go.Scatter(
@@ -2057,7 +2159,7 @@ def plotly_cost_to_trade(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any
                 hovertemplate="%{y:,.2f} bps",
             )
         )
-    fig.update_xaxes(title_text="Time")
+    fig.update_xaxes(title_text=TIME_AXIS_LABEL)
     fig.update_yaxes(title_text="Cost (bps of the mid)")
     _apply_y_range(fig, data["y_range"])
     return fig
@@ -2077,11 +2179,11 @@ def plotly_l1_ticker(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     go = _import_plotly()
     ts = data["timestamp"]
     if len(ts) == 0:
-        return _base_figure(go, theme, title="Level 1 quote (no data)")
+        return _base_figure(go, theme, title=face_title("l1_ticker", "no data"))
     fig = _base_figure(
         go,
         theme,
-        title="Level 1 quote — best bid, best ask, last trade",
+        title=face_title("l1_ticker"),
         notice=data.get("notice"),
     )
     fig.add_trace(
@@ -2111,7 +2213,7 @@ def plotly_l1_ticker(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
                 legendrank=rank,
             )
         )
-    fig.update_xaxes(title_text="Time")
+    fig.update_xaxes(title_text=TIME_AXIS_LABEL)
     fig.update_yaxes(title_text="Price")
     y_range = data.get("y_range")
     if y_range is not None and y_range[0] < y_range[1]:
@@ -2206,7 +2308,7 @@ def plotly_book_signals(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     fig = _base_figure(
         go,
         theme,
-        title="Book signals — micro-price vs mid, and order book imbalance (OBI)",
+        title=face_title("book_signals"),
     )
     ts = data["timestamp"]
 
@@ -2304,7 +2406,7 @@ def plotly_book_signals(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
         shown = False
 
     fig.update_layout(
-        xaxis={"title": {"text": "Time"}, "anchor": "y2"},
+        xaxis={"title": {"text": TIME_AXIS_LABEL}, "anchor": "y2"},
         yaxis={"title": {"text": "Price"}, "domain": [0.36, 1.0]},
         yaxis2={
             "title": {"text": "OBI"},
@@ -2334,7 +2436,7 @@ def plotly_trade_size(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     """Trade-size distribution: trades per size range, buys up and sells down."""
     pal = theme.palette
     go = _import_plotly()
-    title = "Trade-size distribution"
+    title = face_title("trade_size")
     if data["too_few"]:
         return _too_few_figure(go, theme, title, data["too_few"])
     fig = _base_figure(go, theme, title=title, notice=data.get("notice"))
@@ -2365,7 +2467,7 @@ def plotly_trade_size(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
         )
     fig.add_hline(y=0, line_color=pal.rule, line_width=1)
     fig.update_xaxes(
-        title_text="Trade size (log scale)",
+        title_text=size_label("Trade size", "log scale"),
         type="log",
         tickvals=data["x_ticks"],
         ticktext=data["x_tick_labels"],
@@ -2386,7 +2488,7 @@ def plotly_volume_profile(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> An
     """Volume profile: size traded per price range, buys and sells stacked."""
     pal = theme.palette
     go = _import_plotly()
-    title = "Volume profile"
+    title = face_title("volume_profile")
     if data["too_few"]:
         return _too_few_figure(go, theme, title, data["too_few"])
     fig = _base_figure(go, theme, title=title)
@@ -2418,7 +2520,7 @@ def plotly_volume_profile(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> An
             )
         )
     fig.update_xaxes(
-        title_text="Volume traded",
+        title_text=size_label("Volume traded"),
         range=[0, float(profile["volume"].max()) * 1.05],
     )
     fig.update_yaxes(title_text="Price")
@@ -2434,7 +2536,7 @@ def plotly_cumulative_signed_volume(
     """Cumulative signed volume: running buy volume minus sell volume."""
     pal = theme.palette
     go = _import_plotly()
-    title = "Cumulative signed volume"
+    title = face_title("cumulative_signed_volume")
     if data["too_few"]:
         return _too_few_figure(go, theme, title, data["too_few"])
     fig = _base_figure(go, theme, title=title)
@@ -2466,8 +2568,8 @@ def plotly_cumulative_signed_volume(
         )
     )
     fig.add_hline(y=0, line_color=pal.rule, line_width=1)
-    fig.update_xaxes(title_text="Time")
-    fig.update_yaxes(title_text="Signed volume (buys minus sells)")
+    fig.update_xaxes(title_text=TIME_AXIS_LABEL)
+    fig.update_yaxes(title_text=size_label("Signed volume", "buys minus sells"))
     _apply_y_range(fig, data.get("y_range"))
     return fig
 
@@ -2477,7 +2579,7 @@ def plotly_mid_response(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     """Mid response: the mean mid move after buys and after sells, by wait."""
     pal = theme.palette
     go = _import_plotly()
-    title = "Mid response"
+    title = face_title("mid_response")
     if data["too_few"]:
         return _too_few_figure(go, theme, title, data["too_few"])
     fig = _base_figure(go, theme, title=title, notice=data.get("notice"))
@@ -2530,7 +2632,7 @@ def plotly_event_rate(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     """Event rate: events per second through time, stacked by kind."""
     pal = theme.palette
     go = _import_plotly()
-    title = "Event rate"
+    title = face_title("event_rate")
     if data["too_few"]:
         return _too_few_figure(go, theme, title, data["too_few"])
     fig = _base_figure(go, theme, title=title, notice=data.get("notice"))
@@ -2549,7 +2651,7 @@ def plotly_event_rate(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
                 hoverinfo="skip",
             )
         )
-    fig.update_xaxes(title_text="Time")
+    fig.update_xaxes(title_text=TIME_AXIS_LABEL)
     fig.update_yaxes(title_text="Events per second", range=list(data["y_range"]))
     return fig
 
@@ -2561,7 +2663,7 @@ def plotly_time_of_day(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
 
     pal = theme.palette
     go = _import_plotly()
-    title = "Time of day"
+    title = face_title("time_of_day")
     if data["too_few"]:
         return _too_few_figure(go, theme, title, data["too_few"])
     panels = data["panels"]
@@ -2639,7 +2741,7 @@ def plotly_order_lifetime(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> An
     """Order lifetime: the share of each outcome's orders per lifetime range."""
     pal = theme.palette
     go = _import_plotly()
-    title = "Order lifetime"
+    title = face_title("order_lifetime")
     if data["too_few"]:
         return _too_few_figure(go, theme, title, data["too_few"])
     fig = _base_figure(go, theme, title=title, notice=data.get("notice"))
@@ -2682,7 +2784,7 @@ def plotly_data_quality(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     """Data quality: crossed book, stale orders and sequence breaks through time."""
     pal = theme.palette
     go = _import_plotly()
-    title = "Data quality"
+    title = face_title("data_quality")
     if data["too_few"]:
         return _too_few_figure(go, theme, title, data["too_few"])
     fig = _base_figure(go, theme, title=title, notice=data.get("notice"))
@@ -2725,7 +2827,7 @@ def plotly_data_quality(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
                 )
             )
     lo, hi = data["x_range"]
-    fig.update_xaxes(title_text="Time", type="date", range=[lo, hi])
+    fig.update_xaxes(title_text=TIME_AXIS_LABEL, type="date", range=[lo, hi])
     fig.update_yaxes(
         tickvals=list(range(len(lanes))),
         ticktext=[lane["label"].replace("\n", "<br>") for lane in reversed(lanes)],
@@ -2743,7 +2845,7 @@ def plotly_order_outcome_per_order(
     """L3 (MBO) order outcome: the share of orders that filled, per distance bin."""
     pal = theme.palette
     go = _import_plotly()
-    title = "Fill rate by placement distance"
+    title = face_title("order_outcome", "fill rate by placement distance")
     if data["too_few"]:
         return _too_few_figure(go, theme, title, data["too_few"])
     fig = _base_figure(go, theme, title=title, notice=data.get("notice"))
@@ -2810,11 +2912,13 @@ def plotly_trade_tape_per_order(data: dict, *, theme: PlotTheme = DEFAULT_THEME)
     volume, coloured by aggressor side), plus the L3 differentiator: a faint
     span from each consumed maker order's creation to its fill.  Trade prices
     are never clipped; the spans are fainter when the tape was thinned.  All
-    clouds use ``Scattergl`` (WebGL) so they scale.
+    clouds of more than :data:`WEBGL_FROM` points use ``Scattergl`` (WebGL).
     """
     pal = theme.palette
     go = _import_plotly()
-    fig = _base_figure(go, theme, title="Trade tape with maker order lifecycles")
+    fig = _base_figure(
+        go, theme, title=face_title("trade_tape", "maker order lifecycles")
+    )
 
     dense = data.get("dense", False)
     span_opacity = 0.12 if dense else 0.35
@@ -2826,7 +2930,8 @@ def plotly_trade_tape_per_order(data: dict, *, theme: PlotTheme = DEFAULT_THEME)
             continue
         xs, ys = _segments_xy(side["created_ts"], side["timestamp"], side["price"])
         fig.add_trace(
-            go.Scattergl(
+            _scatter(
+                go,
                 x=xs,
                 y=ys,
                 mode="lines",
@@ -2841,7 +2946,8 @@ def plotly_trade_tape_per_order(data: dict, *, theme: PlotTheme = DEFAULT_THEME)
     if mid_line is not None and not mid_line.empty:
         # "hv" steps: the mid holds between samples (see plotly_trade_tape_aggregate).
         fig.add_trace(
-            go.Scattergl(
+            _scatter(
+                go,
                 x=mid_line["timestamp"],
                 y=mid_line["mid"],
                 mode="lines",
@@ -2861,8 +2967,8 @@ def plotly_trade_tape_per_order(data: dict, *, theme: PlotTheme = DEFAULT_THEME)
             continue
         _plotly_lollipops(fig, go, side, color, label)
 
-    fig.update_xaxes(title_text="Time")
-    fig.update_yaxes(title_text="Execution Price")
+    fig.update_xaxes(title_text=TIME_AXIS_LABEL)
+    fig.update_yaxes(title_text="Execution price")
     _apply_y_range(fig, data.get("y_range"))
     return fig
 
@@ -2872,7 +2978,7 @@ def plotly_book_shape(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     """Book shape: the average resting volume in each depth bin, bids left, asks right."""
     pal = theme.palette
     go = _import_plotly()
-    title = "Book shape"
+    title = face_title("book_shape")
     if data["too_few"]:
         return _too_few_figure(go, theme, title, data["too_few"])
     fig = _base_figure(go, theme, title=title, notice=data.get("notice"))
@@ -2904,7 +3010,9 @@ def plotly_book_shape(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
         tickvals=data["x_ticks"],
         ticktext=data["x_tick_labels"],
     )
-    fig.update_yaxes(title_text="Average resting volume", range=list(data["y_range"]))
+    fig.update_yaxes(
+        title_text=size_label("Average resting volume"), range=list(data["y_range"])
+    )
     fig.update_layout(barmode="overlay", bargap=0)
     return fig
 
@@ -2923,8 +3031,10 @@ def plotly_depth_bands(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     colors_dict = data["colors_dict"]
 
     if asks_cumsum.empty:
-        return _base_figure(go, theme, title="Depth Bands (no data)")
-    fig = _base_figure(go, theme, title="Depth Bands", notice=data.get("notice"))
+        return _base_figure(go, theme, title=face_title("depth_bands", "no data"))
+    fig = _base_figure(
+        go, theme, title=face_title("depth_bands"), notice=data.get("notice")
+    )
 
     def _to_rgb(c: Any) -> str:
         if isinstance(c, tuple):
@@ -2977,7 +3087,9 @@ def plotly_depth_bands(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     if data["side_line"]:
         fig.add_hline(y=0, line_color=pal.rule, line_width=0.5)
 
-    fig.update_yaxes(title_text="Resting volume (asks above zero, bids below)")
+    fig.update_yaxes(
+        title_text=size_label("Resting volume", "asks above zero, bids below")
+    )
     if data["y_range"] is not None:
         fig.update_yaxes(
             range=list(data["y_range"]),
@@ -2985,7 +3097,7 @@ def plotly_depth_bands(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
             tickvals=data["y_ticks"],
             ticktext=data["y_tick_text"],
         )
-    fig.update_xaxes(title_text="Time")
+    fig.update_xaxes(title_text=TIME_AXIS_LABEL)
     fig.update_layout(
         legend={
             "title_text": data["legend_title"].replace("\n", "<br>"),
@@ -3016,8 +3128,8 @@ def plotly_events_histogram(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> 
     edges = data["edges"]
 
     if edges is None:
-        return _base_figure(go, theme, title=f"Events {val} distribution (no data)")
-    fig = _base_figure(go, theme, title=f"Events {val} distribution")
+        return _base_figure(go, theme, title=events_histogram_title(val, "no data"))
+    fig = _base_figure(go, theme, title=events_histogram_title(val))
 
     # Bars from the payload's bins, not a Histogram trace: plotly.js would
     # be sent every event.  Each bar spans its bin.
@@ -3049,7 +3161,9 @@ def plotly_events_histogram(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> 
     # combs that misread as finer x-resolution; overlaid outlined bars
     # compare the two distributions bin-for-bin (mirrors the mpl step face).
     fig.update_layout(barmode="overlay")
-    fig.update_xaxes(title_text=val.capitalize(), range=list(data["x_range"]))
+    fig.update_xaxes(
+        title_text=events_histogram_label(val), range=list(data["x_range"])
+    )
     fig.update_yaxes(title_text="Count", rangemode="tozero")
     return fig
 
@@ -3065,7 +3179,7 @@ def plotly_vpin(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     too_few = data.get("too_few")
     if too_few:
         # Buckets of a few trades sit near 1 whatever the flow: say so, not draw.
-        fig = _base_figure(go, theme, title="VPIN — Probability of Informed Trading")
+        fig = _base_figure(go, theme, title=face_title("vpin"))
         _hide_axes(fig)
         _add_notice(fig, too_few, pal)
         return fig
@@ -3075,13 +3189,13 @@ def plotly_vpin(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
         fig = _base_figure(
             go,
             theme,
-            title="VPIN — Probability of Informed Trading (no complete buckets)",
+            title=face_title("vpin", "no complete buckets"),
         )
         fig.update_yaxes(range=[0, 1.05], title_text="VPIN")
-        fig.update_xaxes(title_text="Time")
+        fig.update_xaxes(title_text=TIME_AXIS_LABEL)
         return fig
 
-    fig = _base_figure(go, theme, title="VPIN — Probability of Informed Trading")
+    fig = _base_figure(go, theme, title=face_title("vpin"))
 
     # go.Bar centres a bar on its x and takes its width in milliseconds on a
     # date axis, so each bucket is placed at the middle of its span and is as
@@ -3149,7 +3263,7 @@ def plotly_vpin(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     )
 
     fig.update_yaxes(range=[0, 1.05], title_text="VPIN")
-    fig.update_xaxes(title_text="Time")
+    fig.update_xaxes(title_text=TIME_AXIS_LABEL)
     return fig
 
 
@@ -3162,11 +3276,13 @@ def plotly_trade_imbalance(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> A
     trades = data["trades"]
     too_few = data.get("too_few")
     if too_few or imbalance_df.empty:
-        fig = _base_figure(go, theme, title="Trade Imbalance")
+        fig = _base_figure(go, theme, title=face_title("trade_imbalance"))
         _hide_axes(fig)
         _add_notice(fig, too_few or "No windows to draw.", pal)
         return fig
-    fig = _base_figure(go, theme, title="Trade Imbalance", notice=data.get("notice"))
+    fig = _base_figure(
+        go, theme, title=face_title("trade_imbalance"), notice=data.get("notice")
+    )
 
     # Plotly sizes bars from the closest pair; with thin windows left out
     # that pair can be far apart, so use 80% of the gap between all windows.
@@ -3192,7 +3308,7 @@ def plotly_trade_imbalance(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> A
 
     fig.add_hline(y=0, line_color=pal.rule, line_width=0.5, opacity=0.6)
     fig.update_yaxes(range=[-1.05, 1.05], title_text="Trade imbalance")
-    fig.update_xaxes(title_text="Time")
+    fig.update_xaxes(title_text=TIME_AXIS_LABEL)
 
     if trades is not None and "price" in trades.columns:
         fig.add_trace(
@@ -3221,6 +3337,9 @@ def plotly_trade_imbalance(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> A
         )
 
     return fig
+
+
+HEADLINE_HEIGHT = 260
 
 
 @renders("amihud", None)
@@ -3254,6 +3373,7 @@ def plotly_window_measure(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> An
             showarrow=False,
             font={"size": 14, "color": pal.reference_line},
         )
+        fig.update_layout(height=HEADLINE_HEIGHT)
         return fig
     fig.add_trace(
         go.Scatter(
@@ -3266,7 +3386,7 @@ def plotly_window_measure(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> An
         )
     )
     fig.update_yaxes(title_text=data["ylabel"])
-    fig.update_xaxes(title_text="Time")
+    fig.update_xaxes(title_text=TIME_AXIS_LABEL)
     return fig
 
 
@@ -3302,7 +3422,7 @@ def plotly_transaction_costs(data: dict, *, theme: PlotTheme = DEFAULT_THEME) ->
     go = _import_plotly()
     times = data["times"]
     horizon = data["horizon"]
-    title = f"Transaction costs (realized spread at {horizon})"
+    title = face_title("transaction_costs", f"realized spread at {horizon}")
     if data.get("too_few"):
         return _too_few_figure(go, theme, title, data["too_few"])
 
@@ -3334,7 +3454,8 @@ def plotly_transaction_costs(data: dict, *, theme: PlotTheme = DEFAULT_THEME) ->
         go.Scatter(
             x=times,
             y=data["effective"],
-            mode="lines",
+            mode="lines+markers",
+            marker={"size": 4},
             line={"color": pal.effective_spread, "width": 2},
             name="Effective spread",
             hovertemplate="Time: %{x}<br>Effective: %{y:.2f} bps<extra></extra>",
@@ -3344,7 +3465,8 @@ def plotly_transaction_costs(data: dict, *, theme: PlotTheme = DEFAULT_THEME) ->
         go.Scatter(
             x=times,
             y=data["realized"],
-            mode="lines",
+            mode="lines+markers",
+            marker={"size": 4},
             line={"color": pal.realized_spread, "width": 1.6, "dash": "dash"},
             name="Realized spread",
             hovertemplate="Time: %{x}<br>Realized: %{y:.2f} bps<extra></extra>",
@@ -3354,7 +3476,7 @@ def plotly_transaction_costs(data: dict, *, theme: PlotTheme = DEFAULT_THEME) ->
     fig.add_hline(y=0, line_color=pal.rule, line_width=0.5, opacity=0.6)
     fig.update_yaxes(title_text="Basis points")
     _apply_y_range(fig, data.get("y_range"))
-    fig.update_xaxes(title_text="Time")
+    fig.update_xaxes(title_text=TIME_AXIS_LABEL)
     return fig
 
 
@@ -3374,7 +3496,7 @@ def plotly_trade_imbalance_by_window(
     go = _import_plotly()
     imbalance = data["trade_imbalance"]
     windows = data["windows"]
-    title = "Trade imbalance — horizon graph (buy / sell)"
+    title = face_title("trade_imbalance_by_window")
     if data.get("too_few") or getattr(imbalance, "size", 0) == 0:
         return _too_few_figure(
             go, theme, title, data.get("too_few") or "No trades to draw."
@@ -3412,13 +3534,37 @@ def plotly_trade_imbalance_by_window(
                     col=1,
                 )
         fig.update_yaxes(range=[0, 1], showticklabels=False, row=i + 1, col=1)
+    colors = {"buy": pal.buy, "sell": pal.sell}
+    for side, alpha, text in data["band_key"]:
+        fig.add_trace(
+            go.Scatter(
+                x=[None],
+                y=[None],
+                mode="markers",
+                marker={
+                    "symbol": "square",
+                    "size": 12,
+                    "color": _rgba(colors[side], alpha),
+                },
+                name=text,
+                hoverinfo="skip",
+            ),
+            row=1,
+            col=1,
+        )
+    fig.update_xaxes(type="date")
     fig.update_layout(
+        legend={
+            "title": {
+                "text": "Buys minus sells, as a share of<br>the window's volume (height and shade)"
+            }
+        },
         template=_template(go, theme),
         title=_base_figure(
             go, theme, title=title, notice=data.get("notice")
         ).layout.title,
     )
-    fig.update_xaxes(title_text="Time", row=n, col=1)
+    fig.update_xaxes(title_text=TIME_AXIS_LABEL, row=n, col=1)
     return fig
 
 
@@ -3429,7 +3575,7 @@ def plotly_kyle_lambda(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     go = _import_plotly()
     reg_df = data["reg_df"]
 
-    title = "Kyle's Lambda — Price Impact Regression"
+    title = face_title("kyle_lambda")
     if data["subtitle"]:
         title += f"<br><sub>{data['subtitle']}</sub>"
 
@@ -3483,8 +3629,8 @@ def plotly_kyle_lambda(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
 
     fig.add_hline(y=0, line_color=pal.rule, line_width=0.3, opacity=0.5)
     fig.add_vline(x=0, line_color=pal.rule, line_width=0.3, opacity=0.5)
-    fig.update_xaxes(title_text="Signed Order Flow (net volume)")
-    fig.update_yaxes(title_text="ΔPrice", range=data["y_range"])
+    fig.update_xaxes(title_text=size_label("Signed order flow", "buys minus sells"))
+    fig.update_yaxes(title_text="Price change (quote currency)", range=data["y_range"])
     return fig
 
 
@@ -3497,11 +3643,7 @@ def plotly_hidden_executions(data: dict, *, theme: PlotTheme = DEFAULT_THEME) ->
     hidden = data["hidden"]
     has_hidden = data["has_hidden"]
 
-    title = (
-        "Hidden Order Executions"
-        if has_hidden
-        else "Hidden Order Executions (none to draw)"
-    )
+    title = face_title("hidden_executions", "" if has_hidden else "none to draw")
     fig = _base_figure(go, theme, title=title)
 
     if has_hidden and not hidden.empty:
@@ -3573,7 +3715,7 @@ def plotly_hidden_executions(data: dict, *, theme: PlotTheme = DEFAULT_THEME) ->
     if not has_hidden:
         _add_notice(fig, data["none_text"].replace("\n", " "), pal)
 
-    fig.update_xaxes(title_text="Time")
+    fig.update_xaxes(title_text=TIME_AXIS_LABEL)
     fig.update_yaxes(title_text="Price")
     _apply_y_range(fig, data.get("y_range"))
     return fig
@@ -3588,7 +3730,7 @@ def plotly_trading_halts(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any
     halt_periods = data["halt_periods"]
     has_halts = data["has_halts"]
 
-    title = "Trading Halts" if has_halts else "Trading Halts (no halt data)"
+    title = face_title("trading_halts", "" if has_halts else "no halt data")
     fig = _base_figure(go, theme, title=title)
 
     if not trades.empty:
@@ -3617,7 +3759,7 @@ def plotly_trading_halts(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any
     elif not has_halts:
         _add_notice(fig, "No trading halt events (raw_event_type == 7)", pal)
 
-    fig.update_xaxes(title_text="Time")
+    fig.update_xaxes(title_text=TIME_AXIS_LABEL)
     fig.update_yaxes(title_text="Price")
     return fig
 
@@ -3636,7 +3778,7 @@ def plotly_bars(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     on_clock = data["x_axis"] == "time"
 
     label = data.get("label", "")
-    fig = _base_figure(go, theme, title=f"Bars ({label})" if label else "Bars")
+    fig = _base_figure(go, theme, title=face_title("bars", label))
 
     x = data["x"]
     # go.Bar takes a width in milliseconds on a date axis and in axis units on
@@ -3649,19 +3791,22 @@ def plotly_bars(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
 
     volume = bars["volume"].to_numpy(dtype=float)
     signed = bars["signed_volume"].to_numpy(dtype=float)
-    fig.add_trace(
-        go.Bar(
-            x=x,
-            y=volume,
-            width=width,
-            marker_color=[pal.buy if s >= 0 else pal.sell for s in signed],
-            opacity=0.3,
-            name="Volume",
-            showlegend=False,
-            yaxis="y2",
-            hovertemplate="Volume: %{y}<extra></extra>",
+    names = {(mark, buy): text for mark, buy, text in BAR_LEGEND}
+    strip_x = pd.Series(x).reset_index(drop=True)
+    for buying, color in ((True, pal.buy), (False, pal.sell)):
+        keep = (signed >= 0) == buying
+        fig.add_trace(
+            go.Bar(
+                x=strip_x[keep],
+                y=volume[keep],
+                width=width,
+                marker_color=color,
+                opacity=0.3,
+                name=names["strip", buying],
+                yaxis="y2",
+                hovertemplate="Volume: %{y}<extra></extra>",
+            )
         )
-    )
     # One trace per direction, each in a single colour.  Plotly colours a
     # candle that closes where it opened by the close before it; the
     # matplotlib face, and the payload's "rising", count it as up.
@@ -3670,10 +3815,8 @@ def plotly_bars(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     # when every bar moves the same way.  A Series keeps the time axis's time
     # zone through the mask.
     x_values = pd.Series(x).reset_index(drop=True)
-    for up, color, name in (
-        (True, pal.buy, "close up / net buying"),
-        (False, pal.sell, "close down / net selling"),
-    ):
+    for up, color in ((True, pal.buy), (False, pal.sell)):
+        name = names["candle", up]
         keep = rising == up
         rows = bars[keep]
         fig.add_trace(
@@ -3702,15 +3845,18 @@ def plotly_bars(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
             "side": "right",
             "range": [0, data["volume_top"]],
             "showgrid": False,
-            "title": {"text": "Volume"},
+            "title": {"text": size_label("Volume")},
         },
+        barmode="overlay",
     )
+    if data.get("price_range") is not None:
+        fig.update_layout(yaxis_range=list(data["price_range"]))
     if on_clock:
-        fig.update_xaxes(title_text="Time")
+        fig.update_xaxes(title_text=TIME_AXIS_LABEL)
     else:
         positions, labels = data["ticks"]
         fig.update_xaxes(
-            title_text="Bar (labelled by close time)",
+            title_text=BAR_AXIS_LABEL,
             tickmode="array",
             tickvals=positions,
             ticktext=labels,

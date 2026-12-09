@@ -520,6 +520,7 @@ def _liquidity_at_touch_l3(s: Scene) -> Binding:
         events=s.events,
         start_time=s.zoom_start,
         end_time=s.zoom_end,
+        both_sides=True,
     )
 
 
@@ -720,8 +721,8 @@ CONCEPTS: tuple[Concept, ...] = (
         "cell of time and price, from the depth table; darker = busier, and a "
         "removal can be a cancel or a fill. L3: each order is "
         "one lifespan from placement to "
-        "outcome - orange = cancelled, green = filled (in full or in part), "
-        "purple = still resting when the window or the data ended, drawn to "
+        "outcome - amber = cancelled, indigo = filled (in full or in part), "
+        "pink = still resting when the window or the data ended, drawn to "
         "the end of the window. L3 also "
         "overlays iceberg refills and trades against hidden orders.",
     ),
@@ -806,8 +807,8 @@ CONCEPTS: tuple[Concept, ...] = (
         "How often orders filled, by how far from the touch they were placed. "
         "Each bar is one placement-distance bin (in bps): below 0 the order "
         "was placed behind the touch, the bar labelled 0 holds the orders "
-        "that joined the touch, and above 0 the order improved it. Green "
-        "is the share that filled in full, purple the share that filled in "
+        "that joined the touch, and above 0 the order improved it. Indigo "
+        "is the share that filled in full, pink the share that filled in "
         "part, and the rest were cancelled. The bins are cut at round "
         "distances, so they do not hold equal numbers of orders: the number "
         "on each bar is its orders, and a faded bar holds too few to read a "
@@ -864,8 +865,8 @@ CONCEPTS: tuple[Concept, ...] = (
         "Order Lifetime",
         "How long orders lived, from placement to fill or cancel, on a log "
         "scale: each bar is the share of the orders of one outcome whose "
-        "lifetime falls in that range. Green = filled (in full or in part), "
-        "orange = cancelled. Each outcome's bars add up to 100%, so the few "
+        "lifetime falls in that range. Indigo = filled (in full or in part), "
+        "amber = cancelled. Each outcome's bars add up to 100%, so the few "
         "filled orders compare with the many cancelled ones. Orders still "
         "resting when the data ended are left out, and so are the orders a "
         "capture closed only because it stopped; the subtitle says how many.",
@@ -883,7 +884,7 @@ CONCEPTS: tuple[Concept, ...] = (
         "Queue Position",
         "How long orders at the touch waited, by the rank they joined the "
         "queue at (1 = front), over the whole run. Each box is one rank and "
-        "one outcome: green = filled (in full or in part), orange = "
+        "one outcome: indigo = filled (in full or in part), amber = "
         "cancelled. The box spans the middle half of the waits, the line is "
         "the median, and the whiskers run from the 10th to the 90th "
         "percentile. The wait runs from joining the queue to filling or "
@@ -909,11 +910,14 @@ CONCEPTS: tuple[Concept, ...] = (
         },
         "Liquidity at the Touch",
         "Liquidity a marketable order meets first. L2: resting size at the "
-        "best bid/ask. On a per-order run, an event rug beneath (gray = "
-        "created, amber = cancelled, green = filled) marks when the book "
+        "best ask (above zero) and the best bid (below zero). On a "
+        "per-order run, an event rug beneath (gray = created, amber = "
+        "cancelled, indigo = filled) marks when the book "
         "churned. L3: the "
-        "touch queue's composition - each cell is the age of the order at "
-        "that rank; pale = recent churn, dark = sticky liquidity.",
+        "touch queue's composition, asks over bids - each cell is the age of "
+        "the order at that rank; pale = recent churn, dark = sticky "
+        "liquidity. The colour scale ends near the 99th percentile of the "
+        "ages when a few orders are much older than the rest.",
     ),
     Concept(
         "depth_bands",
@@ -965,7 +969,7 @@ CONCEPTS: tuple[Concept, ...] = (
         "Cost to Trade",
         "What it would cost to buy or to sell one size at once, through the "
         "run: the average price of walking the book from the touch, against "
-        "the mid, in bps. Green = buying from the asks, orange = selling to "
+        "the mid, in bps. Green = buying from the asks, magenta = selling to "
         "the bids. The size is the run's 99th-percentile trade unless one is "
         "given. A gap means that side held less than the size, or a side of the "
         "book was empty.",
@@ -1121,3 +1125,32 @@ _BY_KEY: dict[str, Concept] = {concept.key: concept for concept in CONCEPTS}
 def concept(key: str) -> Concept | None:
     """The table's entry for *key*, or ``None`` when the table has none."""
     return _BY_KEY.get(key)
+
+
+_OTHER_TITLES: dict[str, str] = {"trading_halts": "Trading Halts"}
+
+
+def face_title(key: str, detail: str = "") -> str:
+    """The title every backend writes on the face *key*.
+
+    It is the title of the face's gallery card: the concept's title, or the
+    title of the metric registered under *key*.  So one face has one title in
+    Matplotlib, Plotly and Bokeh, and the figure and its card agree.  *detail*
+    says what this one figure shows (the instant of a book, the side of a
+    queue, that there is no data) and follows the title after a colon::
+
+        face_title("spread")                      # 'Spread'
+        face_title("price_view", "no data")       # 'Price View: no data'
+    """
+    from ob_analytics.metrics import METRICS
+
+    declared = concept(key)
+    if declared is not None and declared.title:
+        title = declared.title.replace(" ({snapshot})", "")
+    elif key in _OTHER_TITLES:
+        title = _OTHER_TITLES[key]
+    elif key in METRICS:
+        title = METRICS.get(key).title
+    else:
+        title = key.replace("_", " ").title()
+    return f"{title}: {detail}" if detail else title

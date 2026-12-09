@@ -51,6 +51,7 @@ from ob_analytics.visualization import (
     plot,
     save_figure,
 )
+from ob_analytics.visualization._labels import TIME_ZONE
 from ob_analytics.visualization._renderers import (
     _BACKEND_MODULES,
     _kind_text,
@@ -210,12 +211,48 @@ def _concept_cards(scene: _concepts.Scene) -> list[PlotConcept]:
                 entry.key, title, entry.key, binding.prepare, binding.kwargs
             )
         if variants or unavailable:
+            note = entry.note
+            if "{snapshot}" not in entry.title:
+                note = " ".join(filter(None, [note, _window_note(scene, variants)]))
             cards.append(
-                PlotConcept(
-                    entry.key, title, variants, entry.note, unavailable=unavailable
-                )
+                PlotConcept(entry.key, title, variants, note, unavailable=unavailable)
             )
     return cards
+
+
+def _window_note(scene: _concepts.Scene, variants: dict[Level, PlotSpec]) -> str:
+    """Say which stretch of the run each face of a card shows.
+
+    A face bound with a start and an end time shows that window; any other
+    face shows the whole run.  The card says so, because the gallery zooms
+    some faces to one stretch of the run and a reader cannot tell which from the
+    axis alone.  When the card's faces differ, each level is named.
+    """
+    clock = scene.events if not scene.events.empty else scene.depth
+    if clock.empty:
+        return ""
+    run = (clock["timestamp"].min(), clock["timestamp"].max())
+    one_day = run[0].date() == run[1].date()
+
+    def stamp(time: pd.Timestamp) -> str:
+        return f"{time:%H:%M:%S}" if one_day else f"{time:%Y-%m-%d %H:%M:%S}"
+
+    def shown(spec: PlotSpec) -> str:
+        start = spec.prep_kwargs.get("start_time")
+        end = spec.prep_kwargs.get("end_time")
+        if start is None or end is None or (start <= run[0] and end >= run[1]):
+            return "the whole run"
+        return f"{stamp(start)} to {stamp(end)} {TIME_ZONE}, not the whole run"
+
+    texts = {level: shown(spec) for level, spec in variants.items()}
+    if not texts:
+        return ""
+    if len(set(texts.values())) == 1:
+        return f"Shows {next(iter(texts.values()))}."
+    return " ".join(
+        f"{level.value} shows {text}."
+        for level, text in sorted(texts.items(), key=lambda item: item[0].value)
+    )
 
 
 def _compute_settings(metric: Any) -> frozenset[str]:
@@ -1171,6 +1208,19 @@ def _thinned_note(prepared: dict[tuple[int, int], dict | Exception]) -> str:
     return ""
 
 
+def _fit_panel_width(fig: Any) -> None:
+    """Let a Bokeh figure take the width of the gallery panel it is shown in.
+
+    A Bokeh figure has a fixed width in pixels.  In a gallery column narrower
+    than that it would be cut off, with a scrollbar.  The height stays as the
+    face set it.
+    """
+    from bokeh.models import LayoutDOM
+
+    for model in fig.select({"type": LayoutDOM}):
+        model.sizing_mode = "stretch_width"
+
+
 def _render_and_save(
     panel: _Panel,
     out: Path,
@@ -1223,6 +1273,7 @@ def _render_and_save(
         elif panel.backend == "bokeh":
             from bokeh.io import save as bokeh_save
 
+            _fit_panel_width(fig)
             bokeh_save(
                 fig, filename=f"{target}.html", resources="cdn", title=panel.stem
             )

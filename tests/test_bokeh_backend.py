@@ -115,7 +115,8 @@ class TestBokehPriceLevels:
         overlay = hidden_liquidity_overlay
         fig = bokeh_depth_heatmap(prepare.depth_heatmap(plot_depth, **overlay))
         labels = {item.label["value"] for item in fig.legend[0].items}
-        assert {"Iceberg chain", "Iceberg refill", "Hidden-order trade"} <= labels
+        assert {"Iceberg chain (side colour)", "Hidden-order trade"} <= labels
+        assert any(str(n).startswith("Iceberg refill (") for n in labels)
         chains = next(r for r in fig.renderers if type(r.glyph).__name__ == "MultiLine")
         assert (
             len(chains.data_source.data["xs"])

@@ -12,7 +12,7 @@ reads its colours from ``theme.palette``.
 from __future__ import annotations
 
 import functools
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any, TypeVar, cast
 
@@ -33,13 +33,30 @@ from matplotlib.patches import FancyBboxPatch, Patch
 
 from ob_analytics.protocols import Level
 from ob_analytics.visualization import _renderers
+from ob_analytics.visualization._concepts import face_title
 from ob_analytics.visualization._data import (
+    BAR_AXIS_LABEL,
+    BAR_LEGEND,
     NO_DEPTH_NOTICE,
+    QUEUE_WAIT_BOX_WIDTH,
+    QUEUE_WAIT_OFFSETS,
     biased_color_norm,
     check_book_payload_level,
+    events_histogram_label,
+    events_histogram_title,
     l1_card_texts,
     level_alpha,
+    refill_marker_size,
+    seconds_label,
     trade_tape_layers,
+)
+from ob_analytics.visualization._labels import (
+    TIME_AXIS_LABEL,
+    format_number,
+    format_tick,
+    instant_text,
+    size_label,
+    tick_decimals,
 )
 from ob_analytics.visualization._palette import Palette
 from ob_analytics.visualization._theme import DEFAULT_THEME, PlotTheme
@@ -82,11 +99,93 @@ def _themed(renderer: _Renderer) -> _Renderer:
         data: dict, ax: Axes | None = None, *, theme: PlotTheme = DEFAULT_THEME
     ) -> Figure:
         if ax is not None:
-            return renderer(data, ax, theme=theme)
+            host = ax.get_figure()
+            before = set(host.axes) - {ax} if host is not None else set()
+            fig = renderer(data, ax, theme=theme)
+            _format_axes(a for a in fig.axes if a not in before)
+            return fig
         with mpl.rc_context(cast(Any, _theme_rc(theme))):
-            return renderer(data, None, theme=theme)
+            fig = renderer(data, None, theme=theme)
+            _format_axes(fig.axes)
+            if fig.get_layout_engine() is None:
+                fig.tight_layout()
+            return fig
 
     return cast(_Renderer, wrapper)
+
+
+class _FullNumbers(mticker.ScalarFormatter):
+    """Tick labels of a linear axis, each number written in full.
+
+    Every label has the decimals the ticks need and a comma between
+    thousands; the axis has no offset and no power of ten beside it.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(useOffset=False)
+        self._decimals = 0
+
+    def set_locs(self, locs: Any) -> None:
+        """Take the tick positions, and from them the decimals to write."""
+        super().set_locs(locs)
+        self._decimals = tick_decimals(locs)
+
+    def get_offset(self) -> str:
+        """Nothing: every label is the whole number."""
+        return ""
+
+    def __call__(self, x: float, pos: int | None = None) -> str:
+        """The label of the tick at *x*."""
+        return format_tick(x, self._decimals)
+
+
+class _FullLogNumbers(mticker.Formatter):
+    """Tick labels of a log axis, each number written in full.
+
+    *chosen* is the axis's own log formatter.  It still decides which ticks
+    get a label; a labelled tick reads ``1,000`` or ``2``, not ``10³`` or
+    ``2 × 10⁰``.
+    """
+
+    def __init__(self, chosen: mticker.Formatter) -> None:
+        self._chosen = chosen
+
+    def set_axis(self, axis: Any) -> None:
+        """Bind this formatter and the axis's own to *axis*."""
+        super().set_axis(axis)
+        self._chosen.set_axis(axis)
+
+    def set_locs(self, locs: Any) -> None:
+        """Hand the tick positions to the axis's own formatter."""
+        self._chosen.set_locs(locs)
+
+    def __call__(self, x: float, pos: int | None = None) -> str:
+        """The label of the tick at *x*, or nothing where the axis labels none."""
+        return format_number(x) if self._chosen(x, pos) else ""
+
+
+def _format_axes(axes: Iterable[Axes]) -> None:
+    """Give each of *axes* the shared number and time formats.
+
+    Every Matplotlib renderer returns its figure through this function (see
+    :func:`_themed`).  A linear axis with Matplotlib's default labels takes
+    :class:`_FullNumbers`, a log axis :class:`_FullLogNumbers`, and a date
+    axis with Matplotlib's default labels the format of
+    :func:`format_time_axis`.  An axis whose renderer set its own labels (a
+    fixed list, a function, a percentage) keeps them.
+    """
+    for ax in axes:
+        for axis in (ax.xaxis, ax.yaxis):
+            major = axis.get_major_formatter()
+            minor = axis.get_minor_formatter()
+            if type(major) is mticker.ScalarFormatter:
+                axis.set_major_formatter(_FullNumbers())
+            elif isinstance(major, mticker.LogFormatter):
+                axis.set_major_formatter(_FullLogNumbers(major))
+            elif isinstance(major, mdates.AutoDateFormatter) and axis is ax.xaxis:
+                format_time_axis(ax)
+            if isinstance(minor, mticker.LogFormatter):
+                axis.set_minor_formatter(_FullLogNumbers(minor))
 
 
 def _create_axes(
@@ -107,6 +206,12 @@ def _create_axes(
     return fig, new_ax
 
 
+_TIME_TICKS = ["%Y", "%b", "%d", "%H:%M", "%H:%M", "%S.%f"]
+_TIME_TICKS_AT_ZERO = ["", "%Y", "%b", "%H:%M\n%b %d", "%H:%M", "%H:%M"]
+
+_TIME_OFFSETS = ["", "%Y", "%Y-%m", "%Y-%m-%d", "%Y-%m-%d", "%Y-%m-%d %H:%M"]
+
+
 def format_time_axis(ax: Axes) -> None:
     """Consistent intraday ticks for a date-valued x-axis.
 
@@ -116,10 +221,21 @@ def format_time_axis(ax: Axes) -> None:
     path (one ``Path`` rebuilt per segment on every draw, as profiling
     showed); for unit-converted axes only the tick style changes (the
     default formatter rendered "02 02:45"-style day prefixes).
+
+    The ticks are in UTC.  A tick at midnight reads ``00:00`` with the new
+    day under it, and the date the ticks leave out is written once at the
+    end of the axis, as ``2026-11-10``.
     """
     locator = mdates.AutoDateLocator()
     ax.xaxis.set_major_locator(locator)
-    ax.xaxis.set_major_formatter(mdates.ConciseDateFormatter(locator))
+    ax.xaxis.set_major_formatter(
+        mdates.ConciseDateFormatter(
+            locator,
+            formats=_TIME_TICKS,
+            zero_formats=_TIME_TICKS_AT_ZERO,
+            offset_formats=_TIME_OFFSETS,
+        )
+    )
 
 
 def save_figure(
@@ -161,7 +277,7 @@ def mpl_time_series(
     fig, ax = _create_axes(ax, figsize=(10, 6))
     sns.lineplot(data=df, x="ts", y="val", drawstyle="steps-post", ax=ax)
     ax.set_title(data["title"])
-    ax.set_xlabel("time")
+    ax.set_xlabel(TIME_AXIS_LABEL)
     ax.set_ylabel(data["y_label"])
     format_time_axis(ax)
     ax.grid(True)
@@ -262,8 +378,8 @@ def mpl_trade_tape_aggregate(
         for label, area in data["size_key"]
     ]
 
-    ax.set_title("Trade Prices")
-    ax.set_xlabel("Time")
+    ax.set_title(face_title("trade_tape"))
+    ax.set_xlabel(TIME_AXIS_LABEL)
     ax.set_ylabel("Price")
     y_range = data.get("y_range")
     if y_range is not None:
@@ -274,7 +390,7 @@ def mpl_trade_tape_aggregate(
         ax.legend(
             handles=handles,
             loc="upper center",
-            bbox_to_anchor=(0.5, -0.12),
+            bbox_to_anchor=(0.5, -0.2),
             ncol=len(handles),
             columnspacing=1.2,
             handletextpad=0.4,
@@ -316,11 +432,11 @@ def _draw_iceberg_overlay(
         ax.scatter(
             mdates.date2num(refills["timestamp"]),
             refills["price"],
-            s=32,
+            s=refill_marker_size(len(refills)) ** 2,
             marker="D",
             c=colors,
             edgecolors="black",
-            linewidths=0.5,
+            linewidths=0.4,
             zorder=5,
         )
         drew = True
@@ -328,6 +444,7 @@ def _draw_iceberg_overlay(
 
 
 def _iceberg_legend_handles(pal: Palette) -> list[Line2D]:
+    """The legend of the iceberg overlay: the chain, and a refill of each side."""
     return [
         Line2D(
             [0],
@@ -335,17 +452,20 @@ def _iceberg_legend_handles(pal: Palette) -> list[Line2D]:
             color=pal.reference_line,
             alpha=0.7,
             linewidth=1.2,
-            label="Iceberg chain",
+            label="Iceberg chain (side colour)",
         ),
-        Line2D(
-            [0],
-            [0],
-            marker="D",
-            linestyle="none",
-            markerfacecolor=pal.reference_line,
-            markeredgecolor="black",
-            markersize=6,
-            label="Iceberg refill",
+        *(
+            Line2D(
+                [0],
+                [0],
+                marker="D",
+                linestyle="none",
+                markerfacecolor=color,
+                markeredgecolor="black",
+                markersize=6,
+                label=f"Iceberg refill ({side})",
+            )
+            for side, color in (("bid", pal.bid), ("ask", pal.ask))
         ),
     ]
 
@@ -588,10 +708,10 @@ def mpl_depth_heatmap(
     # axis off the date units converter (see its docstring).
     format_time_axis(ax)
 
-    ax.set_xlabel("Time")
-    ax.set_ylabel("Limit Price")
+    ax.set_xlabel(TIME_AXIS_LABEL)
+    ax.set_ylabel("Limit price")
     notice = data.get("notice") or (NO_DEPTH_NOTICE if depth.empty else None)
-    _set_title(ax, "Depth Heatmap", notice, pal)
+    _set_title(ax, face_title("depth_heatmap"), notice, pal)
 
     y_range = data.get("y_range")
     if y_range is not None:
@@ -618,7 +738,7 @@ def mpl_depth_heatmap(
             by_label.values(),
             by_label.keys(),
             loc="upper center",
-            bbox_to_anchor=(0.5, -0.13),
+            bbox_to_anchor=(0.5, -0.2),
             ncol=4,
             frameon=False,
             borderaxespad=0.0,
@@ -638,7 +758,7 @@ def mpl_order_activity_aggregate(
     pal = theme.palette
     own_figure = ax is None
     fig, ax = _create_axes(ax, figsize=(10, 6))
-    title = "Price-level changes"
+    title = face_title("order_activity", "price-level changes")
     if data["too_few"]:
         _too_few(ax, title, data["too_few"], pal)
         return fig
@@ -653,7 +773,7 @@ def mpl_order_activity_aggregate(
     cbar = fig.colorbar(mesh, ax=ax)
     cbar.set_label("Changes per cell")
     format_time_axis(ax)
-    ax.set_xlabel("Time")
+    ax.set_xlabel(TIME_AXIS_LABEL)
     ax.set_ylabel("Price")
     ax.set_yticks(data["price_ticks"])
     _set_title(ax, title, f"{data['n_changes']:,} size changes to price levels", pal)
@@ -712,8 +832,8 @@ def _mpl_book_bars(
                 zorder=1,
             )
 
-    ax.set_title(data["timestamp"].strftime("%Y-%m-%d %H:%M:%S UTC"))
-    ax.set_xlabel("Size (per order)" if per_order else "Size (aggregate per level)")
+    ax.set_title(face_title("book_snapshot", instant_text(data["timestamp"])))
+    ax.set_xlabel(size_label("Size", "per order" if per_order else "total per level"))
     ax.set_ylabel("Price")
     ax.set_xlim(left=0)
     if not (bids.empty and asks.empty):
@@ -772,9 +892,9 @@ def _mpl_depth_curve(
         if per_order:
             ax.scatter(s["price"], s["liquidity"], s=18, color=color, zorder=3)
 
-    ax.set_title(data["timestamp"].strftime("%Y-%m-%d %H:%M:%S UTC"))
+    ax.set_title(face_title("depth_chart", instant_text(data["timestamp"])))
     ax.set_xlabel("Price")
-    ax.set_ylabel("Cumulative liquidity")
+    ax.set_ylabel(size_label("Cumulative liquidity"))
     ax.legend(loc="upper center")
     if own_figure:
         fig.tight_layout()
@@ -868,7 +988,7 @@ def mpl_cancellations_per_order(
             panel_ax.set_xlim(data["age_edges"][0], data["age_edges"][-1])
             panel_ax.set_ylim(data["distance_edges"][0], data["distance_edges"][-1])
             panel_ax.format_coord = cell_under
-        panel_ax.set_title(f"Cancelled {label}")
+        panel_ax.set_title(face_title("cancellations", f"{label} orders"))
         panel_ax.set_xlabel("Age at cancel (log)")
     panels[0][0].set_ylabel(
         data.get("distance_label") or "Placed from the touch (bps, log each way)"
@@ -953,9 +1073,9 @@ def mpl_order_activity_per_order(
     if price_ticks is not None:
         ax.set_yticks(price_ticks)
 
-    ax.set_xlabel("Time")
-    ax.set_ylabel("Limit Price")
-    ax.set_title("Order lifecycles (place → outcome)")
+    ax.set_xlabel(TIME_AXIS_LABEL)
+    ax.set_ylabel("Limit price")
+    ax.set_title(face_title("order_activity", "order lifecycles, place to outcome"))
 
     shown_of = data.get("shown_of")
     if shown_of is not None:
@@ -970,7 +1090,25 @@ def mpl_order_activity_per_order(
             color=pal.label,
             fontstyle="italic",
         )
-    handles = list(ax.get_legend_handles_labels()[0]) if drew_any else []
+    handles: list[Any] = [
+        Line2D([0], [0], color=color, linewidth=2.5, label=label)
+        for side, color, label in (
+            (data["filled"], pal.filled, "filled"),
+            (data["cancelled"], pal.cancelled, "cancelled"),
+            (data["resting"], pal.partial, "still resting"),
+        )
+        if not side.empty
+    ]
+    if drew_any:
+        handles.append(
+            Line2D(
+                [0],
+                [0],
+                color=pal.reference_line,
+                linewidth=4,
+                label="thicker line = larger order",
+            )
+        )
     if drew_icebergs:
         handles.extend(_iceberg_legend_handles(pal))
     if drew_hidden:
@@ -980,13 +1118,6 @@ def mpl_order_activity_per_order(
     if own_figure:
         fig.tight_layout()
     return fig
-
-
-_WAIT_OFFSETS = {"filled": -0.2, "cancelled": 0.2}
-"""Where each fate's box sits beside its rank on the queue-wait face."""
-
-_WAIT_BOX_WIDTH = 0.36
-"""The width of a queue-wait box, in rank groups."""
 
 
 @renders("queue_position", L3)
@@ -1004,7 +1135,7 @@ def mpl_queue_position_per_order(
     pal = theme.palette
     own_figure = ax is None
     fig, ax = _create_axes(ax, figsize=(11, 6))
-    title = "Queue waits at the touch, by starting rank"
+    title = face_title("queue_position", "waits at the touch, by starting rank")
     if data["too_few"]:
         _too_few(ax, title, data["too_few"], pal)
         return fig
@@ -1015,13 +1146,13 @@ def mpl_queue_position_per_order(
         dot = dots[dots["fate"] == fate]
         if box.empty and dot.empty:
             continue
-        x = box["rank_group"].to_numpy(dtype=float) + _WAIT_OFFSETS[fate]
+        x = box["rank_group"].to_numpy(dtype=float) + QUEUE_WAIT_OFFSETS[fate]
         ax.vlines(x, box["p10"], box["p90"], color=color, linewidth=1)
         ax.bar(
             x,
             box["p75"] - box["p25"],
             bottom=box["p25"],
-            width=_WAIT_BOX_WIDTH,
+            width=QUEUE_WAIT_BOX_WIDTH,
             color=mcolors.to_rgba(color, 0.35),
             edgecolor=color,
             linewidth=1,
@@ -1029,8 +1160,8 @@ def mpl_queue_position_per_order(
         )
         ax.hlines(
             box["median"],
-            x - _WAIT_BOX_WIDTH / 2,
-            x + _WAIT_BOX_WIDTH / 2,
+            x - QUEUE_WAIT_BOX_WIDTH / 2,
+            x + QUEUE_WAIT_BOX_WIDTH / 2,
             color=color,
             linewidth=2,
         )
@@ -1047,7 +1178,7 @@ def mpl_queue_position_per_order(
             )
         if not dot.empty:
             ax.scatter(
-                dot["rank_group"].to_numpy(dtype=float) + _WAIT_OFFSETS[fate],
+                dot["rank_group"].to_numpy(dtype=float) + QUEUE_WAIT_OFFSETS[fate],
                 dot["wait_s"],
                 s=14,
                 color=color,
@@ -1081,26 +1212,21 @@ def mpl_liquidity_at_touch_aggregate(
     own_figure = ax is None
     fig, ax = _create_axes(ax, figsize=(10, 6))
     ts = data["timestamp"]
-    # Thin, semi-transparent step lines so the bid and ask series stay legible
-    # where they overplot in the dense band near the touch.
-    ax.plot(
-        ts,
-        data["bid_vol"],
-        color=pal.bid,
-        linewidth=0.9,
-        alpha=0.7,
-        drawstyle="steps-post",
-        label="Best bid size",
-    )
-    ax.plot(
-        ts,
-        data["ask_vol"],
-        color=pal.ask,
-        linewidth=0.9,
-        alpha=0.7,
-        drawstyle="steps-post",
-        label="Best ask size",
-    )
+    # Thin step lines, the ask above zero and the bid below it, so neither
+    # series is drawn over the other.
+    for sizes, sign, color, label in (
+        (data["ask_vol"], 1.0, pal.ask, "Best ask size (above zero)"),
+        (data["bid_vol"], -1.0, pal.bid, "Best bid size (below zero)"),
+    ):
+        ax.plot(
+            ts,
+            sign * np.asarray(sizes, dtype=float),
+            color=color,
+            linewidth=0.9,
+            drawstyle="steps-post",
+            label=label,
+        )
+    ax.axhline(0, color=pal.rule, linewidth=0.8)
     rug = data.get("rug")
     if rug is not None:
         # Event rug at the bottom (x = data, y = axes fraction): when the book
@@ -1122,13 +1248,17 @@ def mpl_liquidity_at_touch_aggregate(
                     linewidth=0.5,
                     alpha=0.4,
                 )
+                ax.plot([], [], color=color, linewidth=1.5, label=f"{cat} (event)")
 
     format_time_axis(ax)
-    ax.set_xlabel("Time")
-    ax.set_ylabel("Size at touch")
-    ax.set_title("Liquidity at the touch")
+    if data.get("y_range") is not None:
+        ax.set_ylim(data["y_range"])
+        ax.set_yticks(data["y_ticks"], data["y_tick_text"])
+    ax.set_xlabel(TIME_AXIS_LABEL)
+    ax.set_ylabel(size_label("Size at the touch", "asks above zero, bids below"))
+    _set_title(ax, face_title("liquidity_at_touch"), data.get("notice"), pal)
     if len(ts) > 0:
-        ax.legend(loc="upper right")
+        ax.legend(loc="best", ncols=2, fontsize="small")
     ax.grid(True)
     if own_figure:
         fig.tight_layout()
@@ -1146,15 +1276,30 @@ def mpl_liquidity_at_touch_per_order(
     bottom); pale = recent churn, dark = sticky liquidity.
     """
     own_figure = ax is None
-    fig, ax = _create_axes(ax, figsize=(12, 6))
+    opposite = data.get("opposite") if own_figure else None
+    if opposite is None:
+        fig, ax = _create_axes(ax, figsize=(12, 6))
+        _mpl_queue_ages(fig, ax, data, time_label=True)
+    else:
+        asks, bids = (data, opposite) if data["side"] == "ask" else (opposite, data)
+        fig, (upper, lower) = plt.subplots(2, 1, figsize=(12, 8), sharex=True)
+        _mpl_queue_ages(fig, upper, asks, time_label=False)
+        _mpl_queue_ages(fig, lower, bids, time_label=True)
+    if own_figure:
+        fig.tight_layout()
+    return fig
+
+
+def _mpl_queue_ages(fig: Figure, ax: Axes, data: dict, *, time_label: bool) -> None:
+    """Draw one side's touch queue on *ax*: order age by rank over time."""
     ages = data["ages"]
     times = data["times"]
     max_rank = data["max_rank"]
     side = data.get("side", "bid")
 
     if max_rank == 0 or ages.size == 0:
-        ax.set_title("Queue composition at the touch (no data)")
-        return fig
+        ax.set_title(face_title("liquidity_at_touch", "queue composition, no data"))
+        return
 
     xc = mdates.date2num(pd.to_datetime(times))
     if len(xc) > 1:
@@ -1164,17 +1309,20 @@ def mpl_liquidity_at_touch_per_order(
         xedges = np.array([xc[0] - 0.5, xc[0] + 0.5])
     yedges = np.arange(0.5, max_rank + 1.5)
 
-    pcm = ax.pcolormesh(xedges, yedges, ages, cmap="Blues", shading="flat")
-    cbar = fig.colorbar(pcm, ax=ax)
+    top = data.get("age_top") or None
+    oldest = float(np.nanmax(ages)) if np.isfinite(ages).any() else 0.0
+    cut = top is not None and oldest > top
+    pcm = ax.pcolormesh(
+        xedges, yedges, ages, cmap="Blues", shading="flat", vmin=0, vmax=top
+    )
+    cbar = fig.colorbar(pcm, ax=ax, extend="max" if cut else "neither")
     cbar.set_label("Order age (s)")
 
     format_time_axis(ax)
-    ax.set_xlabel("Time")
+    if time_label:
+        ax.set_xlabel(TIME_AXIS_LABEL)
     ax.set_ylabel(f"Queue rank (1 = front, {side})")
-    ax.set_title(f"Queue composition at the touch ({side})")
-    if own_figure:
-        fig.tight_layout()
-    return fig
+    ax.set_title(face_title("liquidity_at_touch", f"queue composition, {side} side"))
 
 
 @renders("price_view", L2)
@@ -1187,7 +1335,7 @@ def mpl_price_view(
     own_figure = ax is None
     fig, ax = _create_axes(ax, figsize=(11, 6))
     if len(data["timestamp"]) == 0:
-        ax.set_title("Price view (no data)")
+        ax.set_title(face_title("price_view", "no data"))
         return fig
     x = mdates.date2num(data["timestamp"])
     bid = data["best_bid_price"]
@@ -1240,9 +1388,9 @@ def mpl_price_view(
     y_range = data.get("y_range")
     if y_range is not None:
         ax.set_ylim(y_range)
-    ax.set_xlabel("Time")
+    ax.set_xlabel(TIME_AXIS_LABEL)
     ax.set_ylabel("Price")
-    ax.set_title("Price view — spread ribbon + microprice")
+    ax.set_title(face_title("price_view"))
     ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1.0), borderaxespad=0.0)
     if own_figure:
         fig.tight_layout()
@@ -1258,7 +1406,7 @@ def mpl_spread(
     pal = theme.palette
     own_figure = ax is None
     fig, ax = _create_axes(ax, figsize=(11, 5))
-    title = "Quoted spread"
+    title = face_title("spread")
     if data["too_few"]:
         _too_few(ax, title, data["too_few"], pal)
         return fig
@@ -1288,7 +1436,7 @@ def mpl_spread(
     )
     format_time_axis(ax)
     ax.set_ylim(data["y_range"])
-    ax.set_xlabel("Time")
+    ax.set_xlabel(TIME_AXIS_LABEL)
     ax.set_ylabel("Spread (quote currency)")
     _set_title(ax, title, data.get("notice"), pal)
     ax.legend(loc="upper right")
@@ -1306,20 +1454,20 @@ def mpl_cost_to_trade(
     pal = theme.palette
     own_figure = ax is None
     fig, ax = _create_axes(ax, figsize=(12, 5))
-    title = "Cost to trade"
+    title = face_title("cost_to_trade")
     if data["too_few"]:
         _too_few(ax, title, data["too_few"], pal)
         return fig
     x = mdates.date2num(pd.DatetimeIndex(data["timestamp"]))
     size = data["size"]
     for values, color, label in (
-        (data["buy_bps"], pal.buy, f"buy {size:g}"),
-        (data["sell_bps"], pal.sell, f"sell {size:g}"),
+        (data["buy_bps"], pal.buy, f"buy {format_number(size)}"),
+        (data["sell_bps"], pal.sell, f"sell {format_number(size)}"),
     ):
         ax.plot(x, values, color=color, linewidth=1.2, label=label)
     ax.set_ylim(*data["y_range"])
     format_time_axis(ax)
-    ax.set_xlabel("Time")
+    ax.set_xlabel(TIME_AXIS_LABEL)
     ax.set_ylabel("Cost (bps of the mid)")
     _set_title(ax, title, data.get("notice"), pal)
     ax.legend(loc="upper left")
@@ -1345,7 +1493,7 @@ def mpl_l1_ticker(
     own_figure = ax is None
     fig, ax = _create_axes(ax, figsize=(11, 5))
     if len(data["timestamp"]) == 0:
-        ax.set_title("Level 1 quote (no data)")
+        ax.set_title(face_title("l1_ticker", "no data"))
         return fig
     x = mdates.date2num(data["timestamp"])
     last: dict[str, Any] = {"color": pal.price_line, "lw": 2.6, "alpha": 0.45}
@@ -1399,11 +1547,11 @@ def mpl_l1_ticker(
         borderaxespad=0.0,
     )
     format_time_axis(ax)
-    ax.set_xlabel("Time")
+    ax.set_xlabel(TIME_AXIS_LABEL)
     ax.set_ylabel("Price")
     _set_title(
         ax,
-        "Level 1 quote — best bid, best ask, last trade",
+        face_title("l1_ticker"),
         data.get("notice"),
         pal,
     )
@@ -1553,9 +1701,9 @@ def mpl_book_signals(
 
     ax.tick_params(axis="x", labelbottom=False)
     format_time_axis(obi_ax)
-    obi_ax.set_xlabel("Time")
+    obi_ax.set_xlabel(TIME_AXIS_LABEL)
     ax.set_ylabel("Price")
-    ax.set_title("Book signals — micro-price vs mid, and order book imbalance (OBI)")
+    ax.set_title(face_title("book_signals"))
 
     outside = {
         "loc": "upper left",
@@ -1592,7 +1740,7 @@ def mpl_trade_size(
     pal = theme.palette
     own_figure = ax is None
     fig, ax = _create_axes(ax, figsize=(11, 5))
-    title = "Trade-size distribution"
+    title = face_title("trade_size")
     if data["too_few"]:
         _too_few(ax, title, data["too_few"], pal)
         return fig
@@ -1620,7 +1768,7 @@ def mpl_trade_size(
     ax.set_yticks(data["y_ticks"], data["y_tick_labels"])
     ax.set_xlim(data["x_range"])
     ax.set_ylim(data["y_range"])
-    ax.set_xlabel("Trade size (log scale)")
+    ax.set_xlabel(size_label("Trade size", "log scale"))
     ax.set_ylabel("Trades (buys up, sells down)")
     _set_title(ax, title, data.get("notice"), pal)
     ax.legend(loc="upper right")
@@ -1638,7 +1786,7 @@ def mpl_volume_profile(
     pal = theme.palette
     own_figure = ax is None
     fig, ax = _create_axes(ax, figsize=(9, 7))
-    title = "Volume profile"
+    title = face_title("volume_profile")
     if data["too_few"]:
         _too_few(ax, title, data["too_few"], pal)
         return fig
@@ -1660,7 +1808,7 @@ def mpl_volume_profile(
     ax.set_ylim(data["y_range"])
     ax.set_xlim(0, float(profile["volume"].max()) * 1.05)
     ax.ticklabel_format(axis="y", style="plain", useOffset=False)
-    ax.set_xlabel("Volume traded")
+    ax.set_xlabel(size_label("Volume traded"))
     ax.set_ylabel("Price")
     ax.set_title(title)
     ax.legend(loc="upper right")
@@ -1678,7 +1826,7 @@ def mpl_cumulative_signed_volume(
     pal = theme.palette
     own_figure = ax is None
     fig, ax = _create_axes(ax, figsize=(11, 5))
-    title = "Cumulative signed volume"
+    title = face_title("cumulative_signed_volume")
     if data["too_few"]:
         _too_few(ax, title, data["too_few"], pal)
         return fig
@@ -1708,8 +1856,8 @@ def mpl_cumulative_signed_volume(
     ax.axhline(0, color=pal.rule, linewidth=0.8)
     format_time_axis(ax)
     ax.set_ylim(data["y_range"])
-    ax.set_xlabel("Time")
-    ax.set_ylabel("Signed volume (buys minus sells)")
+    ax.set_xlabel(TIME_AXIS_LABEL)
+    ax.set_ylabel(size_label("Signed volume", "buys minus sells"))
     ax.set_title(title)
     ax.legend(loc="upper left")
     if own_figure:
@@ -1726,7 +1874,7 @@ def mpl_mid_response(
     pal = theme.palette
     own_figure = ax is None
     fig, ax = _create_axes(ax, figsize=(11, 5))
-    title = "Mid response"
+    title = face_title("mid_response")
     if data["too_few"]:
         _too_few(ax, title, data["too_few"], pal)
         return fig
@@ -1762,7 +1910,7 @@ def mpl_event_rate(
     pal = theme.palette
     own_figure = ax is None
     fig, ax = _create_axes(ax, figsize=(12, 5))
-    title = "Event rate"
+    title = face_title("event_rate")
     if data["too_few"]:
         _too_few(ax, title, data["too_few"], pal)
         return fig
@@ -1781,7 +1929,7 @@ def mpl_event_rate(
     ax.set_ylim(*data["y_range"])
     ax.set_xlim(x[0], x[-1])
     format_time_axis(ax)
-    ax.set_xlabel("Time")
+    ax.set_xlabel(TIME_AXIS_LABEL)
     ax.set_ylabel("Events per second")
     _set_title(ax, title, data.get("notice"), pal)
     ax.legend(loc="upper left")
@@ -1829,7 +1977,7 @@ def mpl_time_of_day(
     Drawn into a caller's *ax*, only the first measure is drawn.
     """
     pal = theme.palette
-    title = "Time of day"
+    title = face_title("time_of_day")
     if data["too_few"]:
         fig, ax = _create_axes(ax, figsize=(12, 5))
         _too_few(ax, title, data["too_few"], pal)
@@ -1865,7 +2013,7 @@ def mpl_order_lifetime(
     pal = theme.palette
     own_figure = ax is None
     fig, ax = _create_axes(ax, figsize=(12, 5))
-    title = "Order lifetime"
+    title = face_title("order_lifetime")
     if data["too_few"]:
         _too_few(ax, title, data["too_few"], pal)
         return fig
@@ -1890,7 +2038,7 @@ def mpl_order_lifetime(
     ax.set_xscale("log")
     ax.set_xlim(edges[0], edges[-1])
     ax.set_ylim(*data["y_range"])
-    ax.xaxis.set_major_formatter(mticker.FuncFormatter(lambda v, _: f"{v:g} s"))
+    ax.xaxis.set_major_formatter(mticker.FuncFormatter(lambda v, _: seconds_label(v)))
     ax.yaxis.set_major_formatter(mticker.PercentFormatter(xmax=100))
     ax.set_xlabel("Lifetime, from placement to fill or cancel (log)")
     ax.set_ylabel("Share of the outcome's orders")
@@ -1911,7 +2059,7 @@ def mpl_data_quality(
     pal = theme.palette
     own_figure = ax is None
     fig, ax = _create_axes(ax, figsize=(12, 4))
-    title = "Data quality"
+    title = face_title("data_quality")
     if data["too_few"]:
         _too_few(ax, title, data["too_few"], pal)
         return fig
@@ -1946,7 +2094,7 @@ def mpl_data_quality(
     ax.set_yticklabels([lane["label"] for lane in reversed(lanes)])
     ax.yaxis.grid(False)
     format_time_axis(ax)
-    ax.set_xlabel("Time")
+    ax.set_xlabel(TIME_AXIS_LABEL)
     _set_title(ax, title, data.get("notice"), pal)
     if any(lane["marks"] for lane in lanes):
         ax.legend(loc="upper left", bbox_to_anchor=(1.0, 1.0))
@@ -1964,7 +2112,7 @@ def mpl_order_outcome_per_order(
     pal = theme.palette
     own_figure = ax is None
     fig, ax = _create_axes(ax, figsize=(12, 6))
-    title = "Fill rate by placement distance"
+    title = face_title("order_outcome", "fill rate by placement distance")
     if data["too_few"]:
         _too_few(ax, title, data["too_few"], pal)
         return fig
@@ -2083,9 +2231,9 @@ def mpl_trade_tape_per_order(
     y_range = data.get("y_range")
     if y_range is not None:
         ax.set_ylim(y_range)
-    ax.set_xlabel("Time")
-    ax.set_ylabel("Execution Price")
-    ax.set_title("Trade tape with maker order lifecycles")
+    ax.set_xlabel(TIME_AXIS_LABEL)
+    ax.set_ylabel("Execution price")
+    ax.set_title(face_title("trade_tape", "maker order lifecycles"))
     if any_pts:
         ax.legend(loc="upper right")
     if own_figure:
@@ -2102,7 +2250,7 @@ def mpl_book_shape(
     pal = theme.palette
     own_figure = ax is None
     fig, ax = _create_axes(ax, figsize=(12, 5))
-    title = "Book shape"
+    title = face_title("book_shape")
     if data["too_few"]:
         _too_few(ax, title, data["too_few"], pal)
         return fig
@@ -2118,7 +2266,7 @@ def mpl_book_shape(
     ax.set_ylim(*data["y_range"])
     ax.set_xticks(data["x_ticks"], data["x_tick_labels"])
     ax.set_xlabel("Distance from the touch (bps): bids left, asks right")
-    ax.set_ylabel("Average resting volume")
+    ax.set_ylabel(size_label("Average resting volume"))
     _set_title(ax, title, data.get("notice"), pal)
     ax.legend(loc="upper right")
     if own_figure:
@@ -2147,7 +2295,7 @@ def mpl_depth_bands(
     own_figure = ax is None
     fig, ax = _create_axes(ax, figsize=(12, 8))
     if asks_cumsum.empty:
-        ax.set_title("Depth Bands (no data)")
+        ax.set_title(face_title("depth_bands", "no data"))
         return fig
 
     for cols, cumsum in (
@@ -2176,10 +2324,10 @@ def mpl_depth_bands(
     if data["y_range"] is not None:
         ax.set_ylim(data["y_range"])
         ax.set_yticks(data["y_ticks"], data["y_tick_text"])
-    ax.set_xlabel("Time")
-    ax.set_ylabel("Resting volume (asks above zero, bids below)")
+    ax.set_xlabel(TIME_AXIS_LABEL)
+    ax.set_ylabel(size_label("Resting volume", "asks above zero, bids below"))
     format_time_axis(ax)
-    _set_title(ax, "Depth Bands", data.get("notice"), pal)
+    _set_title(ax, face_title("depth_bands"), data.get("notice"), pal)
 
     # The legend lists the payload's choice of bands, not one entry per band.
     # Hue = side, luminance = distance from the best price.
@@ -2217,7 +2365,7 @@ def mpl_events_histogram(
     own_figure = ax is None
     fig, ax = _create_axes(ax, figsize=(12, 7))
     if edges is None:
-        ax.set_title(f"Events {val} distribution (no data)")
+        ax.set_title(events_histogram_title(val, "no data"))
         return fig
     # Overlaid step outlines instead of dodged bars: dodging splits each bin
     # into side-by-side combs that misread as a finer x-resolution; layered
@@ -2233,8 +2381,8 @@ def mpl_events_histogram(
     ax.set_xlim(data["x_range"])
     ax.set_ylim(bottom=0)
     ax.ticklabel_format(axis="x", style="plain", useOffset=False)
-    ax.set_title(f"Events {val} distribution")
-    ax.set_xlabel(val.capitalize())
+    ax.set_title(events_histogram_title(val))
+    ax.set_xlabel(events_histogram_label(val))
     ax.set_ylabel("Count")
     if own_figure:
         fig.tight_layout()
@@ -2257,18 +2405,16 @@ def mpl_vpin(
     if too_few:
         # Buckets of a few trades sit near 1 whatever the flow: say so, not draw.
         ax.set_axis_off()
-        ax.set_title("Volume-Synchronized Probability of Informed Trading")
+        ax.set_title(face_title("vpin"))
         _draw_notice(ax, too_few, pal)
         return fig
     if vpin_df.empty:
         # A capture shorter than one bucket fills none; an empty datetime
         # column makes ax.bar raise, so draw the bare panel instead.
         ax.set_ylim(0, 1.05)
-        ax.set_xlabel("Time")
+        ax.set_xlabel(TIME_AXIS_LABEL)
         ax.set_ylabel("VPIN")
-        ax.set_title(
-            "Volume-Synchronized Probability of Informed Trading (no complete buckets)"
-        )
+        ax.set_title(face_title("vpin", "no complete buckets"))
         return fig
 
     ax.bar(
@@ -2315,14 +2461,17 @@ def mpl_vpin(
         )
 
     ax.set_ylim(0, 1.05)
-    ax.set_xlabel("Time")
+    ax.set_xlabel(TIME_AXIS_LABEL)
     ax.set_ylabel("VPIN")
-    ax.set_title("Volume-Synchronized Probability of Informed Trading")
+    ax.set_title(face_title("vpin"))
     format_time_axis(ax)
     ax.legend(loc="upper left", fontsize=9)
     if own_figure:
         fig.tight_layout()
     return fig
+
+
+_HEADLINE_FIGSIZE = (7.0, 2.6)
 
 
 @renders("amihud", None)
@@ -2337,8 +2486,8 @@ def mpl_window_measure(
     """
     pal = theme.palette
     own_figure = ax is None
-    fig, ax = _create_axes(ax, figsize=(12, 5))
     headline = data.get("headline")
+    fig, ax = _create_axes(ax, figsize=_HEADLINE_FIGSIZE if headline else (12, 5))
     if headline:
         ax.set_axis_off()
         _set_title(ax, data["title"], data["notice"], pal)
@@ -2354,7 +2503,7 @@ def mpl_window_measure(
         )
         ax.text(
             0.5,
-            0.3,
+            0.12,
             data["ylabel"],
             transform=ax.transAxes,
             ha="center",
@@ -2371,9 +2520,9 @@ def mpl_window_measure(
         marker="o",
         markersize=4,
     )
-    ax.set_xlabel("Time")
+    ax.set_xlabel(TIME_AXIS_LABEL)
     ax.set_ylabel(data["ylabel"])
-    ax.set_title(f"{data['title']}\n{data['notice']}")
+    _set_title(ax, data["title"], data["notice"], pal)
     format_time_axis(ax)
     if own_figure:
         fig.tight_layout()
@@ -2401,7 +2550,7 @@ def mpl_transaction_costs(
 
     own_figure = ax is None
     fig, ax = _create_axes(ax, figsize=(12, 5))
-    title = f"Transaction costs (realized spread at {horizon})"
+    title = face_title("transaction_costs", f"realized spread at {horizon}")
     if data.get("too_few"):
         _too_few(ax, title, data["too_few"], pal)
         return fig
@@ -2431,6 +2580,8 @@ def mpl_transaction_costs(
         effective,
         color=pal.effective_spread,
         linewidth=2,
+        marker="o",
+        markersize=3,
         label="Effective spread",
         zorder=3,
     )
@@ -2440,6 +2591,8 @@ def mpl_transaction_costs(
         color=pal.realized_spread,
         linewidth=1.6,
         linestyle="--",
+        marker="o",
+        markersize=3,
         label="Realized spread",
         zorder=3,
     )
@@ -2449,7 +2602,7 @@ def mpl_transaction_costs(
     # the edge rather than flattening them.
     if data.get("y_range") is not None:
         ax.set_ylim(data["y_range"])
-    ax.set_xlabel("Time")
+    ax.set_xlabel(TIME_AXIS_LABEL)
     ax.set_ylabel("Basis points")
     _set_title(ax, title, data.get("notice"), pal)
     format_time_axis(ax)
@@ -2473,7 +2626,7 @@ def mpl_trade_imbalance(
         # An empty datetime column makes ax.bar raise: write why instead.
         fig, ax = _create_axes(ax, figsize=(12, 5))
         ax.set_axis_off()
-        ax.set_title("Trade Imbalance")
+        ax.set_title(face_title("trade_imbalance"))
         _draw_notice(ax, too_few or "No windows to draw.", pal)
         return fig
     # Bar width in matplotlib date-number units (days): 80% of the median
@@ -2510,9 +2663,9 @@ def mpl_trade_imbalance(
 
     ax.axhline(y=0, color=pal.rule, linewidth=0.8, alpha=0.6)
     ax.set_ylim(-1.05, 1.05)
-    ax.set_xlabel("Time")
+    ax.set_xlabel(TIME_AXIS_LABEL)
     ax.set_ylabel("Trade imbalance")
-    _set_title(ax, "Trade Imbalance", data.get("notice"), pal)
+    _set_title(ax, face_title("trade_imbalance"), data.get("notice"), pal)
     format_time_axis(ax)
 
     handles, labels = ax.get_legend_handles_labels()
@@ -2557,7 +2710,7 @@ def mpl_trade_imbalance_by_window(
     fig, ax = _create_axes(ax, figsize=(11, 4.2))
     imbalance = data["trade_imbalance"]
     windows = data["windows"]
-    title = "Trade imbalance — horizon graph (buy + / sell −)"
+    title = face_title("trade_imbalance_by_window")
     if data.get("too_few") or np.isnan(imbalance).all():
         _too_few(ax, title, data.get("too_few") or "No trades to draw.", pal)
         return fig
@@ -2599,8 +2752,21 @@ def mpl_trade_imbalance_by_window(
     pad = 0.0 if x[-1] > x[0] else 1 / 86_400
     ax.set_xlim(x[0] - pad, x[-1] + pad)
     format_time_axis(ax)
-    ax.set_xlabel("Time")
+    ax.set_xlabel(TIME_AXIS_LABEL)
     _set_title(ax, title, data.get("notice"), pal)
+    colors = {"buy": pal.buy, "sell": pal.sell}
+    ax.legend(
+        handles=[
+            Patch(facecolor=colors[side], alpha=alpha, linewidth=0, label=text)
+            for side, alpha, text in data["band_key"]
+        ],
+        title="Buys minus sells, as a share of\nthe window's volume (height and shade)",
+        loc="upper left",
+        bbox_to_anchor=(1.01, 1.0),
+        borderaxespad=0,
+        fontsize=8,
+        title_fontsize=8,
+    )
     if own_figure:
         fig.tight_layout()
     return fig
@@ -2656,9 +2822,9 @@ def mpl_kyle_lambda(
 
     if data["y_range"] is not None:
         ax.set_ylim(data["y_range"])
-    ax.set_xlabel("Signed Order Flow (net volume)")
-    ax.set_ylabel("ΔPrice")
-    title = "Kyle's Lambda — Price Impact Regression"
+    ax.set_xlabel(size_label("Signed order flow", "buys minus sells"))
+    ax.set_ylabel("Price change (quote currency)")
+    title = face_title("kyle_lambda")
     if data["subtitle"]:
         title += f"\n{data['subtitle']}"
     _set_title(ax, title, data.get("notice"), pal)
@@ -2722,12 +2888,12 @@ def mpl_hidden_executions(
         )
 
     if has_hidden and not hidden.empty:
-        ax.set_title("Hidden Order Executions")
+        ax.set_title(face_title("hidden_executions"))
     else:
-        ax.set_title("Hidden Order Executions (none to draw)")
+        ax.set_title(face_title("hidden_executions", "none to draw"))
         _draw_notice(ax, data["none_text"], pal)
 
-    ax.set_xlabel("Time")
+    ax.set_xlabel(TIME_AXIS_LABEL)
     ax.set_ylabel("Price")
     format_time_axis(ax)
     y_range = data.get("y_range")
@@ -2788,16 +2954,16 @@ def mpl_trading_halts(
                 alpha=0.2,
                 label="Trading halt" if i == 0 else None,
             )
-        ax.set_title("Trading Halts")
+        ax.set_title(face_title("trading_halts"))
     else:
-        ax.set_title("Trading Halts (no halt data)")
+        ax.set_title(face_title("trading_halts", "no halt data"))
         _draw_notice(
             ax,
             "No trading halt events\n(raw_event_type == 7)\nin this dataset",
             pal,
         )
 
-    ax.set_xlabel("Time")
+    ax.set_xlabel(TIME_AXIS_LABEL)
     ax.set_ylabel("Price")
     format_time_axis(ax)
     ax.legend(loc="upper left")
@@ -2849,7 +3015,7 @@ def mpl_bars(
         linewidth=0,
     )
     ax2.set_ylim(0, data["volume_top"])
-    ax2.set_ylabel("Volume")
+    ax2.set_ylabel(size_label("Volume"))
     ax2.grid(False)
 
     ax.set_zorder(ax2.get_zorder() + 1)
@@ -2876,24 +3042,31 @@ def mpl_bars(
     )
 
     ax.set_ylabel("Price")
+    if data.get("price_range") is not None:
+        ax.set_ylim(data["price_range"])
     label = data.get("label", "")
-    ax.set_title(f"Bars ({label})" if label else "Bars")
+    ax.set_title(face_title("bars", label))
     if on_clock:
-        ax.set_xlabel("Time")
+        ax.set_xlabel(TIME_AXIS_LABEL)
         format_time_axis(ax)
     else:
         positions, labels = data["ticks"]
-        ax.set_xlabel("Bar (labelled by close time)")
+        ax.set_xlabel(BAR_AXIS_LABEL)
         ax.set_xticks(positions)
         ax.set_xticklabels(labels)
         ax.set_xlim(-1, len(bars))
     ax.legend(
         handles=[
-            Patch(facecolor=pal.buy, label="close up / net buying"),
-            Patch(facecolor=pal.sell, label="close down / net selling"),
+            Patch(
+                facecolor=pal.buy if buy else pal.sell,
+                alpha=1.0 if mark == "candle" else 0.25,
+                label=text,
+            )
+            for mark, buy, text in BAR_LEGEND
         ],
         loc="upper left",
         fontsize=9,
+        ncols=2,
     )
     if own_figure:
         fig.tight_layout()

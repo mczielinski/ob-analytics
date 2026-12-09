@@ -79,7 +79,7 @@ tape["direction"] = pd.Categorical(tape["direction"], categories=["buy", "sell"]
 
 
 def draw_tape(ax):
-    """The reference tape: price over time, buys green-up, sells orange-down,
+    """The reference tape: price over time, buys green-up, sells magenta-down,
     marker area ~ volume, the accumulation window shaded."""
     ax.axvspan(
         base + pd.Timedelta(seconds=45),

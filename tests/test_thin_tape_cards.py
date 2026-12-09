@@ -104,7 +104,7 @@ def _amihud(values: list[float]) -> pd.DataFrame:
 class TestOneWindowIsANumber:
     def test_one_window_gives_a_headline(self) -> None:
         payload = prepare.amihud(_amihud([3.358874e-10]))
-        assert payload["headline"] == "3.359e-10"
+        assert payload["headline"] == "3.359 × 10⁻¹⁰"
         assert payload["notice"] == "One window holds every trade"
 
     def test_one_window_with_no_value_says_so(self) -> None:
@@ -139,7 +139,8 @@ class TestOneWindowIsANumber:
         assert "median autocorrelation" in roll["notice"]
         amihud = _card(bundled_sample_result, "amihud")
         assert amihud["headline"] not in ("", "No value")
-        float(amihud["headline"])
+        assert amihud["headline"][0].isdigit()
+        assert "e-" not in amihud["headline"]
 
 
 def _vpin(n_trades: list[int]) -> VpinResult:

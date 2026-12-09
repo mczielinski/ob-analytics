@@ -412,7 +412,7 @@ class TestMatplotlibFaces:
         fig = plot("depth_bands", "L2", **data)
         ax = fig.axes[0]
 
-        assert ax.get_xlabel() == "Time"
+        assert ax.get_xlabel() == "Time (UTC)"
         assert ax.get_ylabel().startswith("Resting volume")
         assert not any("−" in t.get_text() for t in ax.get_yticklabels())
         legend = ax.get_legend()

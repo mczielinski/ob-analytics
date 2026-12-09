@@ -203,14 +203,17 @@ class TestBlankCells:
 
     def test_the_colour_bar_title_names_the_scale(self):
         depth = _book_depth()
-        assert prepare.depth_heatmap(depth)["size_label"] == "Resting size (log scale)"
+        assert (
+            prepare.depth_heatmap(depth)["size_label"]
+            == "Resting size (instrument units; log scale)"
+        )
         assert (
             prepare.depth_heatmap(depth, col_bias=1.0)["size_label"]
-            == "Resting size (linear scale)"
+            == "Resting size (instrument units; linear scale)"
         )
         assert (
             prepare.depth_heatmap(depth, col_bias=0.4)["size_label"]
-            == "Resting size (power scale)"
+            == "Resting size (instrument units; power scale)"
         )
 
     def test_the_payload_has_no_faint_limit(self):

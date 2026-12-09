@@ -57,7 +57,7 @@ class TestPlotlyTrades:
         data = prepare.trade_tape(plot_trades, level="L2")
         fig = plotly_trade_tape_aggregate(data)
         # A marker for each trade; the mid and the volume stems are lines.
-        assert drawn(fig)["scattergl markers"] == len(plot_trades)
+        assert drawn(fig)["scatter markers"] == len(plot_trades)
 
     def test_has_lollipop_traces(self, plot_trades: pd.DataFrame) -> None:
         # Signed lollipops by aggressor side, not one "Price" step line.
@@ -137,8 +137,11 @@ class TestPlotlyPriceLevels:
         depth_trace = next(tr for tr in fig.data if tr.name == "Depth")
         # Color is the normalized ramp (cmax == 1), ticks in real volume.
         assert depth_trace.marker.cmax == 1
-        assert depth_trace.marker.colorbar.title.text == "Resting size (power scale)"
-        assert drawn(fig)["scattergl markers"] == 0
+        assert (
+            depth_trace.marker.colorbar.title.text
+            == "Resting size (instrument units; power scale)"
+        )
+        assert drawn(fig)["scatter markers"] == 2
 
     def test_spread_overlays_are_step(self, plot_events: pd.DataFrame) -> None:
         # Midprice and best bid/ask hold until the book changes; no ramps
@@ -180,11 +183,8 @@ class TestPlotlyPriceLevels:
             )
         )
         names = {tr.name for tr in fig.data}
-        assert {
-            "Iceberg chain",
-            "Iceberg refill",
-            "Hidden-order trade",
-        } <= names
+        assert {"Iceberg chain (side colour)", "Hidden-order trade"} <= names
+        assert any(str(n).startswith("Iceberg refill (") for n in names)
 
     def test_no_overlay_adds_no_hidden_liquidity_traces(
         self, plot_events: pd.DataFrame
@@ -193,7 +193,7 @@ class TestPlotlyPriceLevels:
         depth["direction"] = "bid"
         fig = plotly_depth_heatmap(prepare.depth_heatmap(depth))
         names = {tr.name for tr in fig.data}
-        assert "Iceberg refill" not in names
+        assert not any(str(n).startswith("Iceberg refill") for n in names)
         assert "Hidden-order trade" not in names
 
 
@@ -241,17 +241,17 @@ class TestPlotlyOrderActivityL3:
     ) -> None:
         data = prepare.order_activity(sample_order_lifecycle_events, level="L3")
         fig = plotly_order_activity_per_order(data)
-        assert drawn(fig)["scattergl lines"] > 0  # the order spans
+        assert drawn(fig)["scatter lines"] > 0  # the order spans
 
-    def test_uses_webgl_scattergl(
+    def test_a_small_cloud_needs_no_webgl(
         self, sample_order_lifecycle_events: pd.DataFrame
     ) -> None:
-        # The per-order lifecycle cloud must use the WebGL Scattergl path (like
-        # the L2 event map it pairs with), not the SVG Scatter path that fails to
-        # scale to one segment per limit order.
+        # A browser may have WebGL turned off, so only a trace of many points
+        # takes the WebGL Scattergl path; these few order spans draw as SVG.
+        # tests/test_plot_readability.py checks that a large trace takes WebGL.
         data = prepare.order_activity(sample_order_lifecycle_events, level="L3")
         fig = plotly_order_activity_per_order(data)
-        assert all(trace.type == "scattergl" for trace in fig.data)
+        assert all(trace.type == "scatter" for trace in fig.data)
 
     def test_hidden_liquidity_overlay_adds_traces(
         self,
@@ -268,11 +268,8 @@ class TestPlotlyOrderActivityL3:
         )
         fig = plotly_order_activity_per_order(data)
         names = {tr.name for tr in fig.data}
-        assert {
-            "Iceberg chain",
-            "Iceberg refill",
-            "Hidden-order trade",
-        } <= names
+        assert {"Iceberg chain (side colour)", "Hidden-order trade"} <= names
+        assert any(str(n).startswith("Iceberg refill (") for n in names)
 
     def test_no_overlay_adds_no_hidden_liquidity_traces(
         self, sample_order_lifecycle_events: pd.DataFrame
@@ -280,7 +277,7 @@ class TestPlotlyOrderActivityL3:
         data = prepare.order_activity(sample_order_lifecycle_events, level="L3")
         fig = plotly_order_activity_per_order(data)
         names = {tr.name for tr in fig.data}
-        assert "Iceberg refill" not in names
+        assert not any(str(n).startswith("Iceberg refill") for n in names)
         assert "Hidden-order trade" not in names
 
 
@@ -299,16 +296,16 @@ class TestPlotlyLiquidityAtTouch:
         fig = plotly_liquidity_at_touch_aggregate(data)
         assert all(trace.type == "scatter" for trace in fig.data)
 
-    def test_event_rug_adds_scattergl_ticks(
+    def test_event_rug_adds_tick_traces(
         self, plot_depth_summary: pd.DataFrame, plot_events: pd.DataFrame
     ) -> None:
         data = prepare.liquidity_at_touch(
             plot_depth_summary, events=plot_events, level="L2"
         )
         fig = plotly_liquidity_at_touch_aggregate(data)
-        # Two SVG series plus the WebGL rug ticks (created/cancelled).
+        # Two series plus the rug ticks (created/cancelled).
         assert len(fig.data) > 2
-        assert any(trace.type == "scattergl" for trace in fig.data)
+        assert {"Created (event)", "Cancelled (event)"} <= {t.name for t in fig.data}
 
 
 class TestPlotlyLiquidityAtTouchL3:
@@ -351,7 +348,8 @@ class TestPlotlyTradeImbalanceByWindow:
         # not a single heatmap.
         assert fig.data
         assert all(tr.type == "scatter" for tr in fig.data)
-        assert all(tr.fill == "tozeroy" for tr in fig.data)
+        bands = [tr for tr in fig.data if tr.mode != "markers"]
+        assert bands and all(tr.fill == "tozeroy" for tr in bands)
 
     def test_empty_is_safe(self) -> None:
         data = {
@@ -387,17 +385,17 @@ class TestPlotlyTradeTapeL3:
         fig = plotly_trade_tape_per_order(data)
         # A marker for each trade whose maker is a measured order: three of the
         # four (the third trade's maker is not one).
-        assert drawn(fig)["scattergl markers"] == 3
+        assert drawn(fig)["scatter markers"] == 3
 
-    def test_uses_webgl_scattergl(self, sample_executed_orders) -> None:
-        # Both the maker-bar segment cloud and the execution-marker cloud use the
-        # WebGL Scattergl path, like the L3 order-activity face it pairs with.
+    def test_a_small_cloud_needs_no_webgl(self, sample_executed_orders) -> None:
+        # Both the maker-bar segment cloud and the execution-marker cloud are
+        # small here, so they draw as SVG and need no WebGL.
         events, trades = sample_executed_orders
         data = prepare.trade_tape(
             events, trades, price_from=0.0, price_to=1e9, level="L3"
         )
         fig = plotly_trade_tape_per_order(data)
-        assert all(trace.type == "scattergl" for trace in fig.data)
+        assert all(trace.type == "scatter" for trace in fig.data)
 
     def test_mid_line_is_step(self, sample_executed_orders) -> None:
         # Same step semantics as the L2 tape: the mid holds between samples.
@@ -654,7 +652,7 @@ class TestBackendDispatch:
             backend="plotly",
             **prepare.trade_tape(plot_trades, level="L2"),
         )
-        assert drawn(fig)["scattergl markers"] == len(plot_trades)
+        assert drawn(fig)["scatter markers"] == len(plot_trades)
 
     def test_invalid_backend_raises(self, plot_trades: pd.DataFrame) -> None:
         from ob_analytics.visualization import plot, prepare
