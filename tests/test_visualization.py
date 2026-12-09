@@ -384,11 +384,8 @@ class TestPlotOrderActivityL3:
         )
         fig = plot("order_activity", Level.L3, **data)
         labels = {h.get_label() for h in fig.axes[0].get_legend().legend_handles}
-        assert {
-            "Iceberg chain",
-            "Iceberg refill",
-            "Hidden-order trade",
-        } <= labels
+        assert {"Iceberg chain (side colour)", "Hidden-order trade"} <= labels
+        assert any(str(n).startswith("Iceberg refill (") for n in labels)
 
     def test_no_overlay_draws_no_extra_legend_entries(
         self, sample_order_lifecycle_events
@@ -397,7 +394,7 @@ class TestPlotOrderActivityL3:
         fig = plot("order_activity", Level.L3, **data)
         legend = fig.axes[0].get_legend()
         labels = {h.get_label() for h in legend.legend_handles} if legend else set()
-        assert "Iceberg refill" not in labels
+        assert not any(str(n).startswith("Iceberg refill") for n in labels)
         assert "Hidden-order trade" not in labels
 
 
@@ -482,8 +479,8 @@ class TestPlotLiquidityAtTouch:
     def test_returns_figure(self, plot_depth_summary):
         data = prepare.liquidity_at_touch(plot_depth_summary, level="L2")
         fig = plot("liquidity_at_touch", Level.L2, **data)
-        # A step through every row, for the bid and for the ask.
-        assert drawn(fig) == {"line": 2 * len(plot_depth_summary)}
+        # A step through every row of each side, and the zero line's two ends.
+        assert drawn(fig) == {"line": 2 * len(plot_depth_summary) + 2}
 
     def test_accepts_ax(self, plot_depth_summary):
         fig_orig, ax_orig = plt.subplots()
@@ -491,17 +488,14 @@ class TestPlotLiquidityAtTouch:
         fig = plot("liquidity_at_touch", Level.L2, ax=ax_orig, **data)
         assert fig is fig_orig
 
-    def test_lines_drawn_with_transparency(self, plot_depth_summary):
-        # The bid/ask step series overplot heavily in the dense band; drawing
-        # them with alpha < 1 keeps both legible where they overlap.
+    def test_sides_are_drawn_apart(self, plot_depth_summary):
+        # The two series used to overlap in one band.  The ask is drawn above
+        # zero and the bid below it, so neither covers the other.
         data = prepare.liquidity_at_touch(plot_depth_summary, level="L2")
         fig = plot("liquidity_at_touch", Level.L2, **data)
-        ax = fig.axes[0]
-        lines = ax.get_lines()
-        assert lines
-        for ln in lines:
-            alpha = ln.get_alpha()
-            assert alpha is not None and alpha < 1.0
+        lines = {ln.get_label(): ln.get_ydata() for ln in fig.axes[0].get_lines()}
+        assert min(lines["Best ask size (above zero)"]) >= 0
+        assert max(lines["Best bid size (below zero)"]) <= 0
 
     def test_event_rug_drawn_from_events(self, plot_depth_summary, plot_events):
         # Passing events adds a rug (created/cancelled vlines) below the series;
@@ -1083,7 +1077,7 @@ class TestPriceLevelsHiddenLiquidityOverlay:
         depth = self._depth(plot_events)
         fig = plot("depth_heatmap", **prepare.depth_heatmap(depth))
         labels = {t.get_text() for t in fig.axes[0].get_legend().get_texts()}
-        assert "Iceberg refill" not in labels
+        assert not any(str(n).startswith("Iceberg refill") for n in labels)
         assert "Hidden-order trade" not in labels
 
     def test_iceberg_and_hidden_trade_overlay_draws_and_legends(
@@ -1102,11 +1096,8 @@ class TestPriceLevelsHiddenLiquidityOverlay:
             ),
         )
         labels = {t.get_text() for t in fig.axes[0].get_legend().get_texts()}
-        assert {
-            "Iceberg chain",
-            "Iceberg refill",
-            "Hidden-order trade",
-        } <= labels
+        assert {"Iceberg chain (side colour)", "Hidden-order trade"} <= labels
+        assert any(str(n).startswith("Iceberg refill (") for n in labels)
 
 
 class TestPriceLevelsNotice:

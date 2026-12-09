@@ -459,6 +459,7 @@ ob_analytics/
     ├── _data.py          # Shared data prep for plot backends
     ├── _thinning.py      # keeps only the rows a plot needs to draw a long series; breaks a line at a long gap
     ├── _theme.py         # PlotTheme
+    ├── _labels.py        # the words and numbers every backend writes: time axis label, size unit, number format
     ├── _palette.py       # Palette: the colours every backend draws with
     ├── _matplotlib.py    # Matplotlib renderers
     ├── _plotly.py        # Plotly renderers

@@ -53,6 +53,7 @@ from ob_analytics.quality import DataQualitySummary
 from ob_analytics.schemas import depth_bins, validate_columns
 from ob_analytics.trade_sign import mid_before, resolve_direction
 from ob_analytics.visualization import _levels
+from ob_analytics.visualization._labels import format_number, size_label
 from ob_analytics.visualization._palette import iceberg_opacity
 from ob_analytics.visualization._thinning import (
     SERIES_BINS,
@@ -224,6 +225,41 @@ def lollipop_marker_areas(
 def mpl_marker_area_to_plotly_size(area: np.ndarray) -> np.ndarray:
     """Convert matplotlib scatter areas (pt²) to plotly marker diameters (px)."""
     return np.sqrt(np.maximum(area, 0.0)) * 0.8
+
+
+QUEUE_WAIT_OFFSETS = {"filled": -0.2, "cancelled": 0.2}
+"""Where each outcome's box sits on the queue-position face, left or right of
+its rank."""
+
+QUEUE_WAIT_BOX_WIDTH = 0.36
+"""The width of one box of the queue-position face, in ranks."""
+
+REFILL_MARKER_SIZE = 5.7
+"""The width of an iceberg-refill diamond, in points, when there are few."""
+
+REFILL_MARKER_SMALL = 3.2
+"""The width of a refill diamond when there are more than
+:data:`REFILL_MARKERS_FEW`, so that the marks do not cover the plot under them."""
+
+REFILL_MARKERS_FEW = 60
+
+
+def refill_marker_size(count: int) -> float:
+    """The width, in points, every backend draws each of *count* refill marks at."""
+    return REFILL_MARKER_SIZE if count <= REFILL_MARKERS_FEW else REFILL_MARKER_SMALL
+
+
+def events_histogram_title(val: str, detail: str = "") -> str:
+    """The title of the events histogram of *val*, ``"price"`` or ``"volume"``."""
+    from ob_analytics.visualization._concepts import face_title
+
+    title = face_title("events_histogram").replace("(price)", f"({val})")
+    return f"{title}: {detail}" if detail else title
+
+
+def events_histogram_label(val: str) -> str:
+    """The x label of the events histogram of *val*; a volume names its unit."""
+    return size_label("Volume") if val == "volume" else val.capitalize()
 
 
 def format_volume_tick(value: float) -> str:
@@ -887,7 +923,7 @@ def _price_range_notice(price_from: float | None, price_to: float | None) -> str
 def _size_label(col_bias: float) -> str:
     """The title of the depth heatmap's colour bar: what the colours measure."""
     scale = "log" if col_bias <= 0 else "linear" if col_bias == 1 else "power"
-    return f"Resting size ({scale} scale)"
+    return size_label("Resting size", f"{scale} scale")
 
 
 def _blank_label(left_out: int) -> str:
@@ -1671,12 +1707,12 @@ def prepare_queue_position_data(
     payload["y_range"] = (low / 2, high * 3)
     ticks = _decades(low / 2, high * 3, most=12)
     at_floor = low <= wait_floor_s
-    floor_text = _seconds_label(wait_floor_s)
+    floor_text = seconds_label(wait_floor_s)
     payload["y_ticks"] = ticks
     payload["y_tick_labels"] = [
         f"< {floor_text}"
         if at_floor and math.isclose(tick, wait_floor_s)
-        else _seconds_label(tick)
+        else seconds_label(tick)
         for tick in ticks
     ]
     if at_floor and not any(math.isclose(tick, wait_floor_s) for tick in ticks):
@@ -1688,6 +1724,50 @@ def prepare_queue_position_data(
             f"of joining; they are drawn at {floor_text}"
         )
     return payload
+
+
+AXIS_OUTLIER_FACTOR = 3.0
+"""How far the largest value may be above the usual ones and still set the axis.
+
+An axis that starts at zero ends at its largest value, unless that is more
+than this many times the 99th percentile.
+"""
+
+AXIS_ROOM_OVER_USUAL = 1.25
+"""Where an axis cut short ends, as a multiple of the 99th percentile."""
+
+
+def axis_top(values: np.ndarray) -> tuple[float, int]:
+    """Where an axis from zero ends, and how many of *values* lie above that.
+
+    One instant with an empty book, or one very large order, can be a hundred
+    times the usual value.  On a linear axis that reaches it, every other
+    value is a line on the floor.  So when the largest value is more than
+    :data:`AXIS_OUTLIER_FACTOR` times the 99th percentile, the axis ends at
+    :data:`AXIS_ROOM_OVER_USUAL` times the 99th percentile, and the face says
+    how many values are above it (:func:`_above_axis_notice`).  Otherwise
+    the axis ends at the largest value and the count is 0.  The values drawn
+    are not changed: a line that goes above the axis leaves the frame.
+    """
+    finite = np.asarray(values, dtype=float)
+    finite = finite[np.isfinite(finite)]
+    if finite.size == 0:
+        return 0.0, 0
+    largest = float(finite.max())
+    usual = float(np.quantile(finite, 0.99))
+    if usual <= 0 or largest <= AXIS_OUTLIER_FACTOR * usual:
+        return largest, 0
+    top = AXIS_ROOM_OVER_USUAL * usual
+    return top, int((finite > top).sum())
+
+
+def _above_axis_notice(top: float, above: int, largest: float, what: str) -> str:
+    """The sentence a face shows when its axis ends below its largest value."""
+    points = "1 point is" if above == 1 else f"{above:,} points are"
+    return (
+        f"The axis ends at {format_number(top, 3)}: {points} above it, "
+        f"and the largest {what} is {format_number(largest, 3)}."
+    )
 
 
 def _event_rug(
@@ -1723,6 +1803,11 @@ def _event_rug(
     return {k: t.to_numpy() for k, t in rug.items()}
 
 
+TOUCH_RUG_ROOM = 0.2
+"""Room under the bid side of the liquidity-at-the-touch axis, as a share of
+the axis above zero.  The event rug is drawn there, clear of the bid line."""
+
+
 def prepare_liquidity_at_touch_l2_data(
     depth_summary: pd.DataFrame,
     start_time: pd.Timestamp | None = None,
@@ -1745,6 +1830,13 @@ def prepare_liquidity_at_touch_l2_data(
     A long series is thinned to *time_bins* time steps by
     :func:`thin_positions`; ``None`` keeps every row.  The payload's
     ``thinned`` says how many rows were kept.
+
+    The face draws the ask size above zero and the bid size below it, so the
+    two lines do not cross.  ``y_range`` is that axis, with room under the
+    bid side for the event rug (:data:`TOUCH_RUG_ROOM`); ``y_ticks`` and
+    ``y_tick_text`` label it without a sign.  One very large size does not
+    set the axis (:func:`axis_top`); ``notice`` then says where the axis
+    ends and how many sizes are above it.
     """
     start_time, end_time = _default_start_end(depth_summary, start_time, end_time)
     win = depth_summary[
@@ -1758,7 +1850,23 @@ def prepare_liquidity_at_touch_l2_data(
         "bid_vol": win["best_bid_vol"].reset_index(drop=True),
         "ask_vol": win["best_ask_vol"].reset_index(drop=True),
     }
-    return thin_payload(payload, time_bins)
+    payload = thin_payload(payload, time_bins)
+    sizes = np.concatenate(
+        [
+            np.asarray(payload["bid_vol"], dtype=float),
+            np.asarray(payload["ask_vol"], dtype=float),
+        ]
+    )
+    top, above = axis_top(sizes)
+    payload["notice"] = (
+        _above_axis_notice(top, above, float(np.nanmax(sizes)), "size") if above else ""
+    )
+    payload["y_range"], payload["y_ticks"], payload["y_tick_text"] = None, [], []
+    if top > 0:
+        room = 1.0 if above else 1.05
+        payload["y_range"] = (-top * (1.0 + TOUCH_RUG_ROOM), top * room)
+        payload["y_ticks"], payload["y_tick_text"] = _volume_axis(-top, top)
+    return payload
 
 
 def prepare_liquidity_at_touch_l3_data(
@@ -1769,6 +1877,7 @@ def prepare_liquidity_at_touch_l3_data(
     start_time: pd.Timestamp | None = None,
     end_time: pd.Timestamp | None = None,
     max_ranks: int | None = 300,
+    both_sides: bool = False,
 ) -> dict[str, Any]:
     """L3 (MBO) queue composition at the touch: order age by FIFO rank over time.
 
@@ -1787,9 +1896,17 @@ def prepare_liquidity_at_touch_l3_data(
     the front; ``None`` keeps every rank.  The payload's ``thinned`` says
     how many ranks were kept.
 
+    With *both_sides*, the payload also holds ``opposite``: the same payload
+    for the other side of the book, which the face draws in a second panel.
+
+    One order that has rested for hours would set the colour scale and leave
+    every other cell pale.  So ``age_top`` is where the scale ends
+    (:func:`axis_top`, over both sides when there are two), and a cell above
+    it takes the darkest colour.
+
     Returns ``ages`` (a ``max_rank`` x ``n_time`` array, NaN where the queue is
-    short), ``times`` (column timestamps), ``max_rank``, ``side`` and
-    ``thinned``.
+    short), ``times`` (column timestamps), ``max_rank``, ``side``,
+    ``age_top``, ``opposite`` (``None`` without *both_sides*) and ``thinned``.
     """
     from ob_analytics.queue import _empty_age_grid, queue_age_grid
 
@@ -1806,13 +1923,29 @@ def prepare_liquidity_at_touch_l3_data(
     if max_ranks is not None and len(grid) > max_ranks:
         thinned = Thinned(max_ranks, len(grid), n_time, kind="ranks", what="ranks")
         grid = grid.iloc[:max_ranks]
-    return {
+    payload = {
         "ages": grid.to_numpy(dtype=float),
         "times": grid.columns.to_numpy(),
         "max_rank": len(grid),
         "side": side,
+        "opposite": None,
         "thinned": thinned,
     }
+    ages = [payload["ages"].ravel()]
+    if both_sides:
+        payload["opposite"] = prepare_liquidity_at_touch_l3_data(
+            events,
+            side="ask" if side == "bid" else "bid",
+            n_time=n_time,
+            start_time=start_time,
+            end_time=end_time,
+            max_ranks=max_ranks,
+        )
+        ages.append(payload["opposite"]["ages"].ravel())
+    payload["age_top"] = axis_top(np.concatenate(ages))[0]
+    if payload["opposite"] is not None:
+        payload["opposite"]["age_top"] = payload["age_top"]
+    return payload
 
 
 def prepare_price_view_data(
@@ -2019,8 +2152,20 @@ def prepare_spread_data(
     payload["spread"] = lines["spread"].to_numpy(dtype=float)
     payload.update({key: lines[key].fillna(0.0).to_numpy() for key in windowed_keys})
     highest = payload["spread_max"]
-    top = float(np.nanmax(payload["spread"] if highest is None else highest))
-    payload["y_range"] = (0.0, top * 1.08 if top > 0 else 1.0)
+    drawn = np.asarray(payload["spread"] if highest is None else highest, dtype=float)
+    top, above = axis_top(drawn)
+    if above:
+        payload["notice"] = " ".join(
+            filter(
+                None,
+                [
+                    payload["notice"],
+                    _above_axis_notice(top, above, float(np.nanmax(drawn)), "spread"),
+                ],
+            )
+        )
+    room = 1.0 if above else 1.08
+    payload["y_range"] = (0.0, top * room if top > 0 else 1.0)
     return payload
 
 
@@ -2928,11 +3073,18 @@ def prepare_book_signals_data(
 def _plain_number(value: float, digits: int | None = None) -> str:
     """*value* written out in full, with no exponent and no trailing zeros.
 
+    A comma goes between thousands: ``1,500``, ``0.0025``.
+
     With *digits*, rounded to that many significant figures first.
     """
+    if not math.isfinite(value):
+        return str(value)
     if digits is not None:
         value = float(f"{value:.{digits}g}")
-    return np.format_float_positional(float(value), unique=True, trim="-")
+    text = np.format_float_positional(float(value), unique=True, trim="-")
+    whole, dot, decimals = text.partition(".")
+    sign = "-" if whole.startswith("-") else ""
+    return f"{sign}{int(whole.lstrip('-') or 0):,}{dot}{decimals}"
 
 
 def _nice_step(span: float, ticks: int = 4) -> float:
@@ -3263,12 +3415,12 @@ def _distance_label(low: float, high: float) -> str:
     if low == 0.0 and high == _ABOVE_ZERO:
         return "0"
     if low == _ABOVE_ZERO:
-        return "> 0" if np.isinf(high) else f"> 0 to {high:g}"
+        return "> 0" if np.isinf(high) else f"> 0 to {_plain_number(high, 6)}"
     if np.isinf(low):
-        return f"< {high:g}"
+        return f"< {_plain_number(high, 6)}"
     if np.isinf(high):
-        return f"\u2265 {low:g}"
-    return f"{low:g} to {high:g}"
+        return f"\u2265 {_plain_number(low, 6)}"
+    return f"{_plain_number(low, 6)} to {_plain_number(high, 6)}"
 
 
 def _round_cuts(values: np.ndarray, bins: int) -> np.ndarray:
@@ -3670,7 +3822,7 @@ def _price_tick(frame: pd.DataFrame, prices: np.ndarray) -> float:
     return 10.0 ** (math.floor(math.log10(size)) - 4) if size > 0 else 1.0
 
 
-def _seconds_label(seconds: float) -> str:
+def seconds_label(seconds: float) -> str:
     """*seconds* in the largest of s, ms, µs and ns that keeps it at one or more."""
     units = (("s", 1.0), ("ms", 1e-3), ("µs", 1e-6))
     unit, size = next(
@@ -3726,15 +3878,15 @@ def _age_axis(steps: np.ndarray, step_s: float, bins: int) -> dict[str, Any]:
         edges = np.array([0.5 * step_s])
         cell = 1.0
     cells = [
-        _seconds_label(low * step_s)
+        seconds_label(low * step_s)
         if high == low
-        else f"{_seconds_label(low * step_s)} to {_seconds_label(high * step_s)}"
+        else f"{seconds_label(low * step_s)} to {seconds_label(high * step_s)}"
         for low, high in zip(bounds[:-1], bounds[1:] - 1, strict=True)
     ]
     ticks = _decades(float(bounds[0]) * step_s, float(bounds[-1] - 1) * step_s)
     if not ticks and positive.size:
         ticks = sorted({float(bounds[0]) * step_s, float(bounds[-1] - 1) * step_s})
-    tick_labels = [_seconds_label(t) for t in ticks]
+    tick_labels = [seconds_label(t) for t in ticks]
     column = np.searchsorted(bounds, steps, side="right") - 1
     if has_zero:
         apart = positive.size > 0 and int(bounds[0]) > 1
@@ -3743,7 +3895,7 @@ def _age_axis(steps: np.ndarray, step_s: float, bins: int) -> dict[str, Any]:
         floor_edges = 10.0 ** np.array([first - gap - cell, first - gap])
         lead = 2 if apart else 1
         edges = np.concatenate([floor_edges[:lead], edges])
-        cells = [f"less than {_seconds_label(step_s)}", ""][:lead] + cells
+        cells = [f"less than {seconds_label(step_s)}", ""][:lead] + cells
         column = np.where(steps == 0, 0, column + lead)
         floor_tick = float(np.sqrt(floor_edges[0] * floor_edges[1]))
         span = math.log10(edges[-1] / edges[0])
@@ -3753,7 +3905,7 @@ def _age_axis(steps: np.ndarray, step_s: float, bins: int) -> dict[str, Any]:
             if math.log10(t / floor_tick) > 0.09 * span
         ]
         ticks = [floor_tick] + [t for t, _ in kept]
-        tick_labels = [f"< {_seconds_label(step_s)}"] + [label for _, label in kept]
+        tick_labels = [f"< {seconds_label(step_s)}"] + [label for _, label in kept]
     return {
         "edges": edges,
         "column": column,
@@ -5115,7 +5267,7 @@ def _vpin_note(vpin_result: VpinResult) -> str:
     size = vpin_result.bucket_volume
     n_buckets = vpin_result.n_buckets
     return (
-        f"Each bucket holds {size:,.4g} of volume: the capture's total ÷ "
+        f"Each bucket holds {format_number(size)} of volume: the capture's total ÷ "
         f"{divisor}. The usual size, a day's volume ÷ 50, fills fewer than "
         f"{n_buckets} buckets on this capture."
     )
@@ -5365,7 +5517,8 @@ def prepare_cost_to_trade_data(
     filled = ~np.isnan(buy) | ~np.isnan(sell)
     if not filled.any():
         payload["too_few"] = (
-            f"No cost to draw.\nNeither side of the book could fill {size:g} "
+            f"No cost to draw.\nNeither side of the book could fill "
+            f"{format_number(size)} "
             f"at any sample time, one every {_duration_text(step)}."
         )
         return payload
@@ -5376,7 +5529,7 @@ def prepare_cost_to_trade_data(
         if not np.isnan(values).all()
     ]
     notice = (
-        f"Buying or selling {size:g} at once, against the book every "
+        f"Buying or selling {format_number(size)} at once, against the book every "
         f"{_duration_text(step)}. Median {', '.join(medians)}."
     )
     thin = int(np.isnan(buy).sum() + np.isnan(sell).sum())
@@ -5456,7 +5609,7 @@ def _window_measure(
     headline = ""
     if len(frame) == 1:
         value = values[0]
-        headline = f"{value:.4g}" if np.isfinite(value) else "No value"
+        headline = format_number(value) if np.isfinite(value) else "No value"
         notice = "One window holds every trade"
     else:
         notice = f"{len(frame)} windows"
@@ -5754,7 +5907,9 @@ def _horizon_bands(imbalance: np.ndarray) -> dict[str, Any]:
     ``(b + 1) / n``, stretched to the full row height, so the row is filled
     as far as the value reaches and the colour darkens as it grows.
 
-    Returns ``band_alphas`` (the opacity of each band, lightest first), and
+    Returns ``band_key`` (the face's key: for each side and band, the side,
+    the opacity the stacked bands show at that depth, and the range of the
+    imbalance in words), ``band_alphas`` (the opacity of each band, lightest first), and
     ``buy_bands`` and ``sell_bands``: arrays of shape ``(rows, bands,
     steps)`` with each band's height as a fraction of the row, for net
     buying (positive trade imbalance) and net selling.
@@ -5767,8 +5922,16 @@ def _horizon_bands(imbalance: np.ndarray) -> dict[str, Any]:
         stacked = np.clip(signed[:, None, :], lows[:, None], (lows + 1 / n)[:, None])
         return (stacked - lows[:, None]) * n
 
+    alphas = tuple(0.25 + 0.25 * b for b in range(n))
+    shown = 1.0 - np.cumprod([1.0 - a for a in alphas])
+    edges = [round(100 * b / n) for b in range(n + 1)]
     return {
-        "band_alphas": tuple(0.25 + 0.25 * b for b in range(n)),
+        "band_key": [
+            (side, float(shown[b]), f"{text}, {edges[b]} to {edges[b + 1]}%")
+            for side, text in (("buy", "more bought"), ("sell", "more sold"))
+            for b in range(n)
+        ],
+        "band_alphas": alphas,
         "buy_bands": fill(value),
         "sell_bands": fill(np.negative(value)),
     }
@@ -6160,9 +6323,13 @@ def bars_label(bars: pd.DataFrame) -> str:
     if rule is None:
         return ""
     if isinstance(threshold, pd.Timedelta):
-        return f"{rule}, {threshold.total_seconds():.4g}s"
+        seconds = threshold.total_seconds()
+        whole = seconds >= 1 and float(seconds).is_integer()
+        return (
+            f"{rule}, {_duration_text(threshold) if whole else seconds_label(seconds)}"
+        )
     if isinstance(threshold, (int, float)):
-        return f"{rule}, {threshold:,.4g}"
+        return f"{rule}, {format_number(threshold)}"
     return str(rule)
 
 
@@ -6185,6 +6352,41 @@ def _bar_tick_labels(closes: pd.Series, count: int = 8) -> tuple[list[int], list
     return positions, [closes.iloc[i].strftime(fmt) for i in positions]
 
 
+BARS_STRIP_SHARE = 0.25
+"""The share of the bars face, from the bottom, that the volume strip fills."""
+
+BAR_AXIS_LABEL = "Bar number, in order (each label is a bar's close time, UTC)"
+"""The x label of bars that are not cut by time.  The bars are evenly spaced
+whatever time each took, so the axis is not a time axis."""
+
+BAR_LEGEND = (
+    ("candle", True, "candle: close at or above open"),
+    ("candle", False, "candle: close below open"),
+    ("strip", True, "volume strip: more bought than sold"),
+    ("strip", False, "volume strip: more sold than bought"),
+)
+"""The key of the bars face: the mark, whether it takes the buy colour, and
+its text.  A candle's colour says how the price moved and a strip's says who
+took more volume; the two can differ, so each has its own entries."""
+
+
+def _price_range_over_strip(bars: pd.DataFrame) -> tuple[float, float] | None:
+    """A price axis that keeps the candles above the volume strip.
+
+    The strip fills the bottom :data:`BARS_STRIP_SHARE` of the frame on its
+    own axis.  The price axis reaches far enough below the lowest low that no
+    candle is drawn over it.  ``None`` when the bars hold no price.
+    """
+    low = float(bars["low"].min()) if len(bars) else float("nan")
+    high = float(bars["high"].max()) if len(bars) else float("nan")
+    if not (np.isfinite(low) and np.isfinite(high)):
+        return None
+    span = (high - low) or abs(high) * 0.01 or 1.0
+    top = high + 0.05 * span
+    candles = top - (low - 0.03 * span)
+    return top - candles / (1.0 - BARS_STRIP_SHARE), top
+
+
 def prepare_bars_data(
     bars: pd.DataFrame,
     label: str = "",
@@ -6205,6 +6407,9 @@ def prepare_bars_data(
     their closing times as the tick labels.  That even spacing *is* the point
     of an activity bar: it is what puts the same amount of market in each one.
 
+    ``price_range`` is the price axis: it keeps every candle above the
+    volume strip (:func:`_price_range_over_strip`).
+
     The payload says which axis it built in ``x_axis`` (``"time"`` or
     ``"ordinal"``); ``x`` and ``bar_width`` are in that axis's own units, and
     ``ticks`` carries the ``(positions, labels)`` an ordinal axis needs.
@@ -6222,6 +6427,7 @@ def prepare_bars_data(
         "volume_top": float(volume.max()) * 4
         if volume.size and volume.max() > 0
         else 1.0,
+        "price_range": _price_range_over_strip(bars),
     }
 
     step = bars.attrs.get("bar_threshold")

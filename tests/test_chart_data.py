@@ -369,7 +369,17 @@ class TestPrepareOrderActivityL3:
 class TestPrepareLiquidityAtTouch:
     def test_returns_paired_series(self, plot_depth_summary: pd.DataFrame) -> None:
         data = prepare.liquidity_at_touch(plot_depth_summary, level="L2")
-        assert set(data) == {"rug", "timestamp", "bid_vol", "ask_vol", "thinned"}
+        assert set(data) == {
+            "rug",
+            "timestamp",
+            "bid_vol",
+            "ask_vol",
+            "thinned",
+            "notice",
+            "y_range",
+            "y_ticks",
+            "y_tick_text",
+        }
         assert len(data["timestamp"]) == len(plot_depth_summary)
         assert len(data["bid_vol"]) == len(data["ask_vol"]) == len(data["timestamp"])
 
@@ -738,6 +748,7 @@ class TestPrepareTradeImbalanceByWindow:
             "sell_bands",
             "thinned",
             "notice",
+            "band_key",
             "too_few",
         }
         assert list(data["windows"]) == list(windows)

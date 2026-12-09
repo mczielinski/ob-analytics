@@ -234,7 +234,7 @@ def test_each_backend_names_the_line_and_the_sizes(
     assert sorted(_legend(figure, backend)) == sorted(
         ["buy (lifts ask)", "sell (hits bid)", line, "size 1"]
     )
-    assert "Trade Prices" in _title(figure, backend)
+    assert "Trade Tape" in _title(figure, backend)
 
 
 def _key_sizes(figure: Any, backend: str) -> list[float]:

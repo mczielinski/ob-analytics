@@ -20,30 +20,94 @@ Install via ``pip install ob-analytics[bokeh]``.
 
 from __future__ import annotations
 
-from functools import lru_cache, partial
-from typing import Any
+from collections.abc import Callable
+from functools import lru_cache, wraps
+from typing import Any, TypeVar, cast
 
 import numpy as np
 
 from ob_analytics.exceptions import ConfigError
 from ob_analytics.protocols import Level
 from ob_analytics.visualization import _renderers
+from ob_analytics.visualization._concepts import face_title
 from ob_analytics.visualization._data import (
     NO_DEPTH_NOTICE,
     biased_color_norm,
     check_book_payload_level,
     level_alpha,
     mpl_marker_area_to_plotly_size,
+    refill_marker_size,
     trade_tape_layers,
+)
+from ob_analytics.visualization._labels import (
+    TIME_AXIS_LABEL,
+    format_number,
+    instant_text,
+    size_label,
 )
 from ob_analytics.visualization._palette import Palette
 from ob_analytics.visualization._theme import DEFAULT_THEME, PlotTheme
 
 L2, L3 = Level.L2, Level.L3
 
-#: Registers the decorated function as this backend's renderer of a
-#: ``(concept, level)``.
-renders = partial(_renderers.renders, backend="bokeh")
+_Fn = TypeVar("_Fn", bound=Callable[..., Any])
+
+FINISHED_RENDERERS: set[Callable[..., Any]] = set()
+
+
+def renders(concept: str, level: Level | None) -> Callable[[_Fn], _Fn]:
+    """Register the decorated function as this backend's renderer of a
+    ``(concept, level)``.
+
+    The registered function passes every figure it returns through
+    :func:`_format_axes`, so each Bokeh plot writes its numbers the same way.
+    Stacking the decorator registers the same function again; its figure is
+    finished once.
+    """
+    register = _renderers.renders(concept, level, backend="bokeh")
+
+    def decorate(fn: _Fn) -> _Fn:
+        if fn in FINISHED_RENDERERS:
+            return register(fn)
+
+        @wraps(fn)
+        def finished(*args: Any, **kwargs: Any) -> Any:
+            return _format_axes(fn(*args, **kwargs))
+
+        FINISHED_RENDERERS.add(finished)
+        return register(cast(_Fn, finished))
+
+    return decorate
+
+
+#: Writes a tick in full, with a comma between thousands and no power of
+#: ten.
+_FULL_NUMBER_TICK = "return tick.toLocaleString('en-US', {maximumFractionDigits: 10})"
+
+
+def _format_axes(fig: Any) -> Any:
+    """Give each numeric axis of *fig* tick labels written in full.
+
+    A linear or log axis with Bokeh's default labels reads ``160,000`` and
+    ``1,000``, not ``1.6e+5`` and ``10^3``.  A time axis, a category axis and
+    an axis whose renderer set its own labels are left as they are.
+    """
+    from bokeh.models import (
+        BasicTickFormatter,
+        CustomJSTickFormatter,
+        LinearAxis,
+        LogAxis,
+        LogTickFormatter,
+    )
+
+    for kind, default in (
+        (LinearAxis, BasicTickFormatter),
+        (LogAxis, LogTickFormatter),
+    ):
+        for axis in fig.select({"type": kind}):
+            if type(axis) is kind and type(axis.formatter) is default:
+                axis.formatter = CustomJSTickFormatter(code=_FULL_NUMBER_TICK)
+    return fig
 
 
 @lru_cache(maxsize=1)
@@ -240,7 +304,11 @@ def bokeh_trade_tape_aggregate(data: dict, *, theme: PlotTheme = DEFAULT_THEME) 
     pal = theme.palette
     bpl = _import_bokeh()
     fig = _base_figure(
-        bpl, theme, title="Trade Prices", x_axis_label="Time", y_axis_label="Price"
+        bpl,
+        theme,
+        title=face_title("trade_tape"),
+        x_axis_label=TIME_AXIS_LABEL,
+        y_axis_label="Price",
     )
     sides = {
         "buy": (data["buys"], pal.buy, "buy (lifts ask)"),
@@ -296,9 +364,9 @@ def bokeh_trade_tape_per_order(data: dict, *, theme: PlotTheme = DEFAULT_THEME) 
     fig = _base_figure(
         bpl,
         theme,
-        title="Trade tape with maker order lifecycles",
-        x_axis_label="Time",
-        y_axis_label="Execution Price",
+        title=face_title("trade_tape", "maker order lifecycles"),
+        x_axis_label=TIME_AXIS_LABEL,
+        y_axis_label="Execution price",
     )
 
     dense = data.get("dense", False)
@@ -381,7 +449,7 @@ def bokeh_trade_size(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     bpl = _import_bokeh()
     from bokeh.models import ColumnDataSource, HoverTool, Range1d, Span
 
-    title = "Trade-size distribution"
+    title = face_title("trade_size")
     if data["too_few"]:
         return _too_few_figure(bpl, theme, title, data["too_few"])
     edges = data["size_edges"]
@@ -391,7 +459,7 @@ def bokeh_trade_size(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
         title=title,
         notice=data.get("notice"),
         x_axis_type="log",
-        x_axis_label="Trade size (log scale)",
+        x_axis_label=size_label("Trade size", "log scale"),
         y_axis_label="Trades (buys up, sells down)",
         x_range=Range1d(start=data["x_range"][0], end=data["x_range"][1]),
         y_range=Range1d(start=data["y_range"][0], end=data["y_range"][1]),
@@ -448,7 +516,7 @@ def bokeh_volume_profile(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any
     bpl = _import_bokeh()
     from bokeh.models import ColumnDataSource, HoverTool, Range1d
 
-    title = "Volume profile"
+    title = face_title("volume_profile")
     if data["too_few"]:
         return _too_few_figure(bpl, theme, title, data["too_few"])
     profile = data["profile"]
@@ -457,7 +525,7 @@ def bokeh_volume_profile(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any
         theme,
         title=title,
         x_axis_type="linear",
-        x_axis_label="Volume traded",
+        x_axis_label=size_label("Volume traded"),
         y_axis_label="Price",
         x_range=Range1d(start=0, end=float(profile["volume"].max()) * 1.05),
         y_range=Range1d(start=data["y_range"][0], end=data["y_range"][1]),
@@ -525,15 +593,15 @@ def bokeh_cumulative_signed_volume(
     bpl = _import_bokeh()
     from bokeh.models import Range1d, Span
 
-    title = "Cumulative signed volume"
+    title = face_title("cumulative_signed_volume")
     if data["too_few"]:
         return _too_few_figure(bpl, theme, title, data["too_few"])
     fig = _base_figure(
         bpl,
         theme,
         title=title,
-        x_axis_label="Time",
-        y_axis_label="Signed volume (buys minus sells)",
+        x_axis_label=TIME_AXIS_LABEL,
+        y_axis_label=size_label("Signed volume", "buys minus sells"),
         y_range=Range1d(start=data["y_range"][0], end=data["y_range"][1]),
     )
     x, y = data["timestamp"], data["cumulative_signed_volume"]
@@ -564,7 +632,7 @@ def bokeh_spread(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     bpl = _import_bokeh()
     from bokeh.models import Range1d
 
-    title = "Quoted spread"
+    title = face_title("spread")
     if data["too_few"]:
         return _too_few_figure(bpl, theme, title, data["too_few"])
     fig = _base_figure(
@@ -572,7 +640,7 @@ def bokeh_spread(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
         theme,
         title=title,
         notice=data.get("notice"),
-        x_axis_label="Time",
+        x_axis_label=TIME_AXIS_LABEL,
         y_axis_label="Spread (quote currency)",
         y_range=Range1d(start=data["y_range"][0], end=data["y_range"][1]),
     )
@@ -611,7 +679,7 @@ def bokeh_cost_to_trade(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     bpl = _import_bokeh()
     from bokeh.models import Range1d
 
-    title = "Cost to trade"
+    title = face_title("cost_to_trade")
     if data["too_few"]:
         return _too_few_figure(bpl, theme, title, data["too_few"])
     fig = _base_figure(
@@ -619,15 +687,15 @@ def bokeh_cost_to_trade(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
         theme,
         title=title,
         notice=data.get("notice"),
-        x_axis_label="Time",
+        x_axis_label=TIME_AXIS_LABEL,
         y_axis_label="Cost (bps of the mid)",
         y_range=Range1d(start=data["y_range"][0], end=data["y_range"][1]),
     )
     x = np.asarray(data["timestamp"], dtype="datetime64[ns]")
     size = data["size"]
     for values, color, label in (
-        (data["buy_bps"], pal.buy, f"buy {size:g}"),
-        (data["sell_bps"], pal.sell, f"sell {size:g}"),
+        (data["buy_bps"], pal.buy, f"buy {format_number(size)}"),
+        (data["sell_bps"], pal.sell, f"sell {format_number(size)}"),
     ):
         fig.line(x=x, y=values, line_color=color, line_width=1.2, legend_label=label)
     _plain_axis(fig.yaxis)
@@ -643,7 +711,7 @@ def bokeh_mid_response(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     bpl = _import_bokeh()
     from bokeh.models import ColumnDataSource, HoverTool, Range1d, Span
 
-    title = "Mid response"
+    title = face_title("mid_response")
     if data["too_few"]:
         return _too_few_figure(bpl, theme, title, data["too_few"])
     x = data["x"]
@@ -653,6 +721,7 @@ def bokeh_mid_response(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
         title=title,
         notice=data.get("notice"),
         x_axis_label="Wait after the trade (evenly spaced, not to scale)",
+        x_axis_type="linear",
         y_axis_label="Mean mid move (bps)",
         x_range=Range1d(start=x[0] - 0.3, end=x[-1] + 0.3),
         y_range=Range1d(start=data["y_range"][0], end=data["y_range"][1]),
@@ -722,7 +791,7 @@ def bokeh_event_rate(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     bpl = _import_bokeh()
     from bokeh.models import Range1d
 
-    title = "Event rate"
+    title = face_title("event_rate")
     if data["too_few"]:
         return _too_few_figure(bpl, theme, title, data["too_few"])
     fig = _base_figure(
@@ -730,7 +799,7 @@ def bokeh_event_rate(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
         theme,
         title=title,
         notice=data.get("notice"),
-        x_axis_label="Time",
+        x_axis_label=TIME_AXIS_LABEL,
         y_axis_label="Events per second",
         y_range=Range1d(start=data["y_range"][0], end=data["y_range"][1]),
     )
@@ -777,14 +846,14 @@ def bokeh_book_signals(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     price = _base_figure(
         bpl,
         theme,
-        title="Book signals — micro-price vs mid, and order book imbalance (OBI)",
+        title=face_title("book_signals"),
         y_axis_label="Price",
         height=380,
     )
     obi = _base_figure(
         bpl,
         theme,
-        x_axis_label="Time",
+        x_axis_label=TIME_AXIS_LABEL,
         y_axis_label="OBI",
         x_range=price.x_range,
         y_range=Range1d(start=-1.05, end=1.05),
@@ -902,7 +971,7 @@ def bokeh_time_of_day(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     from bokeh.layouts import gridplot
     from bokeh.models import Range1d
 
-    title = "Time of day"
+    title = face_title("time_of_day")
     if data["too_few"]:
         return _too_few_figure(bpl, theme, title, data["too_few"])
     panels = data["panels"]
@@ -957,7 +1026,7 @@ def bokeh_order_lifetime(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any
     bpl = _import_bokeh()
     from bokeh.models import CustomJSTickFormatter, HoverTool, Range1d
 
-    title = "Order lifetime"
+    title = face_title("order_lifetime")
     if data["too_few"]:
         return _too_few_figure(bpl, theme, title, data["too_few"])
     edges = data["edges"]
@@ -1015,7 +1084,7 @@ def bokeh_book_shape(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     bpl = _import_bokeh()
     from bokeh.models import ColumnDataSource, HoverTool, Range1d, Span
 
-    title = "Book shape"
+    title = face_title("book_shape")
     if data["too_few"]:
         return _too_few_figure(bpl, theme, title, data["too_few"])
     fig = _base_figure(
@@ -1025,7 +1094,7 @@ def bokeh_book_shape(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
         notice=data.get("notice"),
         x_axis_type="linear",
         x_axis_label="Distance from the touch (bps): bids left, asks right",
-        y_axis_label="Average resting volume",
+        y_axis_label=size_label("Average resting volume"),
         x_range=Range1d(start=data["x_range"][0], end=data["x_range"][1]),
         y_range=Range1d(start=data["y_range"][0], end=data["y_range"][1]),
     )
@@ -1087,7 +1156,7 @@ def bokeh_data_quality(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     bpl = _import_bokeh()
     from bokeh.models import ColumnDataSource, FixedTicker, HoverTool, Range1d
 
-    title = "Data quality"
+    title = face_title("data_quality")
     if data["too_few"]:
         return _too_few_figure(bpl, theme, title, data["too_few"])
     lanes = data["lanes"]
@@ -1097,7 +1166,7 @@ def bokeh_data_quality(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
         theme,
         title=title,
         notice=data.get("notice"),
-        x_axis_label="Time",
+        x_axis_label=TIME_AXIS_LABEL,
         x_range=Range1d(
             start=lo.tz_convert(None) if lo.tzinfo else lo,
             end=hi.tz_convert(None) if hi.tzinfo else hi,
@@ -1185,7 +1254,7 @@ def bokeh_order_outcome_per_order(
         Span,
     )
 
-    title = "Fill rate by placement distance"
+    title = face_title("order_outcome", "fill rate by placement distance")
     if data["too_few"]:
         return _too_few_figure(bpl, theme, title, data["too_few"])
     bins = data["bins"]
@@ -1306,10 +1375,10 @@ def bokeh_depth_heatmap(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     fig = _base_figure(
         bpl,
         theme,
-        title="Depth Heatmap",
+        title=face_title("depth_heatmap"),
         notice=data.get("notice") or (NO_DEPTH_NOTICE if depth.empty else None),
-        x_axis_label="Time",
-        y_axis_label="Limit Price",
+        x_axis_label=TIME_AXIS_LABEL,
+        y_axis_label="Limit price",
     )
     fig.xgrid.visible = False
     fig.ygrid.visible = False
@@ -1474,20 +1543,23 @@ def _bokeh_iceberg_overlay(
             line_color="color",
             line_alpha="alpha",
             line_width=1.4,
-            legend_label="Iceberg chain",
+            legend_label="Iceberg chain (side colour)",
         )
     if refills is not None and not refills.empty:
-        fig.scatter(
-            x=refills["timestamp"],
-            y=refills["price"],
-            marker="diamond",
-            size=10,
-            fill_color=list(
-                np.where(refills["direction"].to_numpy() == "bid", pal.bid, pal.ask)
-            ),
-            line_color="black",
-            legend_label="Iceberg refill",
-        )
+        size = 1.75 * refill_marker_size(len(refills))
+        for side, color in (("bid", pal.bid), ("ask", pal.ask)):
+            marks = refills[refills["direction"].to_numpy() == side]
+            if marks.empty:
+                continue
+            fig.scatter(
+                x=marks["timestamp"],
+                y=marks["price"],
+                marker="diamond",
+                size=size,
+                fill_color=color,
+                line_color="black",
+                legend_label=f"Iceberg refill ({side})",
+            )
 
 
 def _bokeh_hidden_trades_overlay(fig: Any, hidden: Any | None, pal: Palette) -> None:
@@ -1537,9 +1609,11 @@ def _bokeh_book_bars(
     fig = _base_figure(
         bpl,
         theme,
-        title=data["timestamp"].strftime("%Y-%m-%d %H:%M:%S UTC"),
+        title=face_title("book_snapshot", instant_text(data["timestamp"])),
         x_axis_type="linear",
-        x_axis_label="Size (per order)" if per_order else "Size",
+        x_axis_label=size_label(
+            "Size", "per order" if per_order else "total per level"
+        ),
         y_axis_label="Price",
     )
 
@@ -1618,10 +1692,10 @@ def _bokeh_depth_curve(
     fig = _base_figure(
         bpl,
         theme,
-        title=data["timestamp"].strftime("%Y-%m-%d %H:%M:%S UTC"),
+        title=face_title("depth_chart", instant_text(data["timestamp"])),
         x_axis_type="linear",
         x_axis_label="Price",
-        y_axis_label="Cumulative liquidity",
+        y_axis_label=size_label("Cumulative liquidity"),
     )
 
     for side, color, label in (
