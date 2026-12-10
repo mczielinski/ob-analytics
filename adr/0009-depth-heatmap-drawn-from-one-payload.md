@@ -6,7 +6,7 @@ decided: "2026-11-30 (#581)"
 
 # Every backend draws the depth heatmap from one payload
 
-`prepare_depth_heatmap_data` in `ob_analytics/visualization/_data.py` makes
+`prepare_depth_heatmap_data` in `ob_analytics/visualization/_data_depth.py` makes
 every value the heatmap's colours and opacity depend on. The three renderers
 read these values and compute none of their own.
 

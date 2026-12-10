@@ -456,7 +456,15 @@ ob_analytics/
     ├── _renderers.py     # RENDERERS registry and loading of backend modules
     ├── gallery.py        # plot_result, available_concepts, HTML gallery generation
     ├── prepare.py        # public data-preparation functions
-    ├── _data.py          # Shared data prep for plot backends
+    ├── _data.py          # plot data under one name: gives every name of the _data_* modules
+    ├── _data_common.py   # helpers the plot-data modules share: windows, axis ranges, tick steps, number text
+    ├── _data_depth.py    # plot data: depth heatmap and its colour scale, hidden-liquidity overlay, depth bands
+    ├── _data_book.py     # plot data: book snapshot, depth chart, book replay, book shape
+    ├── _data_quotes.py   # plot data: liquidity at the touch, spread, L1 ticker, book signals, price view
+    ├── _data_trades.py   # plot data: trade tape, trade sizes, volume profile, mid response, hidden executions, bars
+    ├── _data_measures.py # plot data: VPIN, trade imbalance, Kyle's lambda, transaction costs, Amihud, Roll
+    ├── _data_orders.py   # plot data: order activity, queue position, order lifetime, order outcome, cancellations
+    ├── _data_events.py   # plot data: event rate, events histogram, time of day, data quality, trading halts
     ├── _thinning.py      # keeps only the rows a plot needs to draw a long series; breaks a line at a long gap
     ├── _theme.py         # PlotTheme
     ├── _labels.py        # the words and numbers every backend writes: time axis label, size unit, number format
