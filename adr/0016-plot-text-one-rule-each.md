@@ -32,7 +32,9 @@ different text in different places:
    follows after a colon: `Book Snapshot: 2026-11-10 14:59:59 UTC`. A
    longer explanation goes in the notice line under the title.
 
-2. **Time is UTC, and the axis says so.** Every time axis is labelled
+2. **Time is UTC, and the axis says so.** *Superseded by
+   [0017](0017-plots-on-the-session-clock-in-the-run-unit.md) on
+   2026-12-09: a run with a session time zone is drawn on that clock.* Every time axis is labelled
    `Time (UTC)`. An instant is written `2026-11-10 14:59:59 UTC`. On
    Matplotlib a tick at midnight reads `00:00` with the day under it, and
    the date is written once at the end of the axis as `2026-11-10`.
@@ -45,7 +47,9 @@ different text in different places:
    show two clocks. The Time of Day face is the one face about the session
    clock; it keeps its own axis and names its zone.
 
-3. **A size axis names its unit as "instrument units".** A run does not
+3. **A size axis names its unit as "instrument units".** *Superseded by
+   [0017](0017-plots-on-the-session-clock-in-the-run-unit.md) on
+   2026-12-09: a run that records its unit names it.* A run does not
    record the name of its instrument's unit (BTC, shares, contracts). The
    glossary's term for a size that is not in lots is "instrument units",
    so `size_label` writes `Volume traded (instrument units)`.

@@ -99,8 +99,14 @@ if halts is not None:
     # The halts card draws trade price, so give it display-unit trades
     # (quote-currency floats), like the rest of the gallery.
     model.analytics.append(trading_halts_card(display_result(result).trades, halts))
-    generate_gallery(result, "out/gallery", model=model)
+    generate_gallery(result, "out/gallery", model=model, size_unit="shares")
 ```
+
+The gallery draws every time axis on the New York clock, and each axis names
+the zone: a LOBSTER result records the time zone of its session in
+`result.session_tz`. A LOBSTER run does not record what its sizes count, so
+`size_unit="shares"` gives the word for the size axes. Without it they read
+"instrument units".
 
 The loader keeps two such tables, each `None` when the file has no rows of
 its type:

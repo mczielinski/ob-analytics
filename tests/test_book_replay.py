@@ -157,7 +157,7 @@ class TestFigure:
         assert isinstance(fig, go.Figure)
         assert len(fig.frames) == len(data["snapshots"])
         for frame in fig.frames:
-            assert [t.name for t in frame.data] == ["Bid", "Ask", "Mid", "Book time"]
+            assert [t.name for t in frame.data] == ["bid", "ask", "mid", "book time"]
             # No frame moves an axis: the price, size and time axes are fixed.
             assert frame.layout.to_plotly_json() == {}
 

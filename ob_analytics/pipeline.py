@@ -188,7 +188,8 @@ class PipelineResult:
         venue its file's dataset names.  ``None`` for a source whose feed
         runs on the UTC clock all day, and for a dataset whose venue is not
         known.  The tables' timestamps are UTC either way; this says which
-        clock reads them as local time.
+        clock reads them as local time.  The plots of the result draw their
+        time axes on this clock and name it.
 
     Notes
     -----
@@ -659,7 +660,8 @@ class PipelineResult:
         *concept* and *level* may be given by position because together they
         name the picture to draw, as a registry key does.  They are not
         settings of the picture; every setting (*backend*, *ax*, *theme* and
-        the overrides) is keyword-only.
+        the overrides) is keyword-only.  ``size_unit="shares"`` among the
+        overrides names the unit on the size axes.
         """
         from ob_analytics.visualization import plot_result
 

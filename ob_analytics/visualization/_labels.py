@@ -3,21 +3,29 @@
 One rule each for the text that more than one face shows, so a face reads the
 same in Matplotlib, Plotly and Bokeh:
 
-* **Time.**  Every time axis is in UTC and says so: its label is
-  :data:`TIME_AXIS_LABEL`, and an instant is written by :func:`instant_text`.
+* **Time.**  Every time axis names its zone: its label is
+  :func:`time_axis_label`, and an instant is written by :func:`instant_text`.
+  The zone is UTC unless the plot is drawn for a run with a session time
+  zone.
 * **Sizes.**  A size or volume axis names its unit with :func:`size_label`.
-  A run does not know the name of its instrument's unit (BTC, shares,
-  contracts), so the unit is written as :data:`SIZE_UNIT`.
+  The unit is :data:`SIZE_UNIT` unless the plot is drawn with the name of the
+  instrument's unit (BTC, shares, contracts).
 * **Numbers.**  A number is written in full with a comma between thousands:
   :func:`format_number` for one value, :func:`format_tick` for the ticks of
   an axis.  Only a value too small or too large to read in full takes a power
   of ten.
+
+The zone and the unit of the plot being drawn are set with :func:`plot_words`
+and read by the functions above, so a renderer does not pass them on.
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable
+from collections.abc import Generator, Iterable
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
 from typing import Any
 
 TIME_ZONE = "UTC"
@@ -34,6 +42,63 @@ _SUPERSCRIPTS = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
 _MAX_TICK_DECIMALS = 10
 
 
+@dataclass(frozen=True)
+class PlotWords:
+    """The zone and the unit the plot being drawn writes.
+
+    Attributes
+    ----------
+    time_zone : str
+        The zone of the time axis: ``"UTC"``, or the IANA name of the run's
+        session time zone, such as ``"America/New_York"``.
+    size_unit : str
+        The name of the instrument's unit, such as ``"BTC"``, or
+        :data:`SIZE_UNIT` when it is not known.
+    """
+
+    time_zone: str = TIME_ZONE
+    size_unit: str = SIZE_UNIT
+
+
+_DEFAULT_WORDS = PlotWords()
+
+_WORDS: ContextVar[PlotWords] = ContextVar("plot_words", default=_DEFAULT_WORDS)
+
+
+@contextmanager
+def plot_words(
+    session_tz: str | None = None, size_unit: str | None = None
+) -> Generator[PlotWords]:
+    """Set the zone and the unit of the plots drawn inside the ``with`` block.
+
+    A value left as ``None`` keeps what an enclosing block set, or the
+    default (UTC, :data:`SIZE_UNIT`) when there is none.  The words go back to
+    what they were when the block ends.
+    """
+    current = _WORDS.get()
+    words = PlotWords(session_tz or current.time_zone, size_unit or current.size_unit)
+    token = _WORDS.set(words)
+    try:
+        yield words
+    finally:
+        _WORDS.reset(token)
+
+
+def time_zone() -> str:
+    """The zone of the time axis of the plot being drawn."""
+    return _WORDS.get().time_zone
+
+
+def size_unit() -> str:
+    """The name of the size unit of the plot being drawn."""
+    return _WORDS.get().size_unit
+
+
+def time_axis_label() -> str:
+    """The label of a time axis: ``Time (UTC)`` or ``Time (America/New_York)``."""
+    return f"Time ({time_zone()})"
+
+
 def size_label(what: str, detail: str = "") -> str:
     """The label of a size axis: *what* it measures, then the unit.
 
@@ -43,14 +108,23 @@ def size_label(what: str, detail: str = "") -> str:
         # 'Volume traded (instrument units)'
         size_label("Resting volume", "asks above zero, bids below")
         # 'Resting volume (instrument units; asks above zero, bids below)'
+
+    Inside ``plot_words(size_unit="BTC")`` the first reads
+    ``'Volume traded (BTC)'``.
     """
-    inside = f"{SIZE_UNIT}; {detail}" if detail else SIZE_UNIT
+    unit = size_unit()
+    inside = f"{unit}; {detail}" if detail else unit
     return f"{what} ({inside})"
 
 
 def instant_text(timestamp: Any) -> str:
-    """One instant as every face writes it: ``2026-11-10 14:59:59 UTC``."""
-    return f"{timestamp:%Y-%m-%d %H:%M:%S} {TIME_ZONE}"
+    """One instant as every face writes it: ``2026-11-10 14:59:59 UTC``.
+
+    *timestamp* is read as it is and the zone of the plot being drawn is
+    written after it.  A renderer's times are on that zone's clock already
+    (see :func:`~ob_analytics.visualization._clock.on_clock`).
+    """
+    return f"{timestamp:%Y-%m-%d %H:%M:%S} {time_zone()}"
 
 
 def format_number(value: float, digits: int = 4) -> str:
