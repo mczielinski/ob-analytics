@@ -304,7 +304,7 @@ class TestReviewedDetails:
         )
         data = _data.prepare_bars_data(bars(trades, rule="tick", threshold=4))
         fig = plot("bars", **data)
-        assert _data.BAR_AXIS_LABEL in {ax.get_xlabel() for ax in fig.axes}
+        assert _data.bar_axis_label() in {ax.get_xlabel() for ax in fig.axes}
 
     def test_no_plotly_trace_asks_for_webgl_itself(self) -> None:
         import inspect

@@ -7,6 +7,8 @@ same in Matplotlib, Plotly and Bokeh:
   :func:`time_axis_label`, and an instant is written by :func:`instant_text`.
   The zone is UTC unless the plot is drawn for a run with a session time
   zone.
+  A text that a prepare step writes reads its times with
+  :func:`clock_reading` and names the same zone.
 * **Sizes.**  A size or volume axis names its unit with :func:`size_label`.
   The unit is :data:`SIZE_UNIT` unless the plot is drawn with the name of the
   instrument's unit (BTC, shares, contracts).
@@ -27,6 +29,10 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
+
+import pandas as pd
+
+from ob_analytics.visualization._clock import on_clock
 
 TIME_ZONE = "UTC"
 
@@ -125,6 +131,23 @@ def instant_text(timestamp: Any) -> str:
     (see :func:`~ob_analytics.visualization._clock.on_clock`).
     """
     return f"{timestamp:%Y-%m-%d %H:%M:%S} {time_zone()}"
+
+
+def clock_reading(timestamp: Any, fmt: str) -> str:
+    """A UTC time from a run's table, read on the clock of the plot being drawn.
+
+    For a text that a prepare step writes, such as a notice line or a tick
+    label: the step holds times that
+    :func:`~ob_analytics.visualization._clock.on_clock` has not moved yet.
+    *fmt* is a ``strftime`` format.  A time with no zone is read as UTC, and
+    a time in another zone is the same instant.  The reading holds no zone
+    name: the caller writes :func:`time_zone` next to it, as a time axis
+    does.
+    """
+    instant = pd.Timestamp(timestamp)
+    if instant.tz is not None:
+        instant = instant.tz_convert(TIME_ZONE)
+    return on_clock(instant, time_zone()).strftime(fmt)
 
 
 def format_number(value: float, digits: int = 4) -> str:

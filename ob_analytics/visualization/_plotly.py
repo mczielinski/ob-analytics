@@ -23,8 +23,8 @@ from ob_analytics.protocols import Level
 from ob_analytics.visualization import _renderers
 from ob_analytics.visualization._concepts import face_title
 from ob_analytics.visualization._data import (
-    BAR_AXIS_LABEL,
     BAR_LEGEND,
+    HIDDEN_TRADE_MARKER_SIZE,
     NO_DEPTH_NOTICE,
     QUEUE_WAIT_BOX_WIDTH,
     QUEUE_WAIT_OFFSETS,
@@ -33,6 +33,7 @@ from ob_analytics.visualization._data import (
     depth_band_colors,
     events_histogram_label,
     events_histogram_title,
+    hidden_trade_marker_size,
     l1_card_texts,
     level_alpha,
     mpl_marker_area_to_plotly_size,
@@ -1612,6 +1613,7 @@ def _add_hidden_trades_overlay(
     xs, ys = _vstem_xy(
         hidden["timestamp"], hidden["best_bid_price"], hidden["best_ask_price"]
     )
+    size = hidden_trade_marker_size(len(hidden))
     fig.add_trace(
         _scatter(
             go,
@@ -1632,9 +1634,9 @@ def _add_hidden_trades_overlay(
             mode="markers",
             marker={
                 "symbol": "star",
-                "size": 10,
+                "size": 1.4 * size,
                 "color": pal.hidden_trade,
-                "line": {"width": 1, "color": "black"},
+                "line": {"width": size / HIDDEN_TRADE_MARKER_SIZE, "color": "black"},
             },
             name="Hidden-order trade",
             hovertemplate="Price: %{y}<br>Time: %{x}<extra></extra>",
@@ -3851,6 +3853,7 @@ def plotly_bars(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
             "overlaying": "y",
             "side": "right",
             "range": [0, data["volume_top"]],
+            "tickmode": "auto",
             "showgrid": False,
             "title": {"text": size_label("Volume")},
         },
@@ -3863,7 +3866,7 @@ def plotly_bars(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     else:
         positions, labels = data["ticks"]
         fig.update_xaxes(
-            title_text=BAR_AXIS_LABEL,
+            title_text=data["x_label"],
             tickmode="array",
             tickvals=positions,
             ticktext=labels,

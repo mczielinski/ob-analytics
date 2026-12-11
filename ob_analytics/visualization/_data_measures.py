@@ -36,7 +36,11 @@ from ob_analytics.visualization._data_common import (
     padded_range,
     resolve_level,
 )
-from ob_analytics.visualization._labels import format_number
+from ob_analytics.visualization._labels import (
+    clock_reading,
+    format_number,
+    time_zone,
+)
 from ob_analytics.visualization._thinning import (
     SERIES_BINS,
     Thinned,
@@ -892,8 +896,9 @@ def _kyle_influence_note(reg_df: pd.DataFrame, lambda_: float) -> str:
     when = pd.Timestamp(reg_df["timestamp"].iloc[worst])
     flow = float(f"{x[worst]:.3g}")
     flow_text = f"{flow:,.0f}" if abs(flow) >= 1000 else _plain_number(flow)
+    at = f"{clock_reading(when, '%Y-%m-%d %H:%M')} {time_zone()}"
     return (
         f"One window carries much of the fit: without the window at "
-        f"{when:%Y-%m-%d %H:%M %Z} (net volume {flow_text}), "
+        f"{at} (net volume {flow_text}), "
         f"λ would be {_three_figures(float(without[worst]))}."
     )

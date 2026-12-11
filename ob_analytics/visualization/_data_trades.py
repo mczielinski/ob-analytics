@@ -34,7 +34,11 @@ from ob_analytics.visualization._data_common import (
     resolve_level,
     seconds_label,
 )
-from ob_analytics.visualization._labels import format_number
+from ob_analytics.visualization._labels import (
+    clock_reading,
+    format_number,
+    time_zone,
+)
 from ob_analytics.visualization._thinning import (
     SERIES_BINS,
     Thinned,
@@ -928,15 +932,22 @@ def _bar_tick_labels(closes: pd.Series, count: int = 8) -> tuple[list[int], list
         fmt = "%H:%M"
     else:
         fmt = "%H:%M:%S"
-    return positions, [closes.iloc[i].strftime(fmt) for i in positions]
+    return positions, [clock_reading(closes.iloc[i], fmt) for i in positions]
 
 
 BARS_STRIP_SHARE = 0.25
 """The share of the bars face, from the bottom, that the volume strip fills."""
 
-BAR_AXIS_LABEL = "Bar number, in order (each label is a bar's close time, UTC)"
-"""The x label of bars that are not cut by time.  The bars are evenly spaced
-whatever time each took, so the axis is not a time axis."""
+
+def bar_axis_label() -> str:
+    """The x label of bars that are not cut by time.
+
+    The bars are evenly spaced whatever time each took, so the axis is not a
+    time axis.  Its tick labels are close times on the clock of the plot
+    being drawn, and the label names that zone.
+    """
+    return f"Bar number, in order (each label is a bar's close time, {time_zone()})"
+
 
 BAR_LEGEND = (
     ("candle", True, "candle: close at or above open"),
@@ -991,7 +1002,9 @@ def prepare_bars_data(
 
     The payload says which axis it built in ``x_axis`` (``"time"`` or
     ``"ordinal"``); ``x`` and ``bar_width`` are in that axis's own units, and
-    ``ticks`` carries the ``(positions, labels)`` an ordinal axis needs.
+    ``ticks`` carries the ``(positions, labels)`` an ordinal axis needs and
+    ``x_label`` its label.  The labels are close times on the clock of the
+    plot being drawn, and ``x_label`` names that zone.
     ``volume_top`` is the top of the volume axis: four times the tallest
     volume bar, so the volume strip stays a footer under the candles.
     """
@@ -1025,4 +1038,5 @@ def prepare_bars_data(
         "x": np.arange(len(bars), dtype=float),
         "bar_width": 0.8,
         "ticks": _bar_tick_labels(closes),
+        "x_label": bar_axis_label(),
     }

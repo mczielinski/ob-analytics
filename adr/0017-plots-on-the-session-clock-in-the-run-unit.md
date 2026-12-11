@@ -78,6 +78,19 @@ symbol such as `BTC/USD` does say.
    window its faces show, and the time in the title of the book cards, are
    on the run's clock and name the zone.
 
+6. **A text written at the prepare step reads the same clock.** Four
+   texts hold a clock reading that no axis draws: the notice line of Depth
+   Bands, the window in the Kyle's lambda note, the tick labels of bars
+   that are not cut by time, and the time on the Level 1 quote card. The
+   first three are written by a prepare step, from times that `on_clock`
+   has not moved yet. They read each time with `clock_reading` in
+   `_labels.py`, which moves it to the zone that `plot_words` holds, and
+   they write that zone next to the reading. The bars payload carries its
+   x label (`x_label`) for the same reason: the label names the zone that
+   the tick labels were read in. The quote card is laid out when it is
+   drawn, from a time that is moved already, and writes it with
+   `instant_text`.
+
 The colour bar of the depth heatmap keeps its short labels (`200k`, `5M`),
 as ADR 0011 and ADR 0016 decided: its ticks are placed by position, not by
 value, and the bar is drawn in a margin a few characters wide.
@@ -93,7 +106,9 @@ axis names the zone, and that every size label names the unit.
   clocks. Each axis says which.
 - A caller who prepares a payload and calls `plot()` gets UTC unless the
   call passes `session_tz`. A payload prepared outside `plot_words` keeps
-  "instrument units" in the two labels written at the prepare step.
+  "instrument units" in the two labels written at the prepare step, and
+  its prepare-step texts (decision 6) read UTC and say so, also when
+  `plot()` then draws the axes on a session clock.
 - A caller's own Matplotlib axes, passed as `ax`, get the face's times on
   the session clock. Other data the caller draws on those axes must be on
   the same clock.

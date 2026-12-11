@@ -35,8 +35,8 @@ from ob_analytics.protocols import Level
 from ob_analytics.visualization import _renderers
 from ob_analytics.visualization._concepts import face_title
 from ob_analytics.visualization._data import (
-    BAR_AXIS_LABEL,
     BAR_LEGEND,
+    HIDDEN_TRADE_MARKER_SIZE,
     NO_DEPTH_NOTICE,
     QUEUE_WAIT_BOX_WIDTH,
     QUEUE_WAIT_OFFSETS,
@@ -45,6 +45,7 @@ from ob_analytics.visualization._data import (
     depth_band_colors,
     events_histogram_label,
     events_histogram_title,
+    hidden_trade_marker_size,
     l1_card_texts,
     level_alpha,
     refill_marker_size,
@@ -493,14 +494,15 @@ def _draw_hidden_trades_overlay(
         alpha=0.5,
         zorder=3,
     )
+    size = hidden_trade_marker_size(len(hidden))
     ax.scatter(
         x,
         hidden["price"],
         marker="*",
-        s=50,
+        s=size**2,
         color=pal.hidden_trade,
         edgecolors="black",
-        linewidths=0.4,
+        linewidths=0.4 * size / HIDDEN_TRADE_MARKER_SIZE,
         zorder=6,
     )
     return True
@@ -1117,7 +1119,12 @@ def mpl_order_activity_per_order(
     if drew_hidden:
         handles.extend(_hidden_trade_legend_handles(hidden_trades_df, pal))
     if handles:
-        ax.legend(handles=handles, loc="upper right")
+        ax.legend(
+            handles=handles,
+            loc="upper left",
+            bbox_to_anchor=(1.01, 1.0),
+            borderaxespad=0.0,
+        )
     if own_figure:
         fig.tight_layout()
     return fig
@@ -1199,7 +1206,7 @@ def mpl_queue_position_per_order(
     ax.set_xlabel("Rank when the order joined the touch queue (1 = front)")
     ax.set_ylabel("Wait until filled or cancelled (log)")
     _set_title(ax, title, data.get("notice"), pal)
-    ax.legend(loc="upper left")
+    ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1.0), borderaxespad=0.0)
     if own_figure:
         fig.tight_layout()
     return fig
@@ -1261,7 +1268,12 @@ def mpl_liquidity_at_touch_aggregate(
     ax.set_ylabel(size_label("Size at the touch", "asks above zero, bids below"))
     _set_title(ax, face_title("liquidity_at_touch"), data.get("notice"), pal)
     if len(ts) > 0:
-        ax.legend(loc="best", ncols=2, fontsize="small")
+        ax.legend(
+            loc="upper left",
+            bbox_to_anchor=(1.01, 1.0),
+            borderaxespad=0.0,
+            fontsize="small",
+        )
     ax.grid(True)
     if own_figure:
         fig.tight_layout()
@@ -3054,7 +3066,7 @@ def mpl_bars(
         format_time_axis(ax)
     else:
         positions, labels = data["ticks"]
-        ax.set_xlabel(BAR_AXIS_LABEL)
+        ax.set_xlabel(data["x_label"])
         ax.set_xticks(positions)
         ax.set_xticklabels(labels)
         ax.set_xlim(-1, len(bars))
