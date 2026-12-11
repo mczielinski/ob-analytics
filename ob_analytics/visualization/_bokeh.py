@@ -31,9 +31,11 @@ from ob_analytics.protocols import Level
 from ob_analytics.visualization import _renderers
 from ob_analytics.visualization._concepts import face_title
 from ob_analytics.visualization._data import (
+    HIDDEN_TRADE_MARKER_SIZE,
     NO_DEPTH_NOTICE,
     biased_color_norm,
     check_book_payload_level,
+    hidden_trade_marker_size,
     level_alpha,
     mpl_marker_area_to_plotly_size,
     refill_marker_size,
@@ -1570,6 +1572,7 @@ def _bokeh_hidden_trades_overlay(fig: Any, hidden: Any | None, pal: Palette) -> 
     """
     if hidden is None or hidden.empty:
         return
+    size = hidden_trade_marker_size(len(hidden))
     fig.segment(
         x0=hidden["timestamp"],
         y0=hidden["best_bid_price"],
@@ -1583,9 +1586,10 @@ def _bokeh_hidden_trades_overlay(fig: Any, hidden: Any | None, pal: Palette) -> 
         x=hidden["timestamp"],
         y=hidden["price"],
         marker="star",
-        size=12,
+        size=1.75 * size,
         fill_color=pal.hidden_trade,
         line_color="black",
+        line_width=size / HIDDEN_TRADE_MARKER_SIZE,
         legend_label="Hidden-order trade",
     )
 

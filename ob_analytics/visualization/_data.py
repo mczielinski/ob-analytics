@@ -65,6 +65,8 @@ from ob_analytics.visualization._data_depth import (
     DEPTH_BAND_LEGEND,
     DEPTH_BAND_MIN_TICKS,
     DEPTH_BAND_STEPS,
+    HIDDEN_TRADE_MARKER_SIZE,
+    HIDDEN_TRADE_MARKER_SMALL,
     NO_DEPTH_NOTICE,
     REFILL_MARKER_SIZE,
     REFILL_MARKER_SMALL,
@@ -91,6 +93,7 @@ from ob_analytics.visualization._data_depth import (
     depth_band_colors,
     depth_raster,
     format_volume_tick,
+    hidden_trade_marker_size,
     level_alpha,
     overlay_in_window,
     prepare_depth_bands_data,
@@ -209,7 +212,6 @@ from ob_analytics.visualization._data_quotes import (
     stepped_band,
 )
 from ob_analytics.visualization._data_trades import (
-    BAR_AXIS_LABEL,
     BAR_LEGEND,
     BARS_STRIP_SHARE,
     LOBSTER_HIDDEN_EXECUTION,
@@ -227,6 +229,7 @@ from ob_analytics.visualization._data_trades import (
     _too_few_trades,
     _trade_size_key,
     _trade_tape_mid,
+    bar_axis_label,
     bars_label,
     lollipop_marker_areas,
     normalized_marker_areas,

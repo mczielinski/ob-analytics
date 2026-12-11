@@ -34,7 +34,7 @@ from ob_analytics.visualization._data_common import (
     price_y_range,
     resolve_level,
 )
-from ob_analytics.visualization._labels import format_number
+from ob_analytics.visualization._labels import format_number, instant_text
 from ob_analytics.visualization._thinning import (
     SERIES_BINS,
     Thinned,
@@ -596,7 +596,9 @@ def _card_number(value: float | None, digits: int) -> str:
 def l1_card_texts(data: Mapping[str, Any]) -> list[CardText]:
     """Lay out the L1 quote card: the heading row, then bid, ask and last.
 
-    *data* is the card payload of :func:`prepare_l1_ticker_data`.  Sizes are
+    *data* is the card payload of :func:`prepare_l1_ticker_data`.  Its time
+    ``at`` is written with the zone of the plot being drawn; a time given as
+    text is written as it is, with no zone added.  Sizes are
     in points for a card about 4.6 inches wide; a long price gets a smaller
     font so the three columns do not run into each other.  The font size
     takes a bold digit as about 0.7 em wide and a column as about 95 pt.
@@ -605,8 +607,13 @@ def l1_card_texts(data: Mapping[str, Any]) -> list[CardText]:
     at = data.get("at")
     heading = symbol or "Level 1 quote"
     note = "Level 1 quote" if symbol else ""
-    if at is not None:
-        stamp = pd.Timestamp(at).strftime("%Y-%m-%d %H:%M:%S")
+    if isinstance(at, str):
+        note = f"{note} · {at}" if note else at
+    elif at is not None:
+        instant = pd.Timestamp(at)
+        if instant.tz is not None:
+            instant = instant.tz_convert("UTC")
+        stamp = instant_text(instant)
         note = f"{note} · {stamp}" if note else stamp
     texts = [CardText(0.06, 0.80, heading, 12, "price_line", "left", bold=True)]
     if note:

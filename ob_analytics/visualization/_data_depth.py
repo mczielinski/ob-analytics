@@ -39,7 +39,11 @@ from ob_analytics.visualization._data_common import (
     price_y_range,
     resolve_level,
 )
-from ob_analytics.visualization._labels import size_label
+from ob_analytics.visualization._labels import (
+    clock_reading,
+    size_label,
+    time_zone,
+)
 from ob_analytics.visualization._palette import (
     DEFAULT_PALETTE,
     Palette,
@@ -66,6 +70,20 @@ REFILL_MARKERS_FEW = 60
 def refill_marker_size(count: int) -> float:
     """The width, in points, every backend draws each of *count* refill marks at."""
     return REFILL_MARKER_SIZE if count <= REFILL_MARKERS_FEW else REFILL_MARKER_SMALL
+
+
+HIDDEN_TRADE_MARKER_SIZE = 7.1
+"""The width of a hidden-order trade star, in points, when there are few."""
+
+HIDDEN_TRADE_MARKER_SMALL = 3.2
+"""The width of a hidden-order trade star when there are more than
+:data:`REFILL_MARKERS_FEW`, so that the stars do not cover the plot under them."""
+
+
+def hidden_trade_marker_size(count: int) -> float:
+    """The width, in points, every backend draws each of *count* hidden-trade stars at."""
+    few = count <= REFILL_MARKERS_FEW
+    return HIDDEN_TRADE_MARKER_SIZE if few else HIDDEN_TRADE_MARKER_SMALL
 
 
 def format_volume_tick(value: float) -> str:
@@ -1070,7 +1088,8 @@ def prepare_depth_bands_data(
     if len(index):
         clock = "%H:%M:%S" if span < pd.Timedelta("1D") else "%Y-%m-%d %H:%M"
         notice = (
-            f"{start_time.strftime(clock)} to {end_time.strftime(clock)} "
+            f"{clock_reading(start_time, clock)} to "
+            f"{clock_reading(end_time, clock)} {time_zone()} "
             f"({_span_text(span)}), averaged over steps of {_duration_text(step)}."
         )
         if band_note:

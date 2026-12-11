@@ -198,7 +198,7 @@ class TestDepthBandsOnATickWideBook:
     def test_the_notice_names_the_window_and_the_step(self) -> None:
         data = prepare.depth_bands(_prediction_market_summary())
         assert data["notice"].startswith(
-            "14:00:00 to 14:00:20 (20 s), averaged over steps of 1 s."
+            "14:00:00 to 14:00:20 UTC (20 s), averaged over steps of 1 s."
         )
 
     def test_the_window_opens_on_the_state_before_it(self) -> None:
