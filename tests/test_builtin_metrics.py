@@ -316,7 +316,7 @@ def test_l1_card_before_the_first_row_is_empty() -> None:
     assert card["bid"] is None and card["ask"] is None and card["last"] is None
 
 
-def test_l1_lines_keep_only_rows_where_a_price_changes() -> None:
+def test_l1_lines_keep_the_rows_where_a_price_changes_and_the_last_row() -> None:
     l1 = _l1(
         [
             (0, 99, 101, np.nan),
@@ -329,8 +329,8 @@ def test_l1_lines_keep_only_rows_where_a_price_changes() -> None:
 
     lines = prepare.l1_ticker(l1)
 
-    assert len(lines["timestamp"]) == 3
-    assert lines["best_ask_price"].tolist() == [101, 101, 102]
+    assert lines["timestamp"].dt.second.tolist() == [0, 2, 3, 4]
+    assert lines["best_ask_price"].tolist() == [101, 101, 102, 102]
 
 
 def test_l1_line_axis_ignores_a_stray_far_quote() -> None:

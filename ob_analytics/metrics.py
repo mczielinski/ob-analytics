@@ -254,7 +254,9 @@ class L1TickerMetric:
         the first trade, and a side with no orders has a ``NaN`` price and
         size (the depth summary writes ``0`` there), read with the same test
         as :func:`~ob_analytics.depth.readable_quotes`.  The other side is
-        still shown.
+        still shown.  The last row is at the last time of the depth summary,
+        so the table runs to the end of the book and not only to the last
+        change of the quote.
         """
         quotes = _in_units(
             get_spread(result.depth_summary),
@@ -273,8 +275,13 @@ class L1TickerMetric:
                 / size_scale(trades, "l1_ticker"),
             }
         )
-        # A quote and a trade at the same time keep that order: stable sort.
-        frame = pd.concat([quotes, last], ignore_index=True)
+        closing = result.depth_summary[["timestamp"]].tail(1)
+        if (
+            not quotes.empty
+            and not (closing["timestamp"] > quotes["timestamp"].max()).all()
+        ):
+            closing = closing.iloc[:0]
+        frame = pd.concat([quotes, last, closing], ignore_index=True)
         frame = frame.sort_values("timestamp", kind="stable").ffill()
         # After the fill, so an empty side is carried forward as empty rather
         # than filled from the quote before it.

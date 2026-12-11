@@ -29,11 +29,25 @@ from ob_analytics.visualization._data_common import (
     _price_tick,
     resolve_level,
 )
-from ob_analytics.visualization._labels import size_label
+from ob_analytics.visualization._labels import price_label, size_label
 from ob_analytics.visualization._thinning import (
     SERIES_BINS,
     thin_frame,
 )
+
+
+def _share_text(percent: float) -> str:
+    """The share of the time something happened: *percent* to one decimal.
+
+    A share that rounds to zero reads ``under 0.1%``, because the caller
+    writes it only when the thing happened at least once.
+    """
+    return "under 0.1%" if percent < 0.05 else f"{percent:.1f}%"
+
+
+def _rate_text(rate: float) -> str:
+    """*rate* as a whole number, or to two figures when it is under 10."""
+    return f"{rate:,.0f}" if rate >= 10 or rate == 0 else f"{rate:.2g}"
 
 
 def events_histogram_title(val: str, detail: str = "") -> str:
@@ -45,8 +59,10 @@ def events_histogram_title(val: str, detail: str = "") -> str:
 
 
 def events_histogram_label(val: str) -> str:
-    """The x label of the events histogram of *val*; a volume names its unit."""
-    return size_label("Volume") if val == "volume" else val.capitalize()
+    """The x label of the events histogram of *val*, with the unit of a volume or a price."""
+    if val == "volume":
+        return size_label("Volume")
+    return price_label() if val == "price" else val.capitalize()
 
 
 def histogram_edges(
@@ -118,6 +134,11 @@ _EVENT_RATE_COLORS = {
 """The colour of each action on the event-rate face, as a palette field."""
 
 
+PARTIAL_STEP_SHARE = 0.25
+"""The least share of a time step the first or last step of the event rate
+must cover to be drawn."""
+
+
 def _event_rate_payload(
     changes: pd.DataFrame,
     labels: Mapping[str, str],
@@ -132,6 +153,14 @@ def _event_rate_payload(
 
     *left_out* is a sentence on the rows the caller removed from *changes*;
     it is added to the notice.
+
+    The first and the last time step are cut at the first and the last row
+    of the window, and each count is divided by the seconds its step
+    covers: a step that holds two seconds of data is not divided by the
+    whole step.  The last row counts for the usual time between two times
+    with rows after it, so that rows at even times give an even rate.  A first or last step that covers less than
+    :data:`PARTIAL_STEP_SHARE` of a step is left out, because a rate read
+    from a moment of data is noise.
     """
     from ob_analytics.analytics import event_rate
 
@@ -156,9 +185,21 @@ def _event_rate_payload(
         _SPREAD_WINDOWS[-1],
     )
     rates = event_rate(win, window=step)
-    seconds = step.total_seconds()
     start = pd.DatetimeIndex(rates["timestamp"])
-    times = np.repeat(start.append(start[-1:] + step), 2)[1:-1]
+    first, last = win["timestamp"].min(), win["timestamp"].max()
+    last = last + span / max(win["timestamp"].nunique() - 1, 1)
+    covered_from = start.where(start > first, first)
+    covered_to = (start + step).where(start + step < last, last)
+    seconds = (covered_to - covered_from).total_seconds().to_numpy()
+    whole = seconds >= PARTIAL_STEP_SHARE * step.total_seconds()
+    whole[1:-1] = True
+    if not whole.any():
+        whole[:] = True
+        seconds = np.full(len(rates), step.total_seconds())
+    rates, start, seconds = rates[whole], start[whole], seconds[whole]
+    edges = start.append(start[-1:] + step)
+    edges = edges.where(edges > first, first).where(edges < last, last)
+    times = np.repeat(edges, 2)[1:-1]
     bottom = np.zeros(len(rates))
     layers = []
     for action, label in labels.items():
@@ -184,8 +225,8 @@ def _event_rate_payload(
         y_range=(0.0, peak * 1.08 if peak > 0 else 1.0),
         notice=(
             f"{len(win):,} {what}, counted per {_duration_text(step)}. "
-            f"Median {float(np.median(bottom)):,.0f} a second; busiest "
-            f"{peak:,.0f}.{left_out}"
+            f"Median {_rate_text(float(np.median(bottom)))} a second; busiest "
+            f"{_rate_text(peak)}.{left_out}"
         ),
     )
     return payload
@@ -816,7 +857,7 @@ def prepare_data_quality_data(
 
     s, e = _in_window(crossed["start"], crossed["end"], lo, hi)
     crossed_detail = (
-        f"{summary.crossed_pct:.1f}% of the time, "
+        f"{_share_text(summary.crossed_pct)} of the time, "
         f"{_plural(summary.crossed_episodes, 'episode')}"
         if summary.crossed_episodes
         else "never crossed"

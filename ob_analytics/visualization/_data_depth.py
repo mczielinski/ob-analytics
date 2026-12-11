@@ -35,9 +35,12 @@ from ob_analytics.visualization._data_common import (
     _plain_number,
     _span_text,
     _volume_axis,
+    blank_off_axis,
+    held_until,
     iceberg_chains,
     price_y_range,
     resolve_level,
+    without_stub_quotes,
 )
 from ob_analytics.visualization._labels import (
     clock_reading,
@@ -152,6 +155,15 @@ def color_limits(
         return 0.0, top
     low = _round_value(float(np.quantile(positive, SCALE_LOW_QUANTILE)), up=False)
     return min(low, top / SCALE_MIN_RATIO), top
+
+
+DEPTH_COLORMAP = "viridis_r"
+"""The Matplotlib name of the depth heatmap's colour map, smallest size first.
+
+The map runs from a light yellow for the smallest size to a dark purple for
+the largest.  On a light background the levels with the most size are then
+the ones with the most ink.
+"""
 
 
 def level_alpha(volume: np.ndarray, *, solid: float = 1.0) -> np.ndarray:
@@ -358,6 +370,7 @@ def depth_raster(
     step = float(gaps.min()) if gaps.size else 1.0
     if price_step is not None and price_step > 0:
         step = float(price_step)
+    tick = step
     step = max(step, price_range / (max_rows - 1)) if price_range > 0 else step
     rows = round(price_range / step) + 1
 
@@ -374,6 +387,15 @@ def depth_raster(
     vol = volume[:-1][segment]
     has_volume = ~np.isnan(vol)
     start, end, row, vol = (a[has_volume] for a in (start, end, row, vol))
+    below, above = _reach_of_a_coarse_level(levels, tick)
+    at = np.searchsorted(levels, price[:-1][segment][has_volume])
+    low = np.rint((levels - below - price0) / step).astype(np.int64)[at]
+    high = np.rint((levels + above - price0) / step).astype(np.int64)[at]
+    low, high = np.minimum(low, row), np.maximum(high, row)
+    tall = high - low + 1
+    shift = np.arange(tall.sum()) - np.repeat(np.cumsum(tall) - tall, tall)
+    row = np.clip(np.repeat(low, tall) + shift, 0, rows - 1)
+    start, end, vol = (np.repeat(a, tall) for a in (start, end, vol))
 
     grid = np.full((rows, width), np.nan)
     if vol.size:
@@ -395,6 +417,49 @@ def depth_raster(
         "price0": price0,
         "price_step": step,
     }
+
+
+COARSE_LEVEL_MAX_STEPS = 100
+"""The most price steps a level on a coarser price grid is drawn tall."""
+
+
+def _reach_of_a_coarse_level(
+    levels: np.ndarray, tick: float
+) -> tuple[np.ndarray, np.ndarray]:
+    """How far below and above its own price each level is drawn.
+
+    Some venues quote in two price steps: Kalshi in 0.001 near 0 and 1 and
+    in 0.01 between.  With rows one small step tall, the levels of the
+    coarse part would be thin stripes with blank rows between them, as if
+    nothing rested there.  A level is on a coarser grid when the levels next
+    to it on both sides are the same number of ticks away and its price is a
+    whole multiple of that distance; a level that far from such a level is
+    on it too.  Such a level is drawn as tall as its own grid step, and
+    never more than half the way to the next level.  Every other level is
+    drawn in its own row only.
+
+    *levels* are the price levels in rising order and *tick* the smallest
+    price step.  Returns two arrays of prices, one entry per level.
+    """
+    count = len(levels)
+    if count < 3:
+        return np.zeros(count), np.zeros(count)
+    units = np.rint(levels / tick).astype(np.int64)
+    gap = np.maximum(np.diff(units), 1)
+    grid = np.ones(count, dtype=np.int64)
+    even = (gap[:-1] == gap[1:]) & (units[1:-1] % gap[:-1] == 0)
+    grid[1:-1][even] = gap[:-1][even]
+    wide = gap > 1
+    joins_above = wide & (grid[:-1] == 1) & (grid[1:] == gap) & (units[:-1] % gap == 0)
+    joins_below = wide & (grid[1:] == 1) & (grid[:-1] == gap) & (units[1:] % gap == 0)
+    grid[:-1][joins_above] = gap[joins_above]
+    grid[1:][joins_below] = gap[joins_below]
+    grid[grid > COARSE_LEVEL_MAX_STEPS] = 1
+    room_below = np.concatenate([[grid[0]], gap])
+    room_above = np.concatenate([gap, [grid[-1]]])
+    below = np.minimum((grid - 1) // 2, (room_below - 1) // 2)
+    above = np.minimum(grid // 2, room_above // 2)
+    return below * tick, above * tick
 
 
 NO_DEPTH_NOTICE = "No depth data to draw."
@@ -531,7 +596,9 @@ def prepare_depth_heatmap_data(
             spread = spread[
                 (spread["timestamp"] >= start_time) & (spread["timestamp"] <= end_time)
             ]
-        spread = readable_quotes(spread).sort_values("timestamp", kind="stable")
+        spread = without_stub_quotes(readable_quotes(spread))
+        spread = spread.sort_values("timestamp", kind="stable")
+        spread = held_until(spread, end_time)
         if show_mp and {"best_bid_price", "best_ask_price"} <= set(spread.columns):
             spread = spread.assign(
                 midprice=_mid_price(spread["best_bid_price"], spread["best_ask_price"])
@@ -645,6 +712,9 @@ def prepare_depth_heatmap_data(
         ]
         low, high = price_y_range(depth_filtered["price"], *inside) or y_range
         y_range = (low - half, high + half)
+
+    if spread is not None:
+        spread = blank_off_axis(spread, "midprice", y_range)
 
     limits = color_limits(
         depth_filtered["volume"] if image is None else image["volume"], col_bias
@@ -1079,9 +1149,21 @@ def prepare_depth_bands_data(
     max_bid = float(-bids_cumsum_neg.iloc[:, -1].min()) if len(index) else float("nan")
     y_range, y_ticks, y_tick_text = None, [], []
     largest = np.nanmax([max_ask, max_bid, 0.0])
+    above_axis = ""
     if largest > 0:
-        room = 0.05 * largest
-        y_range = (-max(max_bid, 0.0) - room, max(max_ask, 0.0) + room)
+        from ob_analytics.visualization._data_quotes import axis_top
+
+        top_ask, ask_above = axis_top(asks_cumsum.iloc[:, -1].to_numpy())
+        top_bid, bid_above = axis_top(-bids_cumsum_neg.iloc[:, -1].to_numpy())
+        if ask_above or bid_above:
+            steps = ask_above + bid_above
+            held = "1 time step is" if steps == 1 else f"{steps:,} time steps are"
+            above_axis = (
+                f"The axis ends near the usual size: {held} beyond it, and the "
+                f"largest total is {_plain_number(float(f'{largest:.3g}'))}."
+            )
+        room = 0.05 * max(top_ask, top_bid)
+        y_range = (-max(top_bid, 0.0) - room, max(top_ask, 0.0) + room)
         y_ticks, y_tick_text = _volume_axis(*y_range)
 
     notice = ""
@@ -1092,8 +1174,7 @@ def prepare_depth_bands_data(
             f"{clock_reading(end_time, clock)} {time_zone()} "
             f"({_span_text(span)}), averaged over steps of {_duration_text(step)}."
         )
-        if band_note:
-            notice = f"{notice} {band_note}"
+        notice = " ".join(filter(None, [notice, band_note, above_axis]))
     legend_title = "Distance from the best price"
     tick_size = depth_summary.attrs.get("tick_size")
     if unit == "ticks" and tick_size:

@@ -15,6 +15,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from ob_analytics.depth import _readable_mid
 from ob_analytics.exceptions import ConfigError
 from ob_analytics.protocols import Level
 from ob_analytics.visualization import _levels
@@ -120,6 +121,93 @@ def padded_range(
     lo, hi = span
     pad = (hi - lo) * fraction or 1.0
     return lo - pad, hi + pad
+
+
+WIDE_TICK_BPS = 10.0
+"""A tick of this many basis points of the price or more is a wide tick."""
+
+
+def wide_tick_note(tick: float | None, price: float | None) -> str:
+    """A sentence on how many basis points one tick is, when that is many.
+
+    A measure in basis points of the price is hard to read where the price
+    is small against its tick, as on a prediction market priced between 0
+    and 1: one tick at a price of 0.008 is 1,250 bps.  When a tick of
+    *tick* is :data:`WIDE_TICK_BPS` or more of *price*, the sentence gives
+    the number, so that the reader can turn the basis points back into
+    ticks.  Otherwise, and when either value is not known, it is ``""``.
+    """
+    if not tick or price is None or not np.isfinite(price) or not price > 0:
+        return ""
+    bps = 1e4 * tick / price
+    if bps < WIDE_TICK_BPS:
+        return ""
+    return (
+        f"One tick ({_plain_number(tick)}) is about "
+        f"{_plain_number(float(f'{bps:.2g}'))} bps at this run's usual price "
+        f"({_plain_number(float(f'{price:.2g}'))})."
+    )
+
+
+def held_until(
+    frame: pd.DataFrame, end_time: pd.Timestamp | None, on: str = "timestamp"
+) -> pd.DataFrame:
+    """*frame* with its last row repeated at *end_time*.
+
+    A table with one row per change of a held value ends at the last
+    change.  The repeated row makes a step line through it run level to the
+    end of the plot's window.  Returns *frame* itself when it is empty or
+    already reaches *end_time*.
+    """
+    if end_time is None or frame.empty or not frame[on].iloc[-1] < end_time:
+        return frame
+    return pd.concat([frame, frame.tail(1).assign(**{on: end_time})], ignore_index=True)
+
+
+def blank_off_axis(
+    line: pd.DataFrame, column: str, y_range: tuple[float, float] | None
+) -> pd.DataFrame:
+    """*line* with *column* blank where its value is outside *y_range*.
+
+    A quote far from the prices a plot shows, such as a stub quote before a
+    market opens, would be drawn as a vertical line to the edge of the
+    plot.  A blank value breaks the line there, so the plot draws only the
+    values its axis holds.  Returns *line* itself when nothing is outside.
+    """
+    if y_range is None or line is None or line.empty or column not in line:
+        return line
+    value = line[column]
+    outside = (value < y_range[0]) | (value > y_range[1])
+    if not outside.any():
+        return line
+    return line.assign(**{column: value.where(~outside)})
+
+
+STUB_QUOTE_SPREADS = 30.0
+"""A quote this many times wider than the run's usual spread is a stub quote."""
+
+
+def without_stub_quotes(spread: pd.DataFrame) -> pd.DataFrame:
+    """*spread* without the quotes far wider than the run's usual one.
+
+    A market maker that does not want to trade, as before a market opens,
+    can leave a quote dollars wide.  Its mid is not a price anything trades
+    near, and a line through it is a spike the height of the plot.  A quote
+    more than :data:`STUB_QUOTE_SPREADS` times as wide as the median spread
+    of the frame's readable quotes is left out, so a reader of the frame
+    holds the last mid before it.  A frame with no ``best_bid_price`` and
+    ``best_ask_price``, or with no spread above zero, is returned as it is.
+    """
+    if spread.empty or not {"best_bid_price", "best_ask_price"} <= set(spread.columns):
+        return spread
+    width = (spread["best_ask_price"] - spread["best_bid_price"]).where(
+        np.isfinite(_readable_mid(spread))
+    )
+    usual = width[width > 0].median()
+    if not usual > 0:
+        return spread
+    stub = width > STUB_QUOTE_SPREADS * usual
+    return spread[~stub] if stub.any() else spread
 
 
 def mpl_marker_area_to_plotly_size(area: np.ndarray) -> np.ndarray:

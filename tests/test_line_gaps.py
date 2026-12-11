@@ -19,6 +19,7 @@ from ob_analytics.flow_toxicity import trade_imbalance, vpin
 from ob_analytics.visualization import _data, plot, prepare
 from ob_analytics.visualization._thinning import (
     GAP_MIN_SHARE,
+    GAP_MIN_TIME,
     GAP_STEPS,
     break_at_gaps,
     long_gaps,
@@ -177,17 +178,28 @@ class TestLongGaps:
         assert long_gaps(times) == []
 
     def test_a_gap_under_the_least_share_of_the_span_is_not_long(self) -> None:
-        span = pd.Timedelta(seconds=GAP_STEPS)
-        dense = pd.date_range(DAY, DAY + span, freq="1s")
-        short = pd.Timedelta(seconds=GAP_MIN_SHARE * GAP_STEPS - 1)
-        long = pd.Timedelta(seconds=GAP_MIN_SHARE * GAP_STEPS + 2)
+        span = pd.Timedelta(minutes=GAP_STEPS)
+        dense = pd.date_range(DAY, DAY + span, freq="1min")
+        short = pd.Timedelta(minutes=GAP_MIN_SHARE * GAP_STEPS - 1)
+        long = pd.Timedelta(minutes=GAP_MIN_SHARE * GAP_STEPS + 2)
 
         def with_hole(width: pd.Timedelta) -> pd.DatetimeIndex:
-            start = DAY + pd.Timedelta(seconds=300)
+            start = DAY + pd.Timedelta(minutes=300)
             return dense[(dense <= start) | (dense >= start + width)]
 
         assert long_gaps(with_hole(short)) == []
         assert len(long_gaps(with_hole(long))) == 1
+
+    def test_a_quote_that_stands_for_a_minute_is_not_a_gap(self) -> None:
+        """A thin book: a change each second, then none for most of a minute."""
+        busy = pd.date_range(DAY, DAY + pd.Timedelta(minutes=20), freq="1s")
+        start = DAY + pd.Timedelta(minutes=8)
+
+        def with_hole(width: pd.Timedelta) -> pd.DatetimeIndex:
+            return busy[(busy <= start) | (busy >= start + width)]
+
+        assert long_gaps(with_hole(GAP_MIN_TIME - pd.Timedelta(seconds=5))) == []
+        assert len(long_gaps(with_hole(GAP_MIN_TIME + pd.Timedelta(seconds=5)))) == 1
 
     @pytest.mark.parametrize("count", [0, 1])
     def test_too_few_times_have_no_gap(self, count: int) -> None:

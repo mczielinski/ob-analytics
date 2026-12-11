@@ -222,8 +222,9 @@ fig.tight_layout()
 #
 # The default is the log scale, because real books are like the third
 # row. Its limits are round values, and it always covers at least a
-# factor of ten, so a book of one level does not run from the darkest
-# colour to the brightest when its size moves a little.
+# factor of ten, so a book of one level does not run from the lightest
+# colour to the darkest when its size moves a little. A small size is
+# light and a large one is dark.
 #
 # !!! warning "Pitfall: a linear scale hides what you trade against"
 #     Real crypto books are heavy-tailed — a few giant resting walls and

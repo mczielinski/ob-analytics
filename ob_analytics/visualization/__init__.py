@@ -140,7 +140,12 @@ def plot(
         drawn on that zone's clock and its label names the zone, in place of
         UTC.  And ``size_unit``, the name of the instrument's unit such as
         ``"BTC"`` or ``"shares"``, which the size axes write in place of
-        "instrument units".
+        "instrument units".  And ``time_cuts``, pairs of times with no data
+        between them, such as the close of one session and the open of the
+        next: a time axis leaves each span out and says so.  And
+        ``price_unit``, what a price is on this market, such as ``"0 to 1;
+        pays 1 if the outcome happens"``, which the price axes write after
+        "Price".
 
     Returns
     -------
@@ -159,6 +164,8 @@ def plot(
     theme = data.pop("theme", None)
     session_tz = data.pop("session_tz", None)
     size_unit = data.pop("size_unit", None)
+    time_cuts = data.pop("time_cuts", None)
+    price_unit = data.pop("price_unit", None)
     if session_tz is not None:
         session_tz = checked_session_tz(session_tz)
     _load_backend(backend)
@@ -178,7 +185,7 @@ def plot(
                 UserWarning,
                 stacklevel=2,
             )
-    with plot_words(session_tz, size_unit) as words:
+    with plot_words(session_tz, size_unit, time_cuts, price_unit) as words:
         data = on_clock(data, words.time_zone)
         if backend == "matplotlib":
             return renderer(data, ax, **kwargs)

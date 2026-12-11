@@ -9,6 +9,9 @@ same in Matplotlib, Plotly and Bokeh:
   zone.
   A text that a prepare step writes reads its times with
   :func:`clock_reading` and names the same zone.
+* **Time with no data.**  A run can hold a stretch of time with no data: a
+  night the market was closed, or a capture that stopped.  A time axis leaves
+  those spans out (:func:`time_cuts`) and says so (:func:`time_cuts_text`).
 * **Sizes.**  A size or volume axis names its unit with :func:`size_label`.
   The unit is :data:`SIZE_UNIT` unless the plot is drawn with the name of the
   instrument's unit (BTC, shares, contracts).
@@ -17,7 +20,7 @@ same in Matplotlib, Plotly and Bokeh:
   an axis.  Only a value too small or too large to read in full takes a power
   of ten.
 
-The zone and the unit of the plot being drawn are set with :func:`plot_words`
+The zone, the unit and the time cuts of the plot being drawn are set with :func:`plot_words`
 and read by the functions above, so a renderer does not pass them on.
 """
 
@@ -60,10 +63,21 @@ class PlotWords:
     size_unit : str
         The name of the instrument's unit, such as ``"BTC"``, or
         :data:`SIZE_UNIT` when it is not known.
+    time_cuts : tuple of (pandas.Timestamp, pandas.Timestamp)
+        The spans of time the run has no data in, as UTC instants: the last
+        time before each span and the first one after it.  A time axis
+        leaves them out.  Empty when the run has none, or they are not
+        known.
+    price_unit : str
+        What a price is on this market, such as ``"0 to 1; pays 1 if the
+        outcome happens"`` on a prediction market.  Empty when it is not
+        known: a price axis then reads ``Price``.
     """
 
     time_zone: str = TIME_ZONE
     size_unit: str = SIZE_UNIT
+    time_cuts: tuple[tuple[pd.Timestamp, pd.Timestamp], ...] = ()
+    price_unit: str = ""
 
 
 _DEFAULT_WORDS = PlotWords()
@@ -73,16 +87,31 @@ _WORDS: ContextVar[PlotWords] = ContextVar("plot_words", default=_DEFAULT_WORDS)
 
 @contextmanager
 def plot_words(
-    session_tz: str | None = None, size_unit: str | None = None
+    session_tz: str | None = None,
+    size_unit: str | None = None,
+    time_cuts: Iterable[tuple[Any, Any]] | None = None,
+    price_unit: str | None = None,
 ) -> Generator[PlotWords]:
-    """Set the zone and the unit of the plots drawn inside the ``with`` block.
+    """Set the zone, the units and the time cuts of the plots drawn inside the block.
 
     A value left as ``None`` keeps what an enclosing block set, or the
-    default (UTC, :data:`SIZE_UNIT`) when there is none.  The words go back to
-    what they were when the block ends.
+    default (UTC, :data:`SIZE_UNIT`, no cuts, no price unit) when there is
+    none.  An empty
+    *time_cuts* takes the cuts away.  The words go back to what they were
+    when the block ends.
     """
     current = _WORDS.get()
-    words = PlotWords(session_tz or current.time_zone, size_unit or current.size_unit)
+    cuts = (
+        current.time_cuts
+        if time_cuts is None
+        else tuple((pd.Timestamp(a), pd.Timestamp(b)) for a, b in time_cuts)
+    )
+    words = PlotWords(
+        session_tz or current.time_zone,
+        size_unit or current.size_unit,
+        cuts,
+        price_unit or current.price_unit,
+    )
     token = _WORDS.set(words)
     try:
         yield words
@@ -98,6 +127,49 @@ def time_zone() -> str:
 def size_unit() -> str:
     """The name of the size unit of the plot being drawn."""
     return _WORDS.get().size_unit
+
+
+def time_cuts() -> list[tuple[pd.Timestamp, pd.Timestamp]]:
+    """The spans a time axis leaves out, on the clock of the plot being drawn.
+
+    Each span is the last time before a stretch with no data and the first
+    time after it.  The times are moved to the plot's zone as a renderer's
+    payload is (:func:`~ob_analytics.visualization._clock.on_clock`), so
+    they compare with the times the renderer draws.
+    """
+    words = _WORDS.get()
+    return [
+        (on_clock(start, words.time_zone), on_clock(end, words.time_zone))
+        for start, end in words.time_cuts
+    ]
+
+
+def time_cuts_text() -> str:
+    """What a time axis says about the spans it leaves out, or ``""`` with none.
+
+    One span is named by its clock times, ``no data from 20:00 to 04:00,
+    left out``, with the day when it is a day long or more.  More spans are
+    counted.
+    """
+    cuts = time_cuts()
+    if not cuts:
+        return ""
+    if len(cuts) > 1:
+        return f"{len(cuts)} spans with no data, left out"
+    start, end = cuts[0]
+    fmt = "%H:%M" if end - start < pd.Timedelta(days=1) else "%b %d %H:%M"
+    return f"no data from {start:{fmt}} to {end:{fmt}}, left out"
+
+
+def price_label(what: str = "Price") -> str:
+    """The label of a price axis: *what* it shows, then what a price is.
+
+    ``Price`` on most markets.  Inside ``plot_words(price_unit="0 to 1; pays
+    1 if the outcome happens")`` it reads ``Price (0 to 1; pays 1 if the
+    outcome happens)``.
+    """
+    unit = _WORDS.get().price_unit
+    return f"{what} ({unit})" if unit else what
 
 
 def time_axis_label() -> str:

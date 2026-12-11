@@ -20,18 +20,31 @@ Install via ``pip install ob-analytics[bokeh]``.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
+from datetime import datetime
 from functools import lru_cache, wraps
 from typing import Any, TypeVar, cast
 
 import numpy as np
+import pandas as pd
 
 from ob_analytics.exceptions import ConfigError
 from ob_analytics.protocols import Level
 from ob_analytics.visualization import _renderers
 from ob_analytics.visualization._concepts import face_title
+from ob_analytics.visualization._cuts import (
+    CUT_GUTTER,
+    CUT_TICK_ROOM,
+    CutTime,
+    closed_time,
+    columns_between_cuts,
+    cuts_in_ms,
+    cuts_within,
+)
 from ob_analytics.visualization._data import (
     HIDDEN_TRADE_MARKER_SIZE,
+    MAKER_SPAN_LABEL,
     NO_DEPTH_NOTICE,
     biased_color_norm,
     check_book_payload_level,
@@ -44,8 +57,10 @@ from ob_analytics.visualization._data import (
 from ob_analytics.visualization._labels import (
     format_number,
     instant_text,
+    price_label,
     size_label,
     time_axis_label,
+    time_cuts_text,
 )
 from ob_analytics.visualization._palette import Palette
 from ob_analytics.visualization._theme import DEFAULT_THEME, PlotTheme
@@ -62,7 +77,8 @@ def renders(concept: str, level: Level | None) -> Callable[[_Fn], _Fn]:
     ``(concept, level)``.
 
     The registered function passes every figure it returns through
-    :func:`_format_axes`, so each Bokeh plot writes its numbers the same way.
+    :func:`_cut_time_axes` and :func:`_format_axes`, so each Bokeh plot
+    leaves out the time with no data and writes its numbers the same way.
     Stacking the decorator registers the same function again; its figure is
     finished once.
     """
@@ -74,7 +90,7 @@ def renders(concept: str, level: Level | None) -> Callable[[_Fn], _Fn]:
 
         @wraps(fn)
         def finished(*args: Any, **kwargs: Any) -> Any:
-            return _format_axes(fn(*args, **kwargs))
+            return _format_axes(_cut_time_axes(fn(*args, **kwargs)))
 
         FINISHED_RENDERERS.add(finished)
         return register(cast(_Fn, finished))
@@ -110,6 +126,296 @@ def _format_axes(fig: Any) -> Any:
             if type(axis) is kind and type(axis.formatter) is default:
                 axis.formatter = CustomJSTickFormatter(code=_FULL_NUMBER_TICK)
     return fig
+
+
+_TIME_FIELDS = ("x", "left", "right", "x0", "x1", "xs")
+"""The properties of a glyph that hold its places along the x axis."""
+
+_CUT_PLACE_JS = """
+function mapped(v, source, target) {
+  const n = source.length;
+  if (v <= source[0]) return target[0] + v - source[0];
+  if (v >= source[n - 1]) return target[n - 1] + v - source[n - 1];
+  let i = 1;
+  while (source[i] < v) i++;
+  const share = (v - source[i - 1]) / (source[i] - source[i - 1]);
+  return target[i - 1] + share * (target[i] - target[i - 1]);
+}
+"""
+
+_CUT_TICKS_JS = (
+    _CUT_PLACE_JS
+    + """
+const low = mapped(Math.min(cb_data.start, cb_data.end), places, knots);
+const high = mapped(Math.max(cb_data.start, cb_data.end), places, knots);
+let closed = 0;
+for (let i = 0; i < knots.length; i += 2) {
+  closed += Math.max(0, Math.min(knots[i + 1], high) - Math.max(knots[i], low));
+}
+const shown = high - low - closed;
+const step = steps.find((s) => shown / s <= 8) ?? steps[steps.length - 1];
+const least = room * (mapped(high, knots, places) - mapped(low, knots, places));
+const ticks = [];
+for (let t = Math.ceil(low / step) * step; t <= high; t += step) {
+  let inside = false;
+  for (let i = 0; i < knots.length; i += 2) {
+    if (t > knots[i] && t < knots[i + 1]) inside = true;
+  }
+  if (inside) continue;
+  const place = mapped(t, knots, places);
+  if (ticks.length && place - ticks[ticks.length - 1] < least) continue;
+  ticks.push(place);
+}
+return ticks;
+"""
+)
+
+_CUT_TICK_TEXT_JS = (
+    _CUT_PLACE_JS
+    + """
+const two = (n) => String(n).padStart(2, "0");
+const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep",
+                "Oct", "Nov", "Dec"];
+const times = ticks.map((p) => Math.round(mapped(p, places, knots)));
+const whole = (step) => times.every((t) => t % step === 0);
+const time = times[index];
+const d = new Date(time);
+const day = months[d.getUTCMonth()] + " " + two(d.getUTCDate());
+if (whole(86400000)) return day;
+let clock = two(d.getUTCHours()) + ":" + two(d.getUTCMinutes());
+if (!whole(60000)) clock += ":" + two(d.getUTCSeconds());
+if (!whole(1000)) clock += "." + String(d.getUTCMilliseconds()).padStart(3, "0");
+const first_of_day = index === 0 || time % 86400000 === 0
+  || Math.floor(time / 86400000) !== Math.floor(times[index - 1] / 86400000);
+return first_of_day ? clock + "\\n" + day : clock;
+"""
+)
+
+_CUT_HOVER_JS = (
+    _CUT_PLACE_JS
+    + """
+const time = new Date(Math.round(mapped(value, places, knots)));
+return time.toISOString().slice(0, 19).replace("T", " ");
+"""
+)
+
+_CUT_TICK_STEPS_MS = [
+    step * unit
+    for unit, steps in (
+        (1, (1, 2, 5, 10, 20, 50, 100, 200, 500)),
+        (1_000, (1, 2, 5, 10, 15, 30)),
+        (60_000, (1, 2, 5, 10, 15, 30)),
+        (3_600_000, (1, 2, 3, 6, 12)),
+        (86_400_000, (1, 2, 7, 14, 28, 91, 364)),
+    )
+    for step in steps
+]
+"""The steps a cut time axis may put between two ticks, in milliseconds."""
+
+
+def _ms(values: Any) -> np.ndarray | None:
+    """*values* as milliseconds on a Bokeh time axis, or ``None`` if they are not times."""
+    if getattr(getattr(values, "dtype", None), "kind", "") != "M":
+        array = np.asarray(values)
+        if array.dtype.kind in "iuf":
+            return array.astype(np.float64)
+        first = next((item for item in array.ravel() if item is not None), None)
+        if array.dtype != object or not isinstance(first, datetime | np.datetime64):
+            return None
+        values = array.ravel()
+    times = pd.DatetimeIndex(pd.to_datetime(values, utc=True))
+    ms = times.asi8 / (pd.Timedelta(1, "ms") / pd.Timedelta(1, times.unit))
+    ms[times.isna()] = np.nan
+    return ms
+
+
+def _time_columns(fig: Any) -> tuple[list[tuple[Any, str]], list[tuple[Any, str]]]:
+    """Where the glyphs of *fig* keep their places along the x axis.
+
+    Returns the ``(data source, column)`` pairs, each once, and the
+    ``(glyph, property)`` pairs that hold one number in place of a column.
+    """
+    columns: dict[tuple[int, str], tuple[Any, str]] = {}
+    values: list[tuple[Any, str]] = []
+    for renderer in fig.renderers:
+        glyph = getattr(renderer, "glyph", None)
+        source = getattr(renderer, "data_source", None)
+        if glyph is None or source is None:
+            continue
+        for name in _TIME_FIELDS:
+            held = getattr(glyph, name, None)
+            if isinstance(held, str) and held in source.data:
+                columns.setdefault((id(source), held), (source, held))
+            elif isinstance(held, int | float):
+                values.append((glyph, name))
+    return list(columns.values()), values
+
+
+def _column_ms(column: Any) -> list[np.ndarray] | None:
+    """The parts of *column* in milliseconds: one, or one for each line of a ``xs``."""
+    if isinstance(column, list) and column and np.ndim(column[0]) > 0:
+        parts = [_ms(part) for part in column]
+    else:
+        parts = [_ms(column)]
+    if any(part is None for part in parts):
+        return None
+    return cast("list[np.ndarray]", parts)
+
+
+def _cut_time_axes(root: Any) -> Any:
+    """Leave the spans with no data out of each time axis under *root*.
+
+    Every Bokeh renderer returns its figure through this function (see
+    :func:`renders`).  Bokeh has no axis with a break, so the figure is given
+    one: each time of a glyph is moved to its place on an axis that gives a
+    span :data:`~ob_analytics.visualization._cuts.CUT_GUTTER` of the shown
+    time, the ticks are put at round clock times and labelled with them, and
+    a hover reads the true time.  A grey band marks each span and the axis
+    label says what was left out.  The figures under *root* that have a time
+    axis take one cut axis between them, so panels that share a range stay
+    in line.  Nothing changes when their data holds none of the plot's spans
+    (:func:`~ob_analytics.visualization._labels.time_cuts`), or on a Bokeh
+    too old to place ticks from code.
+    """
+    cuts = cuts_in_ms()
+    if not len(cuts):
+        return root
+    try:
+        from bokeh.models import CustomJSTicker
+    except ImportError:
+        return root
+    from bokeh.models import (
+        BoxAnnotation,
+        CustomJSHover,
+        CustomJSTickFormatter,
+        DatetimeAxis,
+        HoverTool,
+        Plot,
+        Range1d,
+    )
+
+    figures = []
+    ends: list[np.ndarray] = []
+    for fig in root.select({"type": Plot}):
+        axes = [axis for axis in fig.xaxis if isinstance(axis, DatetimeAxis)]
+        if not axes:
+            continue
+        columns, values = _time_columns(fig)
+        parts = {
+            (id(source), name): _column_ms(source.data[name])
+            for source, name in columns
+        }
+        ends += [part for held in parts.values() if held for part in held]
+        ends += [
+            np.array([getattr(glyph, name)], dtype=float) for glyph, name in values
+        ]
+        if isinstance(fig.x_range, Range1d):
+            held = _ms([fig.x_range.start, fig.x_range.end])
+            if held is not None:
+                ends.append(held)
+        figures.append((fig, axes, columns, parts, values))
+    ends = [part for part in ends if np.isfinite(part).any()]
+    if not ends:
+        return root
+    low = min(float(np.nanmin(part)) for part in ends)
+    high = max(float(np.nanmax(part)) for part in ends)
+    inside = cuts_within(cuts, low, high)
+    shown = (high - low) - closed_time(inside, low, high)
+    if not len(inside) or not shown > 0:
+        return root
+    cut = CutTime(inside, CUT_GUTTER * shown)
+    args = {"knots": cut.knots.tolist(), "places": cut.places.tolist()}
+    note = time_cuts_text()
+    moved: set[Any] = set()
+    hovered: set[str] = set()
+    for fig, *_ in figures:
+        hovered |= _true_time_hovers(fig, args, CustomJSHover, HoverTool)
+    for fig, axes, columns, parts, values in figures:
+        for source, name in columns:
+            held = parts[(id(source), name)]
+            if held is None or (id(source), name) in moved:
+                continue
+            moved.add((id(source), name))
+            column = source.data[name]
+            if name in hovered:
+                source.data[f"{name}{_TRUE_TIME}"] = column
+            if isinstance(column, list) and column and np.ndim(column[0]) > 0:
+                source.data[name] = [cut.forward(part) for part in held]
+            else:
+                source.data[name] = cut.forward(held[0])
+        for glyph, name in values:
+            if (id(glyph), name) not in moved:
+                moved.add((id(glyph), name))
+                setattr(glyph, name, float(cut.forward(getattr(glyph, name))))
+        span = fig.x_range
+        if isinstance(span, Range1d) and id(span) not in moved:
+            moved.add(id(span))
+            for end in ("start", "end"):
+                at = _ms([getattr(span, end)])
+                if at is not None and np.isfinite(at[0]):
+                    setattr(span, end, float(cut.forward(at[0])))
+        for axis in axes:
+            axis.ticker = CustomJSTicker(
+                args={**args, "steps": _CUT_TICK_STEPS_MS, "room": CUT_TICK_ROOM},
+                major_code=_CUT_TICKS_JS,
+            )
+            axis.formatter = CustomJSTickFormatter(args=args, code=_CUT_TICK_TEXT_JS)
+            if axis.axis_label and note:
+                axis.axis_label = f"{axis.axis_label}; {note}"
+        for start, end in zip(cut.places[::2], cut.places[1::2], strict=True):
+            fig.add_layout(
+                BoxAnnotation(
+                    left=float(start),
+                    right=float(end),
+                    fill_color="gray",
+                    fill_alpha=0.15,
+                    line_alpha=0,
+                    level="underlay",
+                )
+            )
+        for renderer in fig.renderers:
+            data = getattr(getattr(renderer, "data_source", None), "data", {})
+            for name in hovered:
+                if name in data and f"{name}{_TRUE_TIME}" not in data:
+                    data[f"{name}{_TRUE_TIME}"] = data[name]
+    return root
+
+
+_TRUE_TIME = "_true_time"
+"""The end of the name of a column that keeps the true times of a moved one."""
+
+
+def _true_time_hovers(
+    fig: Any, args: dict[str, list[float]], hover_js: Any, hover_tool: Any
+) -> set[str]:
+    """Make each hover of *fig* that shows a time read the true one.
+
+    A hover that shows a column of times is pointed at a copy of the column
+    that is not moved; one that shows the place of the pointer works the
+    time out from the place, with the ends of the spans in *args*.  Returns
+    the names of the columns to copy.
+    """
+    copied: set[str] = set()
+    for tool in fig.select({"type": hover_tool}):
+        formats = dict(tool.formatters)
+        for key, kind in list(formats.items()):
+            if kind != "datetime":
+                continue
+            if key == "$x":
+                formats[key] = hover_js(args=args, code=_CUT_HOVER_JS)
+            elif key.startswith("@"):
+                name = key[1:].strip("{}")
+                copied.add(name)
+                del formats[key]
+                formats[f"@{name}{_TRUE_TIME}"] = kind
+                pattern = re.compile(rf"@\{{?{re.escape(name)}\}}?(?![A-Za-z0-9_])")
+                if isinstance(tool.tooltips, list):
+                    tool.tooltips = [
+                        (label, pattern.sub(f"@{name}{_TRUE_TIME}", text))
+                        for label, text in tool.tooltips
+                    ]
+        tool.formatters = formats
+    return copied
 
 
 @lru_cache(maxsize=1)
@@ -310,11 +616,37 @@ def bokeh_trade_tape_aggregate(data: dict, *, theme: PlotTheme = DEFAULT_THEME) 
         theme,
         title=face_title("trade_tape"),
         x_axis_label=time_axis_label(),
-        y_axis_label="Price",
+        y_axis_label=price_label(),
     )
+    _bokeh_tape_marks(fig, data, pal, data["buys"], data["sells"])
+
+    _apply_y_range(fig, data.get("y_range"))
+    _maybe_legend(fig)
+    if fig.legend:
+        legend = fig.legend[0]
+        legend.orientation = "horizontal"
+        _move_below(fig, legend)
+    return fig
+
+
+def _bokeh_tape_marks(
+    fig: Any,
+    data: dict,
+    pal: Palette,
+    buys: Any,
+    sells: Any,
+    span_alpha: float | None = None,
+) -> None:
+    """Add a trade tape's mid line, stems, markers and legend entries to *fig*.
+
+    The markers go on in the layers of
+    :func:`~ob_analytics.visualization._data.trade_tape_layers`, so neither
+    side is always on top.  With *span_alpha* the legend also names the L3
+    tape's resting spans.
+    """
     sides = {
-        "buy": (data["buys"], pal.buy, "buy (lifts ask)"),
-        "sell": (data["sells"], pal.sell, "sell (hits bid)"),
+        "buy": (buys, pal.buy, "buy (lifts ask)"),
+        "sell": (sells, pal.sell, "sell (hits bid)"),
     }
 
     def key(label: str, color: str, size: float) -> None:
@@ -332,24 +664,25 @@ def bokeh_trade_tape_aggregate(data: dict, *, theme: PlotTheme = DEFAULT_THEME) 
     for rows, color, label in sides.values():
         if not rows.empty:
             key(label, color, 8)
-    _bokeh_mid_line(fig, data.get("mid_line"), pal, data["mid_label"])
-    for label, area in data["size_key"]:
+    _bokeh_mid_line(fig, data.get("mid_line"), pal, data.get("mid_label", "mid"))
+    if span_alpha is not None and not (buys.empty and sells.empty):
+        fig.line(
+            x=[np.nan],
+            y=[np.nan],
+            line_color=pal.label,
+            line_width=1.0,
+            line_alpha=max(span_alpha, 0.5),
+            legend_label=MAKER_SPAN_LABEL,
+        )
+    for label, area in data.get("size_key", []):
         key(label, pal.label, float(mpl_marker_area_to_plotly_size(np.array(area))))
 
     for rows, color, label in sides.values():
         if not rows.empty:
             _bokeh_lollipops(fig, rows, color, label, markers=False)
-    for side, rows in trade_tape_layers(data["buys"], data["sells"]):
+    for side, rows in trade_tape_layers(buys, sells):
         _, color, label = sides[side]
         _bokeh_lollipops(fig, rows, color, label, stems=False)
-
-    _apply_y_range(fig, data.get("y_range"))
-    _maybe_legend(fig)
-    if fig.legend:
-        legend = fig.legend[0]
-        legend.orientation = "horizontal"
-        _move_below(fig, legend)
-    return fig
 
 
 @renders("trade_tape", L3)
@@ -368,7 +701,7 @@ def bokeh_trade_tape_per_order(data: dict, *, theme: PlotTheme = DEFAULT_THEME) 
         theme,
         title=face_title("trade_tape", "maker order lifecycles"),
         x_axis_label=time_axis_label(),
-        y_axis_label="Execution price",
+        y_axis_label=price_label("Execution price"),
     )
 
     dense = data.get("dense", False)
@@ -386,18 +719,16 @@ def bokeh_trade_tape_per_order(data: dict, *, theme: PlotTheme = DEFAULT_THEME) 
             line_alpha=span_alpha,
         )
 
-    _bokeh_mid_line(fig, data.get("mid_line"), pal)
-
-    for side, color, label in (
-        (data["lolli_buys"], pal.buy, "buy (lifts ask)"),
-        (data["lolli_sells"], pal.sell, "sell (hits bid)"),
-    ):
-        if side.empty:
-            continue
-        _bokeh_lollipops(fig, side, color, label)
+    _bokeh_tape_marks(
+        fig, data, pal, data["lolli_buys"], data["lolli_sells"], span_alpha
+    )
 
     _apply_y_range(fig, data.get("y_range"))
     _maybe_legend(fig)
+    if fig.legend:
+        legend = fig.legend[0]
+        legend.orientation = "horizontal"
+        _move_below(fig, legend)
     return fig
 
 
@@ -528,7 +859,7 @@ def bokeh_volume_profile(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any
         title=title,
         x_axis_type="linear",
         x_axis_label=size_label("Volume traded"),
-        y_axis_label="Price",
+        y_axis_label=price_label(),
         x_range=Range1d(start=0, end=float(profile["volume"].max()) * 1.05),
         y_range=Range1d(start=data["y_range"][0], end=data["y_range"][1]),
     )
@@ -849,7 +1180,7 @@ def bokeh_book_signals(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
         bpl,
         theme,
         title=face_title("book_signals"),
-        y_axis_label="Price",
+        y_axis_label=price_label(),
         height=380,
     )
     obi = _base_figure(
@@ -1095,7 +1426,7 @@ def bokeh_book_shape(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
         title=title,
         notice=data.get("notice"),
         x_axis_type="linear",
-        x_axis_label="Distance from the touch (bps): bids left, asks right",
+        x_axis_label=data["x_label"],
         y_axis_label=size_label("Average resting volume"),
         x_range=Range1d(start=data["x_range"][0], end=data["x_range"][1]),
         y_range=Range1d(start=data["y_range"][0], end=data["y_range"][1]),
@@ -1380,7 +1711,7 @@ def bokeh_depth_heatmap(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
         title=face_title("depth_heatmap"),
         notice=data.get("notice") or (NO_DEPTH_NOTICE if depth.empty else None),
         x_axis_label=time_axis_label(),
-        y_axis_label="Limit price",
+        y_axis_label=price_label("Limit price"),
     )
     fig.xgrid.visible = False
     fig.ygrid.visible = False
@@ -1392,26 +1723,38 @@ def bokeh_depth_heatmap(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
             grid, data["col_bias"], limits=data["color_limits"]
         )
         palette = np.array(
-            [[int(c[i : i + 2], 16) for i in (1, 3, 5)] for c in Viridis256],
+            [[int(c[i : i + 2], 16) for i in (1, 3, 5)] for c in Viridis256[::-1]],
             dtype=np.uint8,
         )
         rgba = np.empty((*grid.shape, 4), dtype=np.uint8)
         rgba[..., :3] = palette[np.rint(color_t * 255).astype(np.int64)]
         rgba[..., 3] = np.rint(255 * level_alpha(grid))
-        mapper = LinearColorMapper(palette=Viridis256, low=0.0, high=1.0)
+        mapper = LinearColorMapper(palette=Viridis256[::-1], low=0.0, high=1.0)
         step = raster["price_step"]
         t0 = raster["t0"]
-        image = fig.image_rgba(
-            image="image",
-            source=ColumnDataSource(
-                {"image": [rgba.view(np.uint32)[..., 0]], "volume": [grid]}
-            ),
-            x=t0,
-            y=raster["price0"] - step / 2,
-            dw=(raster["t1"] - t0).total_seconds() * 1000,
-            dh=grid.shape[0] * step,
-            level="image",
+        packed = rgba.view(np.uint32)[..., 0]
+        edges = np.linspace(
+            0.0, (raster["t1"] - t0).total_seconds() * 1000, grid.shape[1] + 1
         )
+        images = [
+            fig.image_rgba(
+                image="image",
+                source=ColumnDataSource(
+                    {
+                        "image": [np.ascontiguousarray(packed[:, first:last])],
+                        "volume": [grid[:, first:last]],
+                    }
+                ),
+                x=t0 + pd.Timedelta(round(edges[first]), unit="ms"),
+                y=raster["price0"] - step / 2,
+                dw=edges[last] - edges[first],
+                dh=grid.shape[0] * step,
+                level="image",
+            )
+            for first, last in columns_between_cuts(
+                edges, cuts_in_ms() - t0.value / 1e6
+            )
+        ]
         if tickvals:
             fig.add_layout(
                 ColorBar(
@@ -1425,7 +1768,7 @@ def bokeh_depth_heatmap(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
             )
         fig.add_tools(
             HoverTool(
-                renderers=[image],
+                renderers=images,
                 tooltips=[
                     ("Time", "$x{%F %T}"),
                     ("Price", "$y{0.00}"),
@@ -1618,7 +1961,7 @@ def _bokeh_book_bars(
         x_axis_label=size_label(
             "Size", "per order" if per_order else "total per level"
         ),
-        y_axis_label="Price",
+        y_axis_label=price_label(),
     )
 
     thickness = data["bar_thickness"] * 0.9
@@ -1698,7 +2041,7 @@ def _bokeh_depth_curve(
         theme,
         title=face_title("depth_chart", instant_text(data["timestamp"])),
         x_axis_type="linear",
-        x_axis_label="Price",
+        x_axis_label=price_label(),
         y_axis_label=size_label("Cumulative liquidity"),
     )
 
@@ -1731,7 +2074,7 @@ def _bokeh_depth_curve(
             line_width=2,
             legend_label=label,
         )
-        if per_order:
+        if per_order or len(s) == 1:
             fig.scatter(
                 x="price",
                 y="liquidity",

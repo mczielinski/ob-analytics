@@ -35,6 +35,7 @@ from ob_analytics.visualization._data_common import (
     _trade_count,
     padded_range,
     resolve_level,
+    wide_tick_note,
 )
 from ob_analytics.visualization._labels import (
     clock_reading,
@@ -45,6 +46,7 @@ from ob_analytics.visualization._thinning import (
     SERIES_BINS,
     Thinned,
     break_at_gaps,
+    long_gaps,
     thin_points,
 )
 
@@ -96,7 +98,16 @@ def prepare_vpin_data(
         f"{threshold:g} is a rule-of-thumb alert level, not a statistical test."
     )
     if not vpin_df.empty:
+        vpin_df, across = _vpin_without_pauses(vpin_df)
+        if across:
+            held = "bucket spans" if across == 1 else "buckets span"
+            reading += (
+                f" {across} {held} a long pause in trading, as while a market "
+                "is closed, and each is drawn as a thin line at the time it "
+                "filled."
+            )
         instant = int((vpin_df["timestamp_end"] == vpin_df["timestamp_start"]).sum())
+        instant -= across
         if instant:
             held = "bucket" if instant == 1 else "buckets"
             reading += (
@@ -112,6 +123,28 @@ def prepare_vpin_data(
         "note": " ".join(filter(None, (_vpin_note(vpin_result), reading))),
         "too_few": too_few,
     }
+
+
+def _vpin_without_pauses(vpin_df: pd.DataFrame) -> tuple[pd.DataFrame, int]:
+    """*vpin_df* with each bucket that spans a long pause given no width.
+
+    A bucket that was filling when trading stopped ends after it starts
+    again, so its bar would cover the whole pause, as if the market had
+    traded through it.  Such a bucket takes much longer than usual to fill
+    (:func:`long_gaps` on the starts and ends of the buckets).  Its start is
+    moved to its end, and the face draws a bucket with no width as a thin
+    line.  Returns the table and the number of buckets changed.
+    """
+    starts, ends = vpin_df["timestamp_start"], vpin_df["timestamp_end"]
+    pauses = long_gaps(pd.concat([starts, ends], ignore_index=True))
+    across = pd.Series(False, index=vpin_df.index)
+    for pause_start, pause_end in pauses:
+        across |= (starts <= pause_start) & (ends >= pause_end) & (ends > starts)
+    if not across.any():
+        return vpin_df, 0
+    return vpin_df.assign(timestamp_start=starts.where(~across, ends)), int(
+        across.sum()
+    )
 
 
 def _vpin_rolling_line(vpin_df: pd.DataFrame) -> pd.DataFrame | None:
@@ -409,6 +442,12 @@ def prepare_cost_to_trade_data(
             f" {thin:,} of {2 * len(costs):,} side samples are gaps: that "
             "side held less than the size, or a side was empty."
         )
+    if trades is not None and "price" in trades.columns and len(trades):
+        tick = trades.attrs.get("tick_size") or depth.attrs.get("tick_size")
+        if pd.api.types.is_integer_dtype(trades["price"].dtype):
+            tick = 1.0
+        usual = float(trades["price"].median())
+        notice = " ".join(filter(None, [notice, wide_tick_note(tick, usual)]))
     payload.update(y_range=(0.0, top * 1.08 if top > 0 else 1.0), notice=notice)
     return payload
 
@@ -835,6 +874,9 @@ def prepare_kyle_lambda_data(
         if fit_line is not None:
             heights = pd.concat([heights, fit_line["y"]])
         y_range = padded_range((float(heights.min()), float(heights.max())), 0.06)
+    x_range, beyond = _flow_axis(reg_df["signed_volume"])
+    if beyond:
+        notice = " ".join(filter(None, [notice, beyond]))
     shown, thinned = thin_points(
         reg_df.assign(_flow=reg_df["signed_volume"].abs()),
         x="signed_volume",
@@ -857,7 +899,53 @@ def prepare_kyle_lambda_data(
         "note": note,
         "notice": notice,
         "y_range": y_range,
+        "x_range": x_range,
     }
+
+
+FLOW_AXIS_REACH = 3.0
+"""How many times the width of the middle 96% of the windows a window's net
+volume may lie outside it before the Kyle's lambda flow axis stops short of
+that window."""
+
+
+def _flow_axis(flow: pd.Series) -> tuple[tuple[float, float] | None, str]:
+    """The ends of the net-volume axis, and a sentence on the windows beyond them.
+
+    One window with a net volume far from the others would set the axis, and
+    every other window would be a column of points at one end.  When a
+    window lies more than :data:`FLOW_AXIS_REACH` times the width of the
+    middle 96% of the windows outside that middle, the axis covers the
+    middle with room on each side, and the sentence says how many windows
+    are beyond it and that the fit still counts them.  Otherwise the axis is
+    left to the data: ``(None, "")``.
+    """
+    values = flow.to_numpy(dtype=float)
+    values = values[np.isfinite(values)]
+    if values.size < 10:
+        return None, ""
+    low, high = np.quantile(values, [0.02, 0.98])
+    width = high - low
+    if not width > 0:
+        return None, ""
+    far = (values < low - FLOW_AXIS_REACH * width) | (
+        values > high + FLOW_AXIS_REACH * width
+    )
+    if not far.any():
+        return None, ""
+    kept = values[~far]
+    padded = padded_range((float(kept.min()), float(kept.max())), 0.1)
+    assert padded is not None
+    ends = (float(f"{padded[0]:.2g}"), float(f"{padded[1]:.2g}"))
+    ends = (min(ends[0], float(kept.min())), max(ends[1], float(kept.max())))
+    count = int(far.sum())
+    held = "1 window is" if count == 1 else f"{count} windows are"
+    farthest = float(values[far][np.argmax(np.abs(values[far]))])
+    return ends, (
+        f"The net-volume axis covers {format_number(ends[0], 3)} to "
+        f"{format_number(ends[1], 3)}: {held} beyond it (the farthest at "
+        f"{format_number(farthest, 3)}) and still in the fit."
+    )
 
 
 def _three_figures(value: float) -> str:

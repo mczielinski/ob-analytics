@@ -257,9 +257,14 @@ class TestEventRateEdges:
         assert data["notice"].endswith(
             "Left out: 30 opening-book rows, 31 closing rows."
         )
-        seconds = data["window"].total_seconds()
+        edges = pd.DatetimeIndex(
+            pd.DatetimeIndex(data["times"][::2]).append(
+                pd.DatetimeIndex(data["times"][-1:])
+            )
+        )
+        seconds = np.diff(edges.asi8) / 1e9
         total = sum(
-            (layer["top"] - layer["bottom"])[::2].sum() * seconds
+            ((layer["top"] - layer["bottom"])[::2] * seconds).sum()
             for layer in data["layers"]
         )
         assert total == pytest.approx(counted)

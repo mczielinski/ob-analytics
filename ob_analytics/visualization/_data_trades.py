@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
@@ -29,10 +30,13 @@ from ob_analytics.visualization._data_common import (
     _plain_number,
     _price_axis_breaks,
     _trade_count,
+    blank_off_axis,
     padded_range,
     price_y_range,
     resolve_level,
     seconds_label,
+    wide_tick_note,
+    without_stub_quotes,
 )
 from ob_analytics.visualization._labels import (
     clock_reading,
@@ -77,6 +81,80 @@ def normalized_marker_areas(
     return lo + frac * (hi - lo)
 
 
+MAKER_SPAN_LABEL = "time the filled order rested"
+FALLBACK_MID_LABEL = "rolling median of trade prices"
+CROWDED_TAPE = 600
+SMALLEST_SHRINK = 1 / 16
+
+
+@dataclass(frozen=True)
+class MarkerScale:
+    """How the volume of a trade becomes the area of its marker.
+
+    A trade of volume 0 gets the area *lo* and one of *ref* gets *hi*, with
+    the diameter growing as the cube root of the volume between them.  A
+    larger trade keeps growing, by the log of its volume, up to *top* for
+    the trade of volume *largest*: the largest trade is the largest marker.
+    """
+
+    ref: float
+    largest: float
+    lo: float
+    hi: float
+    top: float
+
+    def areas(self, volume: pd.Series | np.ndarray | Sequence[float]) -> np.ndarray:
+        """The marker area of each of *volume*."""
+        arr = np.clip(np.asarray(volume, dtype=float), 0.0, None)
+        if not self.ref > 0:
+            return np.full(arr.shape, self.lo, dtype=float)
+        body = np.clip(np.cbrt(arr / self.ref), 0.0, 1.0)
+        out = self.lo + body * (self.hi - self.lo)
+        if self.largest > self.ref:
+            with np.errstate(divide="ignore", invalid="ignore"):
+                tail = np.log(arr / self.ref) / math.log(self.largest / self.ref)
+            tail = np.clip(np.nan_to_num(tail, nan=0.0, neginf=0.0), 0.0, 1.0)
+            out = out + tail * (self.top - self.hi)
+        return out
+
+
+def trade_marker_scale(
+    volume: pd.Series | np.ndarray,
+    *,
+    drawn: int | None = None,
+    lo: float = 14.0,
+    hi: float = 90.0,
+    top: float = 200.0,
+    ref_quantile: float = 0.95,
+) -> MarkerScale:
+    """The marker scale for a trade tape of *volume*.
+
+    *hi* is the area of a trade at the *ref_quantile* of *volume*, so one
+    very large trade does not make every other marker a dot.  The largest
+    trade gets up to *top*: the whole of it when it is 10 times the
+    reference or more, and less when it is closer to the reference.
+
+    *drawn* is the number of markers on the plot.  Above
+    :data:`CROWDED_TAPE` every area is made smaller in proportion, down to
+    :data:`SMALLEST_SHRINK` of its size, so that a busy tape is not one
+    solid band and both sides still show.
+    """
+    arr = np.asarray(volume, dtype=float)
+    arr = arr[np.isfinite(arr)]
+    shrink = 1.0
+    if drawn is not None and drawn > CROWDED_TAPE:
+        shrink = max(CROWDED_TAPE / drawn, SMALLEST_SHRINK)
+    lo, hi, top = lo * shrink, hi * shrink, top * shrink
+    if arr.size == 0:
+        return MarkerScale(0.0, 0.0, lo, hi, hi)
+    ref = float(np.quantile(arr, ref_quantile))
+    largest = float(arr.max())
+    if not ref > 0:
+        return MarkerScale(0.0, 0.0, lo, hi, hi)
+    reach = min(1.0, math.log10(largest / ref)) if largest > ref else 0.0
+    return MarkerScale(ref, largest, lo, hi, hi + reach * (top - hi))
+
+
 def lollipop_marker_areas(
     volume: pd.Series | np.ndarray,
     *,
@@ -84,25 +162,18 @@ def lollipop_marker_areas(
     hi: float = 90.0,
     ref_quantile: float = 0.95,
 ) -> np.ndarray:
-    """Rank-3 (cube-root) matplotlib scatter ``s`` values for the trade tape.
+    """Marker areas for the trades of a tape, from their own volumes.
 
-    The trade tape's whole point is that one whale print should *pop* without
-    drowning the small ones.  :func:`normalized_marker_areas` is linear, so a
-    median print and a 10x print look nearly identical at the bottom of the
-    ``[lo, hi]`` band; raw area (rank-5) goes the other way and visually
-    compresses everything large.  This sits between them: the marker *diameter*
-    scales as the cube root of volume (a "rank-3" encoding in the bundle's
-    taxonomy), i.e. area as ``volume**(2/3)``, mapped into ``[lo, hi]`` against
-    *ref_quantile* so the tail saturates rather than blowing up the axis.
+    The areas of :func:`trade_marker_scale` for *volume* itself: the
+    diameter grows as the cube root of the volume up to the *ref_quantile*,
+    and more slowly above it, so that the largest trade is the largest
+    marker and the small trades can still be told apart.
     """
     arr = np.asarray(volume, dtype=float)
     if arr.size == 0:
         return np.empty(0, dtype=float)
-    ref = float(np.nanquantile(arr, ref_quantile))
-    if not np.isfinite(ref) or ref <= 0:
-        return np.full(arr.shape, lo, dtype=float)
-    frac = np.clip(np.cbrt(np.clip(arr, 0.0, None) / ref), 0.0, 1.0)
-    return lo + frac * (hi - lo)
+    scale = trade_marker_scale(arr, lo=lo, hi=hi, ref_quantile=ref_quantile)
+    return scale.areas(arr)
 
 
 def _has_book_mid(spread: pd.DataFrame | None) -> bool:
@@ -171,32 +242,38 @@ def _book_mid_line(
     return line[changed]
 
 
-def _trade_size_key(volume: pd.Series) -> list[tuple[str, float]]:
-    """Legend entries for the marker sizes of :func:`lollipop_marker_areas`.
+def _trade_size_key(
+    volume: pd.Series, scale: MarkerScale | None = None
+) -> list[tuple[str, float]]:
+    """Legend entries for the marker sizes of a trade tape.
 
-    Up to three ``(label, marker area)`` pairs, smallest first.  The largest
-    marker stands for every trade at or above the 95th percentile of *volume*.
+    Up to four ``(label, marker area)`` pairs, smallest first: the largest
+    trade, the trade at the scale's reference, and the trades at the median
+    and the 10th percentile of *volume*.  An entry whose marker is close in
+    size to a larger one is left out.  *scale* is the tape's
+    :class:`MarkerScale`; by default it is the scale of *volume* itself.
     """
     arr = np.asarray(volume, dtype=float)
     arr = arr[np.isfinite(arr)]
     if arr.size == 0:
         return []
-    top = float(np.quantile(arr, 0.95))
-    if not top > 0:
+    if scale is None:
+        scale = trade_marker_scale(arr)
+    if not scale.ref > 0:
         return []
-    step = 10.0 ** (math.floor(math.log10(top)) - 1)
-    rounded = (float(f"{q:.2g}") for q in np.quantile(arr, [0.1, 0.5]))
-    smaller = [value for value in rounded if 0 < value < top]
-    areas = lollipop_marker_areas(np.array([*smaller, top]), ref_quantile=1.0)
-    capped = bool(arr.max() > top)
-    shown = math.ceil(top / step - 1e-9) * step if capped else float(f"{top:.2g}")
-    key = [("size ≥ " if capped else "size ", shown, float(areas[-1]))]
-    for value, area in zip(reversed(smaller), reversed(areas[:-1]), strict=True):
-        if key[0][2] - area >= 8.0:
-            key.insert(0, ("size ", value, float(area)))
+    candidates = [scale.largest, scale.ref, *np.quantile(arr, [0.5, 0.1])]
+    apart = 8.0 * scale.hi / 90.0
+    key: list[tuple[float, float]] = []
+    for value in candidates:
+        value = float(f"{value:.2g}")
+        if not value > 0:
+            continue
+        area = float(scale.areas([min(value, scale.largest)])[0])
+        if not key or key[0][1] - area >= apart:
+            key.insert(0, (value, area))
     return [
-        (prefix + f"{value:,.10f}".rstrip("0").rstrip("."), area)
-        for prefix, value, area in key
+        ("size " + f"{value:,.10f}".rstrip("0").rstrip("."), area)
+        for value, area in key
     ]
 
 
@@ -237,8 +314,9 @@ def prepare_trade_tape_l2_data(
 
     Pass *spread* (e.g. :func:`ob_analytics.depth.get_spread`) to draw the mid
     of the book as the line, with each stem starting at the mid the trade
-    arrived into.  Without it, or when no quote of it can be read, the line is
-    a rolling median of the trade prices, which is not the mid.  The payload's
+    arrived into.  A stub quote is not read (:func:`without_stub_quotes`).
+    Without *spread*, or when no quote of it can be read, the line is a
+    rolling median of the trade prices, which is not the mid.  The payload's
     ``mid_label`` says which of the two ``mid_line`` is, and ``size_key``
     lists ``(label, marker area)`` pairs for the legend.
 
@@ -257,10 +335,11 @@ def prepare_trade_tape_l2_data(
         filtered["price"].max() if not filtered.empty else 1.0,
     )
 
+    if spread is not None:
+        spread = without_stub_quotes(spread)
     mid_at_trade = _trade_tape_mid(filtered, spread)
     tape = filtered[["timestamp", "price", "volume", "direction"]].copy()
     tape["mid"] = mid_at_trade["mid"].to_numpy()
-    tape["marker_area"] = lollipop_marker_areas(tape["volume"])
     from_book = _has_book_mid(spread)
     if spread is not None and from_book and not filtered.empty:
         mid_line = _book_mid_line(spread, start_time, end_time)
@@ -272,6 +351,8 @@ def prepare_trade_tape_l2_data(
     mid_line, mid_thinned = thin_frame(
         mid_line, "timestamp", ["mid"], time_bins, what="reference-line points"
     )
+    scale = trade_marker_scale(filtered["volume"], drawn=len(tape))
+    tape = tape.assign(marker_area=scale.areas(tape["volume"]))
     thinned = join_thinned(tape_thinned, mid_thinned)
     mid_line = break_at_gaps(
         mid_line,
@@ -290,12 +371,25 @@ def prepare_trade_tape_l2_data(
         "y_breaks": y_breaks,
         "buys": tape[tape["direction"] == "buy"],
         "sells": tape[tape["direction"] == "sell"],
-        "mid_line": mid_line,
-        "mid_label": "mid" if from_book else "rolling median of trade prices",
-        "size_key": _trade_size_key(filtered["volume"]),
+        "mid_line": blank_off_axis(mid_line, "mid", y_range),
+        "mid_label": "mid" if from_book else FALLBACK_MID_LABEL,
+        "size_key": _trade_size_key(filtered["volume"], scale),
         "y_range": y_range,
         "thinned": thinned,
     }
+
+
+def _wide_tick_note_of(depth_summary: pd.DataFrame) -> str:
+    """:func:`wide_tick_note` for the tick and the median mid of *depth_summary*."""
+    quotes = ["best_bid_price", "best_ask_price"]
+    if not set(quotes) <= set(depth_summary.columns):
+        return ""
+    whole = all(pd.api.types.is_integer_dtype(depth_summary[c].dtype) for c in quotes)
+    tick = 1.0 if whole else depth_summary.attrs.get("tick_size")
+    mid = _readable_mid(depth_summary)
+    if not np.isfinite(mid).any():
+        return ""
+    return wide_tick_note(tick, float(np.nanmedian(mid)))
 
 
 def _log_ticks(lo: float, hi: float) -> tuple[list[float], list[str]]:
@@ -426,7 +520,15 @@ def prepare_mid_response_data(
         x_labels=[_horizon_text(step) for step in steps],
         sides=sides,
         y_range=(lo - pad, hi + pad),
-        notice=f"Mean mid move {last} after the trade: {'; '.join(words)}.",
+        notice=" ".join(
+            filter(
+                None,
+                [
+                    f"Mean mid move {last} after the trade: {'; '.join(words)}.",
+                    _wide_tick_note_of(depth_summary),
+                ],
+            )
+        ),
     )
     return payload
 
@@ -649,15 +751,19 @@ def prepare_trade_tape_l3_data(
 
     tr = tr.reset_index(drop=True)
 
+    if spread is not None:
+        spread = without_stub_quotes(spread)
     mid_line = _trade_tape_mid(tr, spread)
     tr["mid"] = mid_line["mid"].to_numpy()
-    tr["marker_area"] = lollipop_marker_areas(tr["volume"])
+    volumes = tr["volume"]
 
     y_range = padded_range(
         price_y_range(tr["price"], mid_line["mid"]) if not tr.empty else None
     )
 
     tr, tape_thinned = _thin_trade_tape_l3(tr, time_bins)
+    scale = trade_marker_scale(volumes, drawn=len(tr))
+    tr = tr.assign(marker_area=scale.areas(tr["volume"]))
     mid_line, mid_thinned = thin_frame(
         mid_line.sort_values("timestamp", kind="stable"),
         "timestamp",
@@ -677,6 +783,8 @@ def prepare_trade_tape_l3_data(
         "mid_line": mid_line,
         "dense": tape_thinned is not None,
         "y_range": y_range,
+        "size_key": _trade_size_key(volumes, scale),
+        "mid_label": "mid" if _has_book_mid(spread) else FALLBACK_MID_LABEL,
         "thinned": thinned,
     }
 

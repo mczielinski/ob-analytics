@@ -11,6 +11,10 @@ This record replaces decision 3 of
 changes the colour range of its decision 2. The rest of that record stands:
 one payload, one image, one colour function for all three backends.
 
+*Changed by [0018](0018-light-for-little-on-heat-maps-and-trade-markers.md)
+on 2026-12-10: the colours now run from light for a small size to dark for a
+large one, and a level on a coarser price grid is as tall as its grid step.*
+
 ## Context
 
 A review of the heatmap on a Kalshi market, a Polymarket market, live

@@ -404,7 +404,7 @@ class TestPlotlyTradeTapeL3:
             events, trades, price_from=0.0, price_to=1e9, level="L3"
         )
         fig = plotly_trade_tape_per_order(data)
-        mid = next(tr for tr in fig.data if tr.name == "mid")
+        mid = next(tr for tr in fig.data if tr.name == data["mid_label"])
         assert mid.line.shape == "hv"
 
 
