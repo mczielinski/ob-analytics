@@ -305,7 +305,7 @@ class TestL1QuoteOnAOneTickMarket:
         assert len(segments) > 0
         assert (segments.groupby("run")["p"].nunique() == 1).all()
         assert segments.groupby("run")["p"].first().tolist() == [0.30, 0.29, 0.30]
-        assert segments["t"].iloc[-1] == _at(3)
+        assert segments["t"].iloc[-1] == _at(4)
 
     def test_held_segments_end_each_level_where_the_next_begins(self) -> None:
         stamps = pd.Series([_at(0), _at(1), _at(2)])
@@ -518,3 +518,24 @@ def test_plotly_price_view_lists_the_legend_from_ask_to_bid() -> None:
     ]
     assert fig.layout.legend.traceorder == "normal"
     assert tuple(fig.layout.yaxis.range) == data["y_range"]
+
+
+class TestBookShapeOnATickWideBook:
+    def test_each_bar_is_one_tick(self) -> None:
+        data = prepare.book_shape(_prediction_market_summary())
+
+        assert data["bps"].tolist()[:3] == [1, 2, 3]
+        assert set(data["width"].tolist()) == {1.0}
+        assert "ticks; 1 tick = 0.01" in data["x_label"]
+        assert "each bar is one tick" in data["notice"]
+
+    def test_the_size_one_tick_away_is_one_bar_while_the_best_bid_moves(self) -> None:
+        data = prepare.book_shape(_prediction_market_summary())
+
+        assert data["ask_volume"][:3].tolist() == [200.0, 3000.0, 40.0]
+        assert data["bid_volume"].max() > 2500.0
+
+    def test_wide_bins_keep_the_axis_in_bps(self) -> None:
+        data = prepare.book_shape(_prediction_market_summary(depth_bps=500))
+
+        assert "(bps)" in data["x_label"]

@@ -311,6 +311,9 @@ GAP_MIN_SHARE = 0.02
 """The share of a series' span a gap must exceed for :func:`long_gaps` to
 call it long."""
 
+GAP_MIN_TIME = pd.Timedelta(minutes=5)
+"""The time a gap must exceed for :func:`long_gaps` to call it long."""
+
 
 def long_gaps(
     timestamp: pd.Series | pd.DatetimeIndex | np.ndarray,
@@ -333,8 +336,13 @@ def long_gaps(
        next one that does, that three of every four such gaps are no longer
        than (:data:`GAP_QUANTILE`).  It is never less than one step.
     3. A gap between two samples is long when it is more than
-       :data:`GAP_FACTOR` times the usual gap and more than
-       :data:`GAP_MIN_SHARE` of the span.
+       :data:`GAP_FACTOR` times the usual gap, more than
+       :data:`GAP_MIN_SHARE` of the span and more than :data:`GAP_MIN_TIME`.
+
+    The table of a thin book holds a row for each change, so a quote that
+    stands for a minute leaves a minute with no row, and that is not a gap
+    in the data.  No market closes for as short a time as
+    :data:`GAP_MIN_TIME`, so a shorter gap is never a break.
 
     A market that trades in bursts with long quiet times between them has a
     long usual gap, so its quiet times are not breaks.  Nights between
@@ -353,6 +361,7 @@ def long_gaps(
     between = np.diff(np.unique(step))
     usual = float(np.quantile(between, GAP_QUANTILE, method="lower"))
     limit = max(GAP_FACTOR * usual, GAP_MIN_SHARE * GAP_STEPS) * span / GAP_STEPS
+    limit = max(limit, GAP_MIN_TIME.value)
     longer = np.flatnonzero(np.diff(t) > limit)
 
     def as_time(ns: int) -> pd.Timestamp:

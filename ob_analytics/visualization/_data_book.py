@@ -19,6 +19,7 @@ from ob_analytics._utils import _UNSET
 from ob_analytics.book import BookSnapshot
 from ob_analytics.depth import (
     _readable_mid,
+    _tick_bands,
     price_level_snapshots,
 )
 from ob_analytics.exceptions import ConfigError
@@ -598,6 +599,7 @@ def prepare_book_shape_data(
         "y_range": None,
         "notice": "",
         "too_few": "",
+        "x_label": "Distance from the touch (bps): bids left, asks right",
     }
     if depth_summary.empty:
         payload["too_few"] = "No book shape to draw.\nThe depth summary has no rows."
@@ -610,7 +612,12 @@ def prepare_book_shape_data(
             "No book shape to draw.\nThe depth summary has no rows in this window."
         )
         return payload
-    shape = book_shape(_held_window(depth_summary, start_time, end_time))
+    window = _held_window(depth_summary, start_time, end_time)
+    by_tick = _book_shape_in_ticks(window, end_time - start_time)
+    if by_tick is not None:
+        payload.update(by_tick)
+        return payload
+    shape = book_shape(window)
     bid = shape[shape["side"] == "bid"]
     ask = shape[shape["side"] == "ask"]
     bid_volume = bid["volume"].to_numpy(dtype=np.float64)
@@ -639,3 +646,75 @@ def prepare_book_shape_data(
         notice=_book_shape_notice(end_time - start_time, bps, bid_volume, ask_volume),
     )
     return payload
+
+
+def _book_shape_in_ticks(
+    window: pd.DataFrame, span: pd.Timedelta
+) -> dict[str, Any] | None:
+    """The book-shape payload with one bar per tick, or ``None``.
+
+    When the depth bins are narrower than a tick, as on a prediction market
+    priced between 0 and 1, most bins are empty and which bin holds a tick
+    changes with the best price.  The bins are then read back into
+    distances in whole ticks (:func:`~ob_analytics.depth._tick_bands`) and
+    each bar is one tick: the best price, one tick away, and so on.  A
+    distance the bins did not reach at some time is averaged over the time
+    they did.  ``None`` when the bins are a tick wide or more, or the tick
+    size is not known.
+    """
+    bands = _tick_bands(window)
+    if bands is None or len(bands) == 0:
+        return None
+    stamps = pd.DatetimeIndex(bands["timestamp"]).asi8
+    held = np.diff(stamps, append=stamps[-1:]).astype(np.float64)
+    if not held.sum() > 0:
+        held = np.ones(len(bands))
+    sides = {}
+    for side in ("bid", "ask"):
+        columns = [c for c in bands.columns if c.startswith(f"{side}_vol")]
+        volume = bands[columns].to_numpy(dtype=np.float64)
+        weight = held[:, None] * np.isfinite(volume)
+        total = weight.sum(axis=0)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            mean = (held[:, None] * np.nan_to_num(volume)).sum(axis=0) / total
+        sides[side] = np.nan_to_num(mean)
+    count = min(len(sides["bid"]), len(sides["ask"]))
+    bid_volume, ask_volume = sides["bid"][:count], sides["ask"][:count]
+    peak = float(max(bid_volume.max(initial=0.0), ask_volume.max(initial=0.0)))
+    if not peak > 0:
+        return None
+    reach = np.arange(1, count + 1, dtype=np.int64)
+    centres = np.r_[-(reach[::-1] - 0.5), reach - 0.5]
+    every = max(1, math.ceil(count / 6))
+    ticks = [c for c in centres if (abs(c) - 0.5) % every == 0]
+    tick = window.attrs.get("tick_size")
+    unit = f"ticks; 1 tick = {_plain_number(tick)}" if tick else "ticks"
+
+    def where(index: int) -> str:
+        return "at the best price" if index == 0 else f"{_ticks_text(index)} away"
+
+    bid_peak, ask_peak = int(np.argmax(bid_volume)), int(np.argmax(ask_volume))
+    if bid_peak == ask_peak:
+        most = f"most volume on each side rests {where(bid_peak)}"
+    else:
+        most = f"most bids rest {where(bid_peak)}, most asks {where(ask_peak)}"
+    return {
+        "bps": reach,
+        "width": np.ones(count),
+        "bid_volume": bid_volume,
+        "ask_volume": ask_volume,
+        "x_range": (-float(count), float(count)),
+        "x_ticks": ticks,
+        "x_tick_labels": [_plain_number(abs(c) - 0.5) for c in ticks],
+        "y_range": (0.0, peak * 1.08),
+        "notice": (
+            f"Average over {_span_text(span)}, weighted by time; {most}. The "
+            "depth bins are narrower than a tick, so each bar is one tick."
+        ),
+        "x_label": f"Distance from the best price ({unit}): bids left, asks right",
+    }
+
+
+def _ticks_text(count: int) -> str:
+    """*count* ticks in words: ``1 tick``, ``3 ticks``."""
+    return f"{count} tick" if count == 1 else f"{count} ticks"

@@ -1,0 +1,240 @@
+"""Rules that keep a plot from showing what the data does not say."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import matplotlib
+
+matplotlib.use("Agg")
+
+import matplotlib.colors as mcolors
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+
+from ob_analytics.visualization._data_common import (
+    WIDE_TICK_BPS,
+    blank_off_axis,
+    held_until,
+    wide_tick_note,
+)
+from ob_analytics.visualization._data_depth import (
+    COARSE_LEVEL_MAX_STEPS,
+    DEPTH_COLORMAP,
+    _reach_of_a_coarse_level,
+)
+from ob_analytics.visualization._data_measures import (
+    _flow_axis,
+    _vpin_without_pauses,
+)
+from ob_analytics.visualization._palette import (
+    SEQUENTIAL_RAMP,
+    sequential_colorscale,
+)
+
+T0 = pd.Timestamp("2026-12-07 14:00:00", tz="UTC")
+
+
+def _at(seconds: float) -> pd.Timestamp:
+    return T0 + pd.Timedelta(seconds=seconds)
+
+
+def _luminance(colour: Any) -> float:
+    red, green, blue = mcolors.to_rgb(colour)
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+
+
+class TestHeldUntil:
+    def test_the_last_row_is_repeated_at_the_end(self) -> None:
+        line = pd.DataFrame({"timestamp": [_at(0), _at(5)], "mid": [1.0, 2.0]})
+
+        held = held_until(line, _at(60))
+
+        assert held["timestamp"].tolist() == [_at(0), _at(5), _at(60)]
+        assert held["mid"].tolist() == [1.0, 2.0, 2.0]
+
+    def test_a_line_that_reaches_the_end_is_returned_as_it_is(self) -> None:
+        line = pd.DataFrame({"timestamp": [_at(0), _at(60)], "mid": [1.0, 2.0]})
+
+        assert held_until(line, _at(60)) is line
+        assert held_until(line, None) is line
+
+
+class TestBlankOffAxis:
+    def test_a_value_outside_the_axis_is_blank(self) -> None:
+        line = pd.DataFrame({"mid": [100.0, 5.0, 101.0, 900.0]})
+
+        blanked = blank_off_axis(line, "mid", (90.0, 110.0))
+
+        assert blanked["mid"].isna().tolist() == [False, True, False, True]
+        assert line["mid"].notna().all()
+
+    def test_a_line_inside_the_axis_is_returned_as_it_is(self) -> None:
+        line = pd.DataFrame({"mid": [100.0, 101.0]})
+
+        assert blank_off_axis(line, "mid", (90.0, 110.0)) is line
+        assert blank_off_axis(line, "mid", None) is line
+
+
+class TestWideTickNote:
+    def test_a_tick_of_many_bps_is_named(self) -> None:
+        note = wide_tick_note(0.001, 0.008)
+
+        assert "One tick (0.001)" in note
+        assert "1,200 bps" in note or "1,300 bps" in note
+
+    def test_a_narrow_tick_has_no_note(self) -> None:
+        assert 1e4 * 0.01 / 280.0 < WIDE_TICK_BPS
+        assert wide_tick_note(0.01, 280.0) == ""
+
+    def test_an_unknown_tick_or_price_has_no_note(self) -> None:
+        assert wide_tick_note(None, 0.5) == ""
+        assert wide_tick_note(0.01, None) == ""
+        assert wide_tick_note(0.01, float("nan")) == ""
+        assert wide_tick_note(0.01, 0.0) == ""
+
+
+class TestColourRamps:
+    def test_the_lowest_count_colour_is_not_near_white(self) -> None:
+        assert _luminance(SEQUENTIAL_RAMP[0]) < 0.9
+
+    def test_the_count_ramp_gets_darker_with_the_value(self) -> None:
+        shades = [_luminance(colour) for colour in SEQUENTIAL_RAMP]
+
+        assert shades == sorted(shades, reverse=True)
+
+    def test_the_colorscale_runs_from_zero_to_one(self) -> None:
+        scale = sequential_colorscale()
+
+        assert scale[0] == [0.0, SEQUENTIAL_RAMP[0]]
+        assert scale[-1] == [1.0, SEQUENTIAL_RAMP[-1]]
+
+    def test_the_depth_heatmap_is_light_for_a_small_size(self) -> None:
+        cmap = plt.get_cmap(DEPTH_COLORMAP)
+
+        assert _luminance(cmap(0.0)) > _luminance(cmap(1.0))
+
+
+class TestFlowAxis:
+    def test_one_far_window_does_not_set_the_axis(self) -> None:
+        flow = pd.Series(np.r_[np.linspace(-100.0, 100.0, 99), -50_000.0])
+
+        x_range, sentence = _flow_axis(flow)
+
+        assert x_range is not None
+        assert -500.0 < x_range[0] <= -100.0
+        assert 100.0 <= x_range[1] < 500.0
+        assert "1 window is beyond it" in sentence
+        assert "-50,000" in sentence
+
+    def test_an_even_spread_leaves_the_axis_to_the_data(self) -> None:
+        assert _flow_axis(pd.Series(np.linspace(-100.0, 100.0, 100))) == (None, "")
+
+    def test_a_few_windows_leave_the_axis_to_the_data(self) -> None:
+        assert _flow_axis(pd.Series([1.0, 2.0, 1e9])) == (None, "")
+
+
+class TestVpinBucketsAcrossAPause:
+    def _buckets(self) -> pd.DataFrame:
+        starts = [_at(60 * i) for i in range(60)]
+        ends = [_at(60 * (i + 1)) for i in range(60)]
+        ends[29] = _at(60 * 30 + 6 * 3600)
+        for i in range(30, 60):
+            starts[i] += pd.Timedelta(hours=6)
+            ends[i] += pd.Timedelta(hours=6)
+        return pd.DataFrame({"timestamp_start": starts, "timestamp_end": ends})
+
+    def test_the_bucket_that_spans_the_pause_has_no_width(self) -> None:
+        table = self._buckets()
+
+        drawn, changed = _vpin_without_pauses(table)
+
+        assert changed == 1
+        width = drawn["timestamp_end"] - drawn["timestamp_start"]
+        assert width.iloc[29] == pd.Timedelta(0)
+        assert (width.drop(index=29) == pd.Timedelta(minutes=1)).all()
+
+    def test_steady_buckets_are_returned_as_they_are(self) -> None:
+        table = pd.DataFrame(
+            {
+                "timestamp_start": [_at(60 * i) for i in range(60)],
+                "timestamp_end": [_at(60 * (i + 1)) for i in range(60)],
+            }
+        )
+
+        drawn, changed = _vpin_without_pauses(table)
+
+        assert changed == 0
+        assert drawn is table
+
+
+class TestALevelOnACoarsePriceGrid:
+    def test_a_level_on_the_coarse_grid_fills_its_grid_step(self) -> None:
+        levels = np.array([0.096, 0.097, 0.098, 0.099, 0.10, 0.11, 0.12, 0.13])
+
+        below, above = _reach_of_a_coarse_level(levels, 0.001)
+
+        assert np.allclose(below[:4], 0.0)
+        assert np.allclose(above[:3], 0.0)
+        assert np.allclose(above[5:7], 0.005)
+        assert np.allclose(below[5:7], 0.004)
+
+    def test_a_level_never_reaches_past_half_the_way_to_the_next(self) -> None:
+        levels = np.array([0.096, 0.097, 0.098, 0.099, 0.10, 0.11, 0.12, 0.13])
+
+        below, above = _reach_of_a_coarse_level(levels, 0.001)
+
+        assert (levels[:-1] + above[:-1] < levels[1:] - below[1:] + 1e-12).all()
+
+    def test_a_fine_grid_is_drawn_one_row_per_level(self) -> None:
+        levels = np.arange(100.0, 100.2, 0.01)
+
+        below, above = _reach_of_a_coarse_level(levels, 0.01)
+
+        assert not below.any()
+        assert not above.any()
+
+    def test_levels_far_apart_are_not_taken_for_a_grid(self) -> None:
+        step = (COARSE_LEVEL_MAX_STEPS + 100) * 0.01
+        levels = np.arange(0.0, 10 * step, step)
+
+        below, above = _reach_of_a_coarse_level(levels, 0.01)
+
+        assert not below.any()
+        assert not above.any()
+
+
+class TestEventRateAtTheEndsOfTheWindow:
+    def _payload(self, seconds: np.ndarray) -> dict:
+        from ob_analytics.visualization._data_events import _event_rate_payload
+
+        changes = pd.DataFrame(
+            {
+                "timestamp": [_at(s) for s in seconds],
+                "action": pd.Categorical(["created"] * len(seconds)),
+            }
+        )
+        return _event_rate_payload(
+            changes,
+            {"created": "created"},
+            start_time=None,
+            end_time=None,
+            time_bins=4,
+            what="events",
+        )
+
+    def test_a_steady_rate_is_level_to_both_ends(self) -> None:
+        data = self._payload(np.arange(50.0, 130.0, 0.1))
+
+        rate = data["layers"][0]["top"]
+
+        assert np.allclose(rate, 10.0, rtol=0.05)
+
+    def test_the_bars_start_at_the_first_event_and_end_one_gap_after_the_last(
+        self,
+    ) -> None:
+        data = self._payload(np.arange(50.0, 130.0, 0.1))
+
+        assert pd.Timestamp(data["times"][0]) == _at(50.0)
+        assert pd.Timestamp(data["times"][-1]) == _at(130.0)

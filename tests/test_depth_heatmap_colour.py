@@ -14,6 +14,7 @@ import pytest
 matplotlib.use("Agg")
 
 from ob_analytics.visualization import _data, plot, prepare
+from ob_analytics.visualization._data import DEPTH_COLORMAP
 
 T0 = pd.Timestamp("2026-12-07 14:28:00", tz="UTC")
 JUMP = T0 + pd.Timedelta(minutes=20)
@@ -247,7 +248,7 @@ class TestOneLevelBook:
         (image,) = plot("depth_heatmap", **data).axes[0].images
         row = np.asarray(image.get_array())[0]
         before, after = row[100, :3], row[-100, :3]
-        assert np.abs(after - before).max() > 0.15
+        assert np.abs(after - before).max() > 0.08
         assert np.abs(row[100, :3] - row[500, :3]).max() < 0.02
 
     def test_the_tick_is_read_from_the_whole_depth_table(self):
@@ -321,7 +322,7 @@ class TestBackendsAgree:
         rgba = np.asarray(image.get_array())
         filled = ~np.isnan(data["image"]["volume"])
         np.testing.assert_allclose(
-            rgba[filled][:, :3], colormaps["viridis"](position[filled])[:, :3]
+            rgba[filled][:, :3], colormaps[DEPTH_COLORMAP](position[filled])[:, :3]
         )
         assert list(colorbar.get_yticks()) == pytest.approx(ticks)
         assert [t.get_text() for t in colorbar.get_yticklabels()] == labels
@@ -346,7 +347,7 @@ class TestBackendsAgree:
             t.name for t in fig.data if t.showlegend is not False
         ]
         assert fig.layout.title.text.startswith("Depth Heatmap")
-        expected = colormaps["viridis"](position, bytes=True)
+        expected = colormaps[DEPTH_COLORMAP](position, bytes=True)
         expected[..., 3] = np.where(np.isnan(data["image"]["volume"]), 0, 255)
         encoded = picture.source.split(",", 1)[1]
         drawn = np.asarray(Image.open(io.BytesIO(base64.b64decode(encoded))))

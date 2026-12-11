@@ -539,8 +539,9 @@ def prepare_l1_ticker_data(
     win = l1[(l1["timestamp"] >= start_time) & (l1["timestamp"] <= end_time)]
     prices = win[["best_bid_price", "best_ask_price", "last_price"]]
     previous = prices.shift()
-    same = prices.eq(previous) | (prices.isna() & previous.isna())
-    lines = win[~same.all(axis=1)]
+    changed = ~(prices.eq(previous) | (prices.isna() & previous.isna())).all(axis=1)
+    changed.iloc[-1:] = True
+    lines = win[changed]
     payload = {
         "timestamp": lines["timestamp"].reset_index(drop=True),
         "best_bid_price": lines["best_bid_price"].to_numpy(dtype=float),

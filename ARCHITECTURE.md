@@ -469,6 +469,7 @@ ob_analytics/
     ├── _theme.py         # PlotTheme
     ├── _labels.py        # the words and numbers every backend writes: time axis label, size unit, number format
     ├── _clock.py         # on_clock: moves a payload's times to the wall clock of the run's session time zone
+    ├── _cuts.py          # CutTime: the place of a time on an axis that leaves out the spans with no data
     ├── _palette.py       # Palette: the colours every backend draws with
     ├── _matplotlib.py    # Matplotlib renderers
     ├── _plotly.py        # Plotly renderers

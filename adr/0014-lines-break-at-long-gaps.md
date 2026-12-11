@@ -57,6 +57,13 @@ Option 5:
    longer than (`GAP_QUANTILE`, 0.75). It is at least one step.
 3. A gap between two samples is long when it is more than 10 times the
    usual gap (`GAP_FACTOR`) and more than 2% of the span (`GAP_MIN_SHARE`).
+4. *Added 2026-12-10.* A gap of five minutes or less (`GAP_MIN_TIME`) is
+   never long. The table of a thin book holds one row per change, so a
+   quote that stands for a minute leaves a minute with no row. On three
+   live Polymarket captures of 20 minutes the rule above broke the mid line
+   at 11 pauses of 32 to 57 seconds while the quote stood. No market closes
+   for so short a time, and a capture that stops and starts again begins a
+   new segment, which is drawn on its own.
 
 The usual gap is the 75th percentile and not the median because of thin
 books. The Polymarket "Fed" sample changes every few seconds, with pauses of
@@ -103,6 +110,8 @@ Measured on the sample runs, as shares of the span:
 - A series that is silent for most of its span (two bursts of samples and
   nothing between them) has a usual gap as long as the silence, so it gets
   no break.
+- A feed that drops for under five minutes inside one run is drawn
+  through, as a level line for a held quote.
 - The rule reads only times. It cannot tell a closed market from a feed
   that dropped, and it breaks the line in both cases.
 - A cumulative line, such as cumulative signed volume, is not broken: with

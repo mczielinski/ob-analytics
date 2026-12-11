@@ -118,6 +118,11 @@ _EVENT_RATE_COLORS = {
 """The colour of each action on the event-rate face, as a palette field."""
 
 
+PARTIAL_STEP_SHARE = 0.25
+"""The least share of a time step the first or last step of the event rate
+must cover to be drawn."""
+
+
 def _event_rate_payload(
     changes: pd.DataFrame,
     labels: Mapping[str, str],
@@ -132,6 +137,14 @@ def _event_rate_payload(
 
     *left_out* is a sentence on the rows the caller removed from *changes*;
     it is added to the notice.
+
+    The first and the last time step are cut at the first and the last row
+    of the window, and each count is divided by the seconds its step
+    covers: a step that holds two seconds of data is not divided by the
+    whole step.  The last row counts for the usual time between two times
+    with rows after it, so that rows at even times give an even rate.  A first or last step that covers less than
+    :data:`PARTIAL_STEP_SHARE` of a step is left out, because a rate read
+    from a moment of data is noise.
     """
     from ob_analytics.analytics import event_rate
 
@@ -156,9 +169,21 @@ def _event_rate_payload(
         _SPREAD_WINDOWS[-1],
     )
     rates = event_rate(win, window=step)
-    seconds = step.total_seconds()
     start = pd.DatetimeIndex(rates["timestamp"])
-    times = np.repeat(start.append(start[-1:] + step), 2)[1:-1]
+    first, last = win["timestamp"].min(), win["timestamp"].max()
+    last = last + span / max(win["timestamp"].nunique() - 1, 1)
+    covered_from = start.where(start > first, first)
+    covered_to = (start + step).where(start + step < last, last)
+    seconds = (covered_to - covered_from).total_seconds().to_numpy()
+    whole = seconds >= PARTIAL_STEP_SHARE * step.total_seconds()
+    whole[1:-1] = True
+    if not whole.any():
+        whole[:] = True
+        seconds = np.full(len(rates), step.total_seconds())
+    rates, start, seconds = rates[whole], start[whole], seconds[whole]
+    edges = start.append(start[-1:] + step)
+    edges = edges.where(edges > first, first).where(edges < last, last)
+    times = np.repeat(edges, 2)[1:-1]
     bottom = np.zeros(len(rates))
     layers = []
     for action, label in labels.items():

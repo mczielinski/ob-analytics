@@ -62,7 +62,7 @@ from ob_analytics.visualization._renderers import (
     _load_backend,
     _same_kind,
 )
-from ob_analytics.visualization._thinning import Thinned
+from ob_analytics.visualization._thinning import Thinned, long_gaps
 
 __all__ = [
     "GalleryModel",
@@ -156,13 +156,16 @@ class GalleryModel:
     draws every time axis on that zone's clock, and on UTC without one.
     ``size_unit`` is the name of the instrument's unit, such as ``"BTC"`` or
     ``"shares"``, or ``None`` when it is not known: the size axes then read
-    "instrument units".  Set either before the gallery is drawn to change it.
+    "instrument units".  ``time_cuts`` are the spans of time the run has
+    no data in (:func:`time_cuts_of`), which a time axis leaves out.  Set any
+    of them before the gallery is drawn to change it.
     """
 
     concepts: list[PlotConcept]
     analytics: list[PlotSpec] = field(default_factory=list)
     session_tz: str | None = None
     size_unit: str | None = None
+    time_cuts: tuple[tuple[pd.Timestamp, pd.Timestamp], ...] = ()
 
 
 def _zoom_window(
@@ -482,10 +485,35 @@ def build_gallery_model(result: PipelineResult) -> GalleryModel:
         analytics=_metric_cards(result),
         session_tz=result.session_tz,
         size_unit=size_unit_of(result),
+        time_cuts=time_cuts_of(result),
     )
 
 
 _PAIR = re.compile(r"^([A-Za-z0-9]+)/[A-Za-z]+$")
+
+
+def time_cuts_of(
+    result: PipelineResult,
+) -> tuple[tuple[pd.Timestamp, pd.Timestamp], ...]:
+    """The spans of time *result* has no data in, which a time axis leaves out.
+
+    The spans are read from the run itself and not from a venue's trading
+    hours: they are the long gaps
+    (:func:`~ob_analytics.visualization._thinning.long_gaps`) between the
+    times of the run's events, or of its depth when it has no events.  So a
+    venue that changes its hours, or trades through the night, needs no
+    change here: a night with data in it is not a gap.  Pass ``time_cuts``
+    to :func:`plot_result` to set the spans yourself; an empty list draws
+    every time axis whole.
+    """
+
+    def read() -> tuple[tuple[pd.Timestamp, pd.Timestamp], ...]:
+        clock = result.events if len(result.events) else result.depth
+        if "timestamp" not in clock.columns:
+            return ()
+        return tuple(long_gaps(clock["timestamp"]))
+
+    return result._keep("time_cuts", read)
 
 
 def size_unit_of(result: PipelineResult) -> str | None:
@@ -656,7 +684,12 @@ def plot_result(
         If *level* was left out and *result* has *concept* at both L2 and
         L3, or *ax* is given for a backend other than Matplotlib.
     """
-    with plot_words(result.session_tz, size_unit or size_unit_of(result)):
+    cuts = overrides.pop("time_cuts", None)
+    with plot_words(
+        result.session_tz,
+        size_unit or size_unit_of(result),
+        time_cuts_of(result) if cuts is None else cuts,
+    ):
         return _plot_result(
             result, concept, level, backend=backend, ax=ax, theme=theme, **overrides
         )
@@ -1198,7 +1231,9 @@ def generate_gallery(
             if panel.backend not in rendered_dirs:
                 (out / panel.backend).mkdir(parents=True, exist_ok=True)
                 rendered_dirs.add(panel.backend)
-            with plot_words(model.session_tz, size_unit or model.size_unit):
+            with plot_words(
+                model.session_tz, size_unit or model.size_unit, model.time_cuts
+            ):
                 panel.rendered = _render_and_save(panel, out, plt, prepared)
         for extra in (_payload_note(prepared), _thinned_note(prepared)):
             if extra:

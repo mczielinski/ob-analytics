@@ -489,6 +489,8 @@ class TestPrepareTradeTapeL3:
             "mid_line",
             "dense",
             "y_range",
+            "size_key",
+            "mid_label",
             "thinned",
         }
         for side in (data["buys"], data["sells"]):

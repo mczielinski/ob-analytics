@@ -653,7 +653,9 @@ def prepare_order_outcome_data(
     at 0 or the touch has a bar of its own), ``notice`` and ``too_few``.
     A thin bar is
     drawn faded, and every bar is labelled with its number of orders, so a
-    high rate from a few orders is not over-read.  With fewer than
+    high rate from a few orders is not over-read.  A bin with no order is
+    kept, with no bar and the label ``0``, so the distance axis has no
+    range missing from it.  With fewer than
     *min_bin_orders* orders in all, ``too_few`` says so and the face draws
     that message in place of the bars.
 
@@ -689,22 +691,29 @@ def prepare_order_outcome_data(
             f"the fill rates need {min_bin_orders:,}."
         )
         return payload
-    bins = bins[bins["n_orders"] > 0].reset_index(drop=True)
+    bins = bins.reset_index(drop=True)
     bins["label"] = [
         _distance_label(lo, hi)
         for lo, hi in zip(bins["distance_low"], bins["distance_high"], strict=True)
     ]
-    bins["filled_pct"] = 100 * bins["fill_rate"]
-    bins["partial_pct"] = 100 * bins["partial_rate"]
+    bins["filled_pct"] = (100 * bins["fill_rate"]).fillna(0.0)
+    bins["partial_pct"] = (100 * bins["partial_rate"]).fillna(0.0)
     bins["thin"] = bins["n_orders"] < min_bin_orders
     at_touch = np.flatnonzero(bins["distance_low"].to_numpy() == 0)
     if at_touch.size and not own_touch_bin:
         payload["touch_at"] = float(at_touch[0]) - 0.5
+    notes = []
+    if own_touch_bin:
+        notes.append(
+            "The bars are not equally wide: each holds about the same number "
+            "of orders, and its label gives its range."
+        )
     if bins["thin"].any():
-        payload["notice"] = (
+        notes.append(
             f"Faded bars hold fewer than {min_bin_orders} orders, too few to "
             "read a rate from."
         )
+    payload["notice"] = " ".join(notes) or None
     payload["bins"] = bins
     return payload
 

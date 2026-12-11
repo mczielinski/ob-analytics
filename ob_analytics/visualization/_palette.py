@@ -129,6 +129,29 @@ DEFAULT_PALETTE: Palette = Palette()
 #: confidence in it: the surer the detection, the more solid the line.
 ICEBERG_CONFIDENCE_OPACITY: dict[str, float] = {"low": 0.35, "medium": 0.6, "high": 0.9}
 
+SEQUENTIAL_RAMP = (
+    "#c6dbef",
+    "#9ecae1",
+    "#6baed6",
+    "#4292c6",
+    "#2171b5",
+    "#08519c",
+    "#08306b",
+)
+"""The colours of a count or an age on a heat map, lowest value first.
+
+The ramp is the ColorBrewer "Blues" ramp without its two palest steps.  Its
+lowest colour is a blue a reader can tell from a white background, so a cell
+with the smallest value does not look like a cell with no value.
+"""
+
+
+def sequential_colorscale() -> list[list[float | str]]:
+    """:data:`SEQUENTIAL_RAMP` as ``[position, colour]`` pairs from 0 to 1."""
+    last = len(SEQUENTIAL_RAMP) - 1
+    return [[i / last, colour] for i, colour in enumerate(SEQUENTIAL_RAMP)]
+
+
 _UNKNOWN_CONFIDENCE_OPACITY = 0.5
 
 

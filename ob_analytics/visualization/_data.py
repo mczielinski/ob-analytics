@@ -65,6 +65,7 @@ from ob_analytics.visualization._data_depth import (
     DEPTH_BAND_LEGEND,
     DEPTH_BAND_MIN_TICKS,
     DEPTH_BAND_STEPS,
+    DEPTH_COLORMAP,
     HIDDEN_TRADE_MARKER_SIZE,
     HIDDEN_TRADE_MARKER_SMALL,
     NO_DEPTH_NOTICE,
@@ -215,8 +216,10 @@ from ob_analytics.visualization._data_trades import (
     BAR_LEGEND,
     BARS_STRIP_SHARE,
     LOBSTER_HIDDEN_EXECUTION,
+    MAKER_SPAN_LABEL,
     TRADE_SIZE_BINS,
     TRADE_SIZE_LOW_QUANTILE,
+    MarkerScale,
     _bar_tick_labels,
     _book_mid_line,
     _feed_marked_hidden,
@@ -241,6 +244,7 @@ from ob_analytics.visualization._data_trades import (
     prepare_trade_tape_l2_data,
     prepare_trade_tape_l3_data,
     prepare_volume_profile_data,
+    trade_marker_scale,
     trade_tape_layers,
 )
 from ob_analytics.visualization._thinning import join_thinned

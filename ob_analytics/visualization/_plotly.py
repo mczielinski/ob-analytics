@@ -12,6 +12,7 @@ from __future__ import annotations
 import html
 import re
 from collections.abc import Callable
+from datetime import datetime
 from functools import lru_cache, wraps
 from typing import Any, TypeVar, cast
 
@@ -22,9 +23,16 @@ from ob_analytics.exceptions import ConfigError
 from ob_analytics.protocols import Level
 from ob_analytics.visualization import _renderers
 from ob_analytics.visualization._concepts import face_title
+from ob_analytics.visualization._cuts import (
+    columns_between_cuts,
+    cuts_in_ms,
+    cuts_within,
+)
 from ob_analytics.visualization._data import (
     BAR_LEGEND,
+    DEPTH_COLORMAP,
     HIDDEN_TRADE_MARKER_SIZE,
+    MAKER_SPAN_LABEL,
     NO_DEPTH_NOTICE,
     QUEUE_WAIT_BOX_WIDTH,
     QUEUE_WAIT_OFFSETS,
@@ -45,9 +53,10 @@ from ob_analytics.visualization._labels import (
     instant_text,
     size_label,
     time_axis_label,
+    time_cuts_text,
     time_zone,
 )
-from ob_analytics.visualization._palette import Palette
+from ob_analytics.visualization._palette import Palette, sequential_colorscale
 from ob_analytics.visualization._theme import DEFAULT_THEME, PlotTheme
 
 L2, L3 = Level.L2, Level.L3
@@ -62,8 +71,9 @@ def renders(concept: str, level: Level | None) -> Callable[[_Fn], _Fn]:
     ``(concept, level)``.
 
     The registered function passes every figure it returns through
-    :func:`_format_axes` and :func:`_clear_legend`, so each Plotly plot shows
-    prices and sizes the same way, and no legend covers an axis.  Stacking
+    :func:`_cut_time_axes`, :func:`_format_axes` and :func:`_clear_legend`,
+    so each Plotly plot leaves out the time with no data, shows prices and
+    sizes the same way, and has no legend over an axis.  Stacking
     the decorator registers the same function again; its figure is finished
     once.
     """
@@ -75,7 +85,7 @@ def renders(concept: str, level: Level | None) -> Callable[[_Fn], _Fn]:
 
         @wraps(fn)
         def finished(*args: Any, **kwargs: Any) -> Any:
-            return _clear_legend(_format_axes(fn(*args, **kwargs)))
+            return _clear_legend(_format_axes(_cut_time_axes(fn(*args, **kwargs))))
 
         FINISHED_RENDERERS.add(finished)
         return register(cast(_Fn, finished))
@@ -227,6 +237,22 @@ def _format_axes(fig: Any) -> Any:
 WEBGL_FROM = 20_000
 
 
+def _time_span_ms(values: Any) -> tuple[float, float] | None:
+    """The first and last time in *values* in milliseconds, or ``None`` with no time."""
+    if values is None or len(values) == 0:
+        return None
+    array = np.asarray(values)
+    if array.dtype.kind != "M":
+        first = next((item for item in array.ravel() if item is not None), None)
+        if array.dtype != object or not isinstance(first, datetime | np.datetime64):
+            return None
+    times = pd.to_datetime(pd.Series(array.ravel()), errors="coerce", utc=True)
+    times = times.dropna()
+    if times.empty:
+        return None
+    return times.min().value / 1e6, times.max().value / 1e6
+
+
 def _scatter(go: Any, **trace: Any) -> Any:
     """A scatter trace, drawn with WebGL only when it holds many points.
 
@@ -236,9 +262,82 @@ def _scatter(go: Any, **trace: Any) -> Any:
     :data:`WEBGL_FROM` points is a ``Scatter`` and a larger one a
     ``Scattergl``.  A gallery page with a ``Scattergl`` trace says what to do
     in a browser with WebGL off.
+
+    Plotly draws no WebGL trace on an axis with a range break, so a trace
+    over time is a ``Scatter`` at any size when the plot leaves spans out of
+    its time axis (:func:`_cut_time_axes`).
     """
-    kind = go.Scattergl if len(trace["x"]) > WEBGL_FROM else go.Scatter
-    return kind(**trace)
+    large = len(trace["x"]) > WEBGL_FROM
+    if large and len(cuts_in_ms()) and _time_span_ms(trace["x"]) is not None:
+        large = False
+    return (go.Scattergl if large else go.Scatter)(**trace)
+
+
+CUT_EDGE_MS = 1.0
+"""How far inside a span with no data a range break starts and ends, so the
+last time before the span and the first one after it stay on the axis."""
+
+
+def _cut_time_axes(fig: Any) -> Any:
+    """Leave the spans with no data out of each time axis of *fig*.
+
+    Every Plotly renderer returns its figure through this function (see
+    :func:`renders`).  An x axis whose traces are over time, with at least
+    one of the plot's spans
+    (:func:`~ob_analytics.visualization._labels.time_cuts`) between its first
+    and last time, gets one range break for each such span.  A dashed line
+    marks the place of each span, and the axis title says what was left
+    out.  Any other axis is left as it is.
+    """
+    cuts = cuts_in_ms()
+    if not len(cuts):
+        return fig
+    shown: dict[str, list[float]] = {}
+    beside: dict[str, str] = {}
+    for trace in fig.data:
+        span = _time_span_ms(getattr(trace, "x", None))
+        if span is None:
+            continue
+        x_ref = getattr(trace, "xaxis", None) or "x"
+        low, high = shown.setdefault(x_ref, [span[0], span[1]])
+        shown[x_ref] = [min(low, span[0]), max(high, span[1])]
+        beside.setdefault(x_ref, getattr(trace, "yaxis", None) or "y")
+    note = time_cuts_text()
+    for x_ref, (low, high) in shown.items():
+        inside = cuts_within(cuts, low, high)
+        if not len(inside):
+            continue
+        axis = fig.layout[f"xaxis{x_ref[1:]}"]
+        axis.type = "date"
+        axis.rangebreaks = [
+            {
+                "bounds": [
+                    _plotly_time(start + CUT_EDGE_MS),
+                    _plotly_time(end - CUT_EDGE_MS),
+                ]
+            }
+            for start, end in inside
+        ]
+        for _, end in inside:
+            fig.add_shape(
+                type="line",
+                xref=x_ref,
+                yref=f"{beside[x_ref]} domain",
+                x0=_plotly_time(end),
+                x1=_plotly_time(end),
+                y0=0,
+                y1=1,
+                line={"color": "rgba(128, 128, 128, 0.7)", "width": 1, "dash": "dash"},
+                layer="below",
+            )
+        if axis.title.text and note:
+            axis.title.text = f"{axis.title.text}; {note}"
+    return fig
+
+
+def _plotly_time(ms: float) -> str:
+    """The time *ms* milliseconds after the epoch, as Plotly reads a date."""
+    return pd.Timestamp(ms, unit="ms").isoformat(sep=" ")
 
 
 #: A legend in one row along the bottom of the figure, under the x axis,
@@ -302,12 +401,35 @@ def plotly_trade_tape_aggregate(data: dict, *, theme: PlotTheme = DEFAULT_THEME)
     price axis spans the full data extent (no quantile clip), so spike prints
     stay visible.
     """
-    pal = theme.palette
     go = _import_plotly()
     fig = _base_figure(go, theme, title=face_title("trade_tape"))
+    _plotly_tape_marks(fig, go, data, theme.palette, data["buys"], data["sells"])
+    fig.update_xaxes(title_text=time_axis_label(), type="date")
+    fig.update_yaxes(title_text="Price")
+    _apply_y_range(fig, data.get("y_range"))
+    return fig
+
+
+def _plotly_tape_marks(
+    fig: Any,
+    go: Any,
+    data: dict,
+    pal: Palette,
+    buys: Any,
+    sells: Any,
+    span: dict[str, Any] | None = None,
+) -> None:
+    """Add a trade tape's mid line, stems, markers and legend entries to *fig*.
+
+    The markers go on in the layers of
+    :func:`~ob_analytics.visualization._data.trade_tape_layers`, so neither
+    side is always on top.  The legend has one entry per side, one for the
+    line, one for *span* (the line style of the L3 tape's resting spans) and
+    one per marker size of the payload's ``size_key``.
+    """
     sides = {
-        "buy": (data["buys"], pal.buy, "buy (lifts ask)"),
-        "sell": (data["sells"], pal.sell, "sell (hits bid)"),
+        "buy": (buys, pal.buy, "buy (lifts ask)"),
+        "sell": (sells, pal.sell, "sell (hits bid)"),
     }
 
     def key(label: str, color: str, size: float, group: str) -> None:
@@ -328,8 +450,6 @@ def plotly_trade_tape_aggregate(data: dict, *, theme: PlotTheme = DEFAULT_THEME)
 
     mid_line = data.get("mid_line")
     if mid_line is not None and not mid_line.empty:
-        # "hv" steps: the mid holds until the book changes; linear
-        # interpolation would paint a ramp between sparse samples.
         fig.add_trace(
             _scatter(
                 go,
@@ -338,26 +458,32 @@ def plotly_trade_tape_aggregate(data: dict, *, theme: PlotTheme = DEFAULT_THEME)
                 mode="lines",
                 line={"color": pal.reference_line, "width": 1, "shape": "hv"},
                 opacity=0.8,
-                name=data["mid_label"],
+                name=data.get("mid_label", "mid"),
                 hoverinfo="skip",
             )
         )
 
-    for label, area in data["size_key"]:
+    if span is not None and not (buys.empty and sells.empty):
+        fig.add_trace(
+            go.Scatter(
+                x=[None],
+                y=[None],
+                mode="lines",
+                line={"color": pal.label, **span},
+                name=MAKER_SPAN_LABEL,
+            )
+        )
+
+    for label, area in data.get("size_key", []):
         size = float(mpl_marker_area_to_plotly_size(np.array(area)))
         key(label, pal.label, size, "size")
 
     for side, (rows, color, label) in sides.items():
         if not rows.empty:
             _plotly_lollipops(fig, go, rows, color, label, group=side, markers=False)
-    for side, rows in trade_tape_layers(data["buys"], data["sells"]):
+    for side, rows in trade_tape_layers(buys, sells):
         _, color, label = sides[side]
         _plotly_lollipops(fig, go, rows, color, label, group=side, stems=False)
-
-    fig.update_xaxes(title_text=time_axis_label(), type="date")
-    fig.update_yaxes(title_text="Price")
-    _apply_y_range(fig, data.get("y_range"))
-    return fig
 
 
 def _biased_color_norm(
@@ -416,7 +542,9 @@ def _add_depth_image(fig: Any, go: Any, data: dict, blank_edge: str) -> None:
     rows the book has.  The colours and the colorbar's ticks and title come
     from the payload's ``col_bias``, ``color_limits`` and ``size_label``, as
     on the other backends.  A cell with volume is solid and a cell with none
-    is clear.  Each price row is repeated so the image is at least
+    is clear.  The columns between two spans the time axis leaves out are an
+    image of their own, because Plotly draws an image straight between its
+    ends.  Each price row is repeated so the image is at least
     ``_IMAGE_MIN_HEIGHT`` pixels tall: the browser smooths an image it
     stretches, and would blur a few rows into each other.  An invisible
     trace carries the colorbar and spans the image, so the axes take in
@@ -442,22 +570,25 @@ def _add_depth_image(fig: Any, go: Any, data: dict, blank_edge: str) -> None:
         limits=data["color_limits"],
         title=data["size_label"],
     )
-    rgba = colormaps["viridis"](color_t.reshape(grid.shape), bytes=True)
+    rgba = colormaps[DEPTH_COLORMAP](color_t.reshape(grid.shape), bytes=True)
     rgba[..., 3] = np.rint(255 * level_alpha(grid))
     rgba = np.repeat(rgba[::-1], -(-_IMAGE_MIN_HEIGHT // rows), axis=0)
-    fig.add_layout_image(
-        source=Image.fromarray(np.ascontiguousarray(rgba), "RGBA"),
-        xref="x",
-        yref="y",
-        x=t0,
-        y=top,
-        sizex=(t1 - t0).total_seconds() * 1000,
-        sizey=top - bottom,
-        xanchor="left",
-        yanchor="top",
-        sizing="stretch",
-        layer="below",
-    )
+    edges = np.linspace(0.0, (t1 - t0).total_seconds() * 1000, grid.shape[1] + 1)
+    cuts = cuts_in_ms() - t0.value / 1e6
+    for first, last in columns_between_cuts(edges, cuts):
+        fig.add_layout_image(
+            source=Image.fromarray(np.ascontiguousarray(rgba[:, first:last]), "RGBA"),
+            xref="x",
+            yref="y",
+            x=t0 + pd.Timedelta(round(edges[first]), unit="ms"),
+            y=top,
+            sizex=edges[last] - edges[first],
+            sizey=top - bottom,
+            xanchor="left",
+            yanchor="top",
+            sizing="stretch",
+            layer="below",
+        )
     fig.add_trace(
         go.Scatter(
             x=[t0, t1],
@@ -467,7 +598,7 @@ def _add_depth_image(fig: Any, go: Any, data: dict, blank_edge: str) -> None:
                 "size": 0,
                 "opacity": 0,
                 "color": [0, 1],
-                "colorscale": "Viridis",
+                "colorscale": "Viridis_r",
                 "cmin": 0,
                 "cmax": 1,
                 "colorbar": colorbar,
@@ -636,7 +767,7 @@ def plotly_order_activity_aggregate(
             customdata=counts,
             x=data["time_edges"],
             y=data["price_edges"],
-            colorscale="Blues",
+            colorscale=sequential_colorscale(),
             zmin=lo,
             zmax=hi,
             colorbar={
@@ -747,7 +878,6 @@ def _plotly_depth_curve(
         go, theme, title=face_title("depth_chart", instant_text(data["timestamp"]))
     )
 
-    mode = "lines+markers" if per_order else "lines"
     for side, color, label in (
         (data["bid_curve"], pal.bid, "bid"),
         (data["ask_curve"], pal.ask, "ask"),
@@ -755,6 +885,7 @@ def _plotly_depth_curve(
         if side.empty:
             continue
         s = side
+        mode = "lines+markers" if per_order or len(s) == 1 else "lines"
         fig.add_trace(
             go.Scatter(
                 x=s["price"],
@@ -1376,7 +1507,10 @@ def plotly_cancellations_per_order(
     # out.  The cells hold log10 counts, and the colour bar is labelled in
     # counts at each power of ten.
     colorbar: dict[str, Any] = {"title": "Orders<br>per cell"}
-    coloraxis: dict[str, Any] = {"colorscale": "Blues", "colorbar": colorbar}
+    coloraxis: dict[str, Any] = {
+        "colorscale": sequential_colorscale(),
+        "colorbar": colorbar,
+    }
     if count_range is not None:
         lo, hi = np.log10(count_range)
         coloraxis["cmin"], coloraxis["cmax"] = lo, max(hi, lo + 1)
@@ -1965,7 +2099,7 @@ def plotly_liquidity_at_touch_per_order(
                     z=ages,
                     x=pd.to_datetime(panel["times"]),
                     y=list(range(1, max_rank + 1)),
-                    colorscale="Blues",
+                    colorscale=sequential_colorscale(),
                     zmin=0,
                     zmax=top,
                     showscale=not any(t.type == "heatmap" for t in fig.data),
@@ -2063,22 +2197,26 @@ def plotly_price_view(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     )
     trades = data.get("trades")
     if trades is not None and not trades.empty:
-        for side, color, label in (
-            (trades[trades["direction"] == "buy"], pal.buy, "buy"),
-            (trades[trades["direction"] == "sell"], pal.sell, "sell"),
-        ):
-            if side.empty:
-                continue
+        colors = {"buy": pal.buy, "sell": pal.sell}
+        named: set[str] = set()
+        layers = trade_tape_layers(
+            trades[trades["direction"] == "buy"],
+            trades[trades["direction"] == "sell"],
+        )
+        for side, rows in layers:
             fig.add_trace(
                 _scatter(
                     go,
-                    x=side["timestamp"],
-                    y=side["price"],
+                    x=rows["timestamp"],
+                    y=rows["price"],
                     mode="markers",
-                    marker={"size": 5, "color": color, "opacity": 0.7},
-                    name=label,
+                    marker={"size": 5, "color": colors[side], "opacity": 0.7},
+                    name=side,
+                    legendgroup=side,
+                    showlegend=side not in named,
                 )
             )
+            named.add(side)
 
     fig.update_xaxes(title_text=time_axis_label())
     fig.update_yaxes(title_text="Price")
@@ -2947,30 +3085,15 @@ def plotly_trade_tape_per_order(data: dict, *, theme: PlotTheme = DEFAULT_THEME)
             )
         )
 
-    mid_line = data.get("mid_line")
-    if mid_line is not None and not mid_line.empty:
-        # "hv" steps: the mid holds between samples (see plotly_trade_tape_aggregate).
-        fig.add_trace(
-            _scatter(
-                go,
-                x=mid_line["timestamp"],
-                y=mid_line["mid"],
-                mode="lines",
-                line={"color": pal.reference_line, "width": 1, "shape": "hv"},
-                opacity=0.8,
-                name="mid",
-                hoverinfo="skip",
-                showlegend=False,
-            )
-        )
-
-    for side, color, label in (
-        (data["lolli_buys"], pal.buy, "buy (lifts ask)"),
-        (data["lolli_sells"], pal.sell, "sell (hits bid)"),
-    ):
-        if side.empty:
-            continue
-        _plotly_lollipops(fig, go, side, color, label)
+    _plotly_tape_marks(
+        fig,
+        go,
+        data,
+        pal,
+        data["lolli_buys"],
+        data["lolli_sells"],
+        span={"width": 1.0},
+    )
 
     fig.update_xaxes(title_text=time_axis_label())
     fig.update_yaxes(title_text="Execution price")
@@ -3010,7 +3133,7 @@ def plotly_book_shape(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
         )
     fig.add_vline(x=0, line_color=pal.rule, line_width=1)
     fig.update_xaxes(
-        title_text="Distance from the touch (bps): bids left, asks right",
+        title_text=data["x_label"],
         range=list(data["x_range"]),
         tickvals=data["x_ticks"],
         ticktext=data["x_tick_labels"],
@@ -3640,6 +3763,8 @@ def plotly_kyle_lambda(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     fig.add_vline(x=0, line_color=pal.rule, line_width=0.3, opacity=0.5)
     fig.update_xaxes(title_text=size_label("Signed order flow", "buys minus sells"))
     fig.update_yaxes(title_text="Price change (quote currency)", range=data["y_range"])
+    if data.get("x_range") is not None:
+        fig.update_xaxes(range=list(data["x_range"]))
     return fig
 
 

@@ -11,6 +11,7 @@ import pytest
 from ob_analytics.protocols import Level
 from ob_analytics.visualization import _concepts, plot, prepare
 from ob_analytics.visualization._data import lollipop_marker_areas, trade_tape_layers
+from ob_analytics.visualization._data_trades import CROWDED_TAPE
 
 _FALLBACK = "rolling median of trade prices"
 
@@ -161,11 +162,38 @@ class TestSizeKey:
 
         labels = [label for label, _ in data["size_key"]]
         areas = [area for _, area in data["size_key"]]
-        assert labels == ["size 11", "size 50", "size ≥ 96"]
+        assert labels == ["size 11", "size 50", "size 100"]
         assert areas[-1] == lollipop_marker_areas(np.array(volumes)).max()
         assert areas[1] == pytest.approx(
-            lollipop_marker_areas(np.array([50.0, 95.05]), ref_quantile=1.0)[0]
+            lollipop_marker_areas(np.array(volumes))[volumes.index(50.0)]
         )
+
+    def test_the_largest_trade_is_the_largest_marker(self) -> None:
+        volumes = [float(v) for v in range(1, 100)] + [140_000.0]
+        data = prepare.trade_tape(
+            _trades(list(range(100)), [10.0] * 100, ["buy"] * 100, volumes),
+            level="L2",
+        )
+
+        areas = data["buys"].set_index("volume")["marker_area"]
+        assert areas[140_000.0] == areas.max()
+        assert areas[140_000.0] > 1.5 * areas[99.0]
+        assert data["size_key"][-1][0] == "size 140,000"
+
+    def test_a_crowded_tape_has_smaller_markers(self) -> None:
+        def largest(count: int) -> float:
+            data = prepare.trade_tape(
+                _trades(
+                    list(range(count)),
+                    [10.0 + (i % 50) for i in range(count)],
+                    ["buy", "sell"] * (count // 2),
+                ),
+                level="L2",
+            )
+            return float(data["buys"]["marker_area"].max())
+
+        assert largest(4 * CROWDED_TAPE) == pytest.approx(largest(CROWDED_TAPE) / 4)
+        assert largest(CROWDED_TAPE // 2) == largest(CROWDED_TAPE)
 
     def test_one_size_has_one_entry(self) -> None:
         data = prepare.trade_tape(
