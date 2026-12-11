@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
 
 import matplotlib
@@ -12,6 +13,7 @@ import matplotlib.colors as mcolors
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+import pytest
 
 from ob_analytics.visualization._data_common import (
     WIDE_TICK_BPS,
@@ -28,9 +30,19 @@ from ob_analytics.visualization._data_measures import (
     _flow_axis,
     _vpin_without_pauses,
 )
+from ob_analytics.visualization._data_trades import (
+    prepare_trade_tape_l2_data,
+    without_stub_quotes,
+)
+from ob_analytics.visualization._labels import plot_words, price_label
 from ob_analytics.visualization._palette import (
     SEQUENTIAL_RAMP,
     sequential_colorscale,
+)
+from ob_analytics.visualization.gallery import (
+    PREDICTION_PRICE_UNIT,
+    price_unit_of,
+    size_unit_of,
 )
 
 T0 = pd.Timestamp("2026-12-07 14:00:00", tz="UTC")
@@ -180,6 +192,13 @@ class TestALevelOnACoarsePriceGrid:
         assert np.allclose(above[5:7], 0.005)
         assert np.allclose(below[5:7], 0.004)
 
+    def test_the_first_level_of_the_coarse_grid_fills_its_grid_step(self) -> None:
+        levels = np.r_[np.arange(95, 100) / 1000, np.arange(10, 15) / 100]
+
+        _, above = _reach_of_a_coarse_level(levels, 0.001)
+
+        assert above[5] == pytest.approx(0.005)
+
     def test_a_level_never_reaches_past_half_the_way_to_the_next(self) -> None:
         levels = np.array([0.096, 0.097, 0.098, 0.099, 0.10, 0.11, 0.12, 0.13])
 
@@ -238,3 +257,80 @@ class TestEventRateAtTheEndsOfTheWindow:
 
         assert pd.Timestamp(data["times"][0]) == _at(50.0)
         assert pd.Timestamp(data["times"][-1]) == _at(130.0)
+
+
+class TestStubQuotes:
+    def _quotes(self, asks: list[float]) -> pd.DataFrame:
+        return pd.DataFrame(
+            {
+                "timestamp": [_at(i) for i in range(len(asks))],
+                "best_bid_price": 100.0,
+                "best_ask_price": asks,
+            }
+        )
+
+    def test_a_quote_far_wider_than_usual_is_left_out(self) -> None:
+        quotes = self._quotes([100.01, 100.01, 106.36, 100.02, 100.01])
+
+        kept = without_stub_quotes(quotes)
+
+        assert kept["best_ask_price"].tolist() == [100.01, 100.01, 100.02, 100.01]
+
+    def test_a_market_that_is_always_wide_keeps_its_quotes(self) -> None:
+        quotes = self._quotes([106.0, 106.5, 107.0])
+
+        assert without_stub_quotes(quotes) is quotes
+
+    def test_the_tape_holds_the_last_mid_through_a_stub_quote(self) -> None:
+        quotes = self._quotes([100.02, 100.02, 106.36, 100.02, 100.02])
+        trades = pd.DataFrame(
+            {
+                "timestamp": [_at(0.5), _at(2.5), _at(3.5)],
+                "price": [100.02, 100.02, 100.0],
+                "volume": 1.0,
+                "direction": ["buy", "buy", "sell"],
+            }
+        )
+
+        data = prepare_trade_tape_l2_data(trades, quotes)
+
+        assert data["mid_line"]["mid"].dropna().max() == pytest.approx(100.01)
+        assert data["y_range"][1] < 101
+
+
+class TestPredictionMarketWords:
+    def _run(self, venue: str | None) -> Any:
+        depth = pd.DataFrame({"timestamp": [_at(0)]})
+        if venue is not None:
+            depth["venue"] = venue
+        empty = pd.DataFrame({"timestamp": pd.DatetimeIndex([], tz="UTC")})
+        return SimpleNamespace(
+            trades=empty,
+            events=empty,
+            depth=depth,
+            _keep=lambda key, build: build(),
+        )
+
+    @pytest.mark.parametrize(
+        ("venue", "unit"), [("kalshi", "contracts"), ("polymarket", "shares")]
+    )
+    def test_a_prediction_venue_names_its_unit_and_its_price(
+        self, venue: str, unit: str
+    ) -> None:
+        run = self._run(venue)
+
+        assert size_unit_of(run) == unit
+        assert price_unit_of(run) == PREDICTION_PRICE_UNIT
+
+    @pytest.mark.parametrize("venue", ["bitstamp", None])
+    def test_any_other_run_says_nothing(self, venue: str | None) -> None:
+        run = self._run(venue)
+
+        assert size_unit_of(run) is None
+        assert price_unit_of(run) is None
+
+    def test_a_price_axis_says_what_a_price_is(self) -> None:
+        assert price_label() == "Price"
+        with plot_words(price_unit=PREDICTION_PRICE_UNIT):
+            assert price_label() == f"Price ({PREDICTION_PRICE_UNIT})"
+            assert price_label("Execution price").startswith("Execution price (0")

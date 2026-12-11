@@ -36,6 +36,7 @@ from ob_analytics.visualization._data_common import (
     resolve_level,
     seconds_label,
     wide_tick_note,
+    without_stub_quotes,
 )
 from ob_analytics.visualization._labels import (
     clock_reading,
@@ -313,8 +314,9 @@ def prepare_trade_tape_l2_data(
 
     Pass *spread* (e.g. :func:`ob_analytics.depth.get_spread`) to draw the mid
     of the book as the line, with each stem starting at the mid the trade
-    arrived into.  Without it, or when no quote of it can be read, the line is
-    a rolling median of the trade prices, which is not the mid.  The payload's
+    arrived into.  A stub quote is not read (:func:`without_stub_quotes`).
+    Without *spread*, or when no quote of it can be read, the line is a
+    rolling median of the trade prices, which is not the mid.  The payload's
     ``mid_label`` says which of the two ``mid_line`` is, and ``size_key``
     lists ``(label, marker area)`` pairs for the legend.
 
@@ -333,6 +335,8 @@ def prepare_trade_tape_l2_data(
         filtered["price"].max() if not filtered.empty else 1.0,
     )
 
+    if spread is not None:
+        spread = without_stub_quotes(spread)
     mid_at_trade = _trade_tape_mid(filtered, spread)
     tape = filtered[["timestamp", "price", "volume", "direction"]].copy()
     tape["mid"] = mid_at_trade["mid"].to_numpy()
@@ -747,6 +751,8 @@ def prepare_trade_tape_l3_data(
 
     tr = tr.reset_index(drop=True)
 
+    if spread is not None:
+        spread = without_stub_quotes(spread)
     mid_line = _trade_tape_mid(tr, spread)
     tr["mid"] = mid_line["mid"].to_numpy()
     volumes = tr["volume"]

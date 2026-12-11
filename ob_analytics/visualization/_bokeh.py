@@ -57,6 +57,7 @@ from ob_analytics.visualization._data import (
 from ob_analytics.visualization._labels import (
     format_number,
     instant_text,
+    price_label,
     size_label,
     time_axis_label,
     time_cuts_text,
@@ -615,7 +616,7 @@ def bokeh_trade_tape_aggregate(data: dict, *, theme: PlotTheme = DEFAULT_THEME) 
         theme,
         title=face_title("trade_tape"),
         x_axis_label=time_axis_label(),
-        y_axis_label="Price",
+        y_axis_label=price_label(),
     )
     _bokeh_tape_marks(fig, data, pal, data["buys"], data["sells"])
 
@@ -700,7 +701,7 @@ def bokeh_trade_tape_per_order(data: dict, *, theme: PlotTheme = DEFAULT_THEME) 
         theme,
         title=face_title("trade_tape", "maker order lifecycles"),
         x_axis_label=time_axis_label(),
-        y_axis_label="Execution price",
+        y_axis_label=price_label("Execution price"),
     )
 
     dense = data.get("dense", False)
@@ -858,7 +859,7 @@ def bokeh_volume_profile(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any
         title=title,
         x_axis_type="linear",
         x_axis_label=size_label("Volume traded"),
-        y_axis_label="Price",
+        y_axis_label=price_label(),
         x_range=Range1d(start=0, end=float(profile["volume"].max()) * 1.05),
         y_range=Range1d(start=data["y_range"][0], end=data["y_range"][1]),
     )
@@ -1179,7 +1180,7 @@ def bokeh_book_signals(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
         bpl,
         theme,
         title=face_title("book_signals"),
-        y_axis_label="Price",
+        y_axis_label=price_label(),
         height=380,
     )
     obi = _base_figure(
@@ -1710,7 +1711,7 @@ def bokeh_depth_heatmap(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
         title=face_title("depth_heatmap"),
         notice=data.get("notice") or (NO_DEPTH_NOTICE if depth.empty else None),
         x_axis_label=time_axis_label(),
-        y_axis_label="Limit price",
+        y_axis_label=price_label("Limit price"),
     )
     fig.xgrid.visible = False
     fig.ygrid.visible = False
@@ -1960,7 +1961,7 @@ def _bokeh_book_bars(
         x_axis_label=size_label(
             "Size", "per order" if per_order else "total per level"
         ),
-        y_axis_label="Price",
+        y_axis_label=price_label(),
     )
 
     thickness = data["bar_thickness"] * 0.9
@@ -2040,7 +2041,7 @@ def _bokeh_depth_curve(
         theme,
         title=face_title("depth_chart", instant_text(data["timestamp"])),
         x_axis_type="linear",
-        x_axis_label="Price",
+        x_axis_label=price_label(),
         y_axis_label=size_label("Cumulative liquidity"),
     )
 

@@ -51,6 +51,7 @@ from ob_analytics.visualization._data import (
 from ob_analytics.visualization._labels import (
     format_number,
     instant_text,
+    price_label,
     size_label,
     time_axis_label,
     time_cuts_text,
@@ -405,7 +406,7 @@ def plotly_trade_tape_aggregate(data: dict, *, theme: PlotTheme = DEFAULT_THEME)
     fig = _base_figure(go, theme, title=face_title("trade_tape"))
     _plotly_tape_marks(fig, go, data, theme.palette, data["buys"], data["sells"])
     fig.update_xaxes(title_text=time_axis_label(), type="date")
-    fig.update_yaxes(title_text="Price")
+    fig.update_yaxes(title_text=price_label())
     _apply_y_range(fig, data.get("y_range"))
     return fig
 
@@ -731,7 +732,7 @@ def plotly_depth_heatmap(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any
     _add_hidden_trades_overlay(fig, go, data.get("hidden_trades"), pal)
 
     fig.update_xaxes(title_text=time_axis_label(), showgrid=False)
-    fig.update_yaxes(title_text="Limit price", showgrid=False)
+    fig.update_yaxes(title_text=price_label("Limit price"), showgrid=False)
     fig.update_layout(legend=LEGEND_BELOW)
     _apply_y_range(fig, data.get("y_range"))
     _apply_price_ticks(fig, data["price_ticks"])
@@ -781,7 +782,9 @@ def plotly_order_activity_aggregate(
         )
     )
     fig.update_xaxes(title_text=time_axis_label())
-    fig.update_yaxes(title_text="Price", tickvals=data["price_ticks"], **PRICE_TICKS)
+    fig.update_yaxes(
+        title_text=price_label(), tickvals=data["price_ticks"], **PRICE_TICKS
+    )
     return fig
 
 
@@ -863,7 +866,7 @@ def _plotly_book_bars(
 
     fig.update_layout(barmode="overlay")
     fig.update_xaxes(title_text=_book_size_label(per_order), rangemode="tozero")
-    fig.update_yaxes(title_text="Price")
+    fig.update_yaxes(title_text=price_label())
     return fig
 
 
@@ -899,7 +902,7 @@ def _plotly_depth_curve(
             )
         )
 
-    fig.update_xaxes(title_text="Price")
+    fig.update_xaxes(title_text=price_label())
     fig.update_yaxes(title_text=size_label("Cumulative liquidity"))
     return fig
 
@@ -1335,7 +1338,7 @@ def _plotly_book_replay(
         row=1,
         col=2,
     )
-    fig.update_yaxes(title_text="Price", range=price_range, row=1, col=1)
+    fig.update_yaxes(title_text=price_label(), range=price_range, row=1, col=1)
     fig.frames = [
         go.Frame(name=label, data=traces, traces=list(range(len(traces))))
         for label, traces in zip(labels, built, strict=True)
@@ -1851,7 +1854,7 @@ def plotly_order_activity_per_order(
             font={"size": 10, "color": pal.label},
         )
     fig.update_xaxes(title_text=time_axis_label())
-    fig.update_yaxes(title_text="Limit price")
+    fig.update_yaxes(title_text=price_label("Limit price"))
     _apply_y_range(fig, data.get("y_range"))
     _apply_price_ticks(fig, data["price_ticks"])
     return fig
@@ -2219,7 +2222,7 @@ def plotly_price_view(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
             named.add(side)
 
     fig.update_xaxes(title_text=time_axis_label())
-    fig.update_yaxes(title_text="Price")
+    fig.update_yaxes(title_text=price_label())
     fig.update_layout(legend={"traceorder": "normal"})
     _apply_y_range(fig, data.get("y_range"))
     return fig
@@ -2357,7 +2360,7 @@ def plotly_l1_ticker(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
             )
         )
     fig.update_xaxes(title_text=time_axis_label())
-    fig.update_yaxes(title_text="Price")
+    fig.update_yaxes(title_text=price_label())
     y_range = data.get("y_range")
     if y_range is not None and y_range[0] < y_range[1]:
         fig.update_yaxes(range=list(y_range))
@@ -2550,7 +2553,7 @@ def plotly_book_signals(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
 
     fig.update_layout(
         xaxis={"title": {"text": time_axis_label()}, "anchor": "y2"},
-        yaxis={"title": {"text": "Price"}, "domain": [0.36, 1.0]},
+        yaxis={"title": {"text": price_label()}, "domain": [0.36, 1.0]},
         yaxis2={
             "title": {"text": "OBI"},
             "domain": [0.0, 0.3],
@@ -2666,7 +2669,7 @@ def plotly_volume_profile(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> An
         title_text=size_label("Volume traded"),
         range=[0, float(profile["volume"].max()) * 1.05],
     )
-    fig.update_yaxes(title_text="Price")
+    fig.update_yaxes(title_text=price_label())
     _apply_y_range(fig, data.get("y_range"))
     fig.update_layout(barmode="stack", bargap=0, hovermode="closest")
     return fig
@@ -3096,7 +3099,7 @@ def plotly_trade_tape_per_order(data: dict, *, theme: PlotTheme = DEFAULT_THEME)
     )
 
     fig.update_xaxes(title_text=time_axis_label())
-    fig.update_yaxes(title_text="Execution price")
+    fig.update_yaxes(title_text=price_label("Execution price"))
     _apply_y_range(fig, data.get("y_range"))
     return fig
 
@@ -3457,7 +3460,7 @@ def plotly_trade_imbalance(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> A
         # where the light secondary-axis yellow does not on white.
         fig.update_layout(
             yaxis2={
-                "title": {"text": "Price", "font": {"color": pal.price_line}},
+                "title": {"text": price_label(), "font": {"color": pal.price_line}},
                 "overlaying": "y",
                 "side": "right",
                 "tickfont": {"color": pal.price_line},
@@ -3850,7 +3853,7 @@ def plotly_hidden_executions(data: dict, *, theme: PlotTheme = DEFAULT_THEME) ->
         _add_notice(fig, data["none_text"].replace("\n", " "), pal)
 
     fig.update_xaxes(title_text=time_axis_label())
-    fig.update_yaxes(title_text="Price")
+    fig.update_yaxes(title_text=price_label())
     _apply_y_range(fig, data.get("y_range"))
     return fig
 
@@ -3894,7 +3897,7 @@ def plotly_trading_halts(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any
         _add_notice(fig, "No trading halt events (raw_event_type == 7)", pal)
 
     fig.update_xaxes(title_text=time_axis_label())
-    fig.update_yaxes(title_text="Price")
+    fig.update_yaxes(title_text=price_label())
     return fig
 
 
@@ -3998,5 +4001,5 @@ def plotly_bars(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
             range=[-1, len(bars)],
         )
     # The price axis only: update_yaxes would retitle the volume axis too.
-    fig.update_layout(yaxis_title_text="Price")
+    fig.update_layout(yaxis_title_text=price_label())
     return fig

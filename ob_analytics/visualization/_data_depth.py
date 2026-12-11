@@ -40,6 +40,7 @@ from ob_analytics.visualization._data_common import (
     iceberg_chains,
     price_y_range,
     resolve_level,
+    without_stub_quotes,
 )
 from ob_analytics.visualization._labels import (
     clock_reading,
@@ -448,8 +449,9 @@ def _reach_of_a_coarse_level(
     grid = np.ones(count, dtype=np.int64)
     even = (gap[:-1] == gap[1:]) & (units[1:-1] % gap[:-1] == 0)
     grid[1:-1][even] = gap[:-1][even]
-    joins_above = (grid[:-1] == 1) & (grid[1:] == gap) & (units[:-1] % gap == 0)
-    joins_below = (grid[1:] == 1) & (grid[:-1] == gap) & (units[1:] % gap == 0)
+    wide = gap > 1
+    joins_above = wide & (grid[:-1] == 1) & (grid[1:] == gap) & (units[:-1] % gap == 0)
+    joins_below = wide & (grid[1:] == 1) & (grid[:-1] == gap) & (units[1:] % gap == 0)
     grid[:-1][joins_above] = gap[joins_above]
     grid[1:][joins_below] = gap[joins_below]
     grid[grid > COARSE_LEVEL_MAX_STEPS] = 1
@@ -594,7 +596,8 @@ def prepare_depth_heatmap_data(
             spread = spread[
                 (spread["timestamp"] >= start_time) & (spread["timestamp"] <= end_time)
             ]
-        spread = readable_quotes(spread).sort_values("timestamp", kind="stable")
+        spread = without_stub_quotes(readable_quotes(spread))
+        spread = spread.sort_values("timestamp", kind="stable")
         spread = held_until(spread, end_time)
         if show_mp and {"best_bid_price", "best_ask_price"} <= set(spread.columns):
             spread = spread.assign(

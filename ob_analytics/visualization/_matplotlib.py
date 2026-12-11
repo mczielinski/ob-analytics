@@ -68,6 +68,7 @@ from ob_analytics.visualization._labels import (
     format_number,
     format_tick,
     instant_text,
+    price_label,
     size_label,
     tick_decimals,
     time_axis_label,
@@ -332,6 +333,7 @@ def _cut_time_axes(axes: Iterable[Axes]) -> None:
         placed = axis.get_major_locator()
         if isinstance(placed, _CutDateLocator):
             _mark_cuts(ax, placed._cut.cuts)
+            _name_cuts(ax)
             continue
         if not isinstance(axis.get_major_formatter(), mdates.ConciseDateFormatter):
             continue
@@ -353,9 +355,29 @@ def _cut_time_axes(axes: Iterable[Axes]) -> None:
         axis.set_minor_locator(mticker.NullLocator())
         ax.set_xlim(limits)
         _mark_cuts(ax, inside)
-        note = time_cuts_text()
-        if ax.get_xlabel() and note:
-            ax.set_xlabel(f"{ax.get_xlabel()}; {note}")
+        _name_cuts(ax)
+
+
+CUT_NOTE_ROOM = 0.7
+"""The share of an axis's width its label may take with the cut note on one line."""
+
+
+def _name_cuts(ax: Axes) -> None:
+    """Add what the time axis of *ax* leaves out to its label.
+
+    The note goes after the label on the same line.  On a narrow plot that
+    line would run into the date at the end of the axis, so there the note
+    goes on a line of its own.  An axis with no label, or one that has the
+    note already, is left as it is.
+    """
+    label, note = ax.get_xlabel(), time_cuts_text()
+    if not label or not note or note in label:
+        return
+    fig = cast(Figure, ax.get_figure())
+    drawn = ax.set_xlabel(f"{label}; {note}")
+    width = drawn.get_window_extent(cast(Any, fig.canvas).get_renderer()).width
+    if width > CUT_NOTE_ROOM * ax.bbox.width:
+        ax.set_xlabel(f"{label}\n{note}")
 
 
 def _mark_cuts(ax: Axes, cuts: np.ndarray) -> None:
@@ -508,24 +530,39 @@ def mpl_trade_tape_aggregate(
 
     ax.set_title(face_title("trade_tape"))
     ax.set_xlabel(time_axis_label())
-    ax.set_ylabel("Price")
+    ax.set_ylabel(price_label())
     y_range = data.get("y_range")
     if y_range is not None:
         ax.set_ylim(y_range)
     format_time_axis(ax)
     ax.grid(True)
     if handles:
-        ax.legend(
-            handles=handles,
-            loc="upper center",
-            bbox_to_anchor=(0.5, -0.2),
-            ncol=len(handles),
-            columnspacing=1.2,
-            handletextpad=0.4,
-        )
+        _legend_below(ax, handles)
     if own_figure:
         fig.tight_layout()
     return fig
+
+
+def _legend_below(ax: Axes, handles: list[Any]) -> None:
+    """Put a legend of *handles* under *ax*, in as few rows as fit the figure.
+
+    The legend is one row when the row is no wider than the figure.  With
+    large text it is not, and a legend wider than its figure leaves the
+    layout no room for the axes, so the entries go on more rows.
+    """
+    fig = cast(Figure, ax.get_figure())
+    renderer = cast(Any, fig.canvas).get_renderer()
+    for columns in range(len(handles), 0, -1):
+        legend = ax.legend(
+            handles=handles,
+            loc="upper center",
+            bbox_to_anchor=(0.5, -0.2),
+            ncol=columns,
+            columnspacing=1.2,
+            handletextpad=0.4,
+        )
+        if legend.get_window_extent(renderer).width <= fig.bbox.width:
+            return
 
 
 # Hidden-liquidity overlay (#272): iceberg refills + trades against hidden
@@ -913,7 +950,7 @@ def mpl_depth_heatmap(
     format_time_axis(ax)
 
     ax.set_xlabel(time_axis_label())
-    ax.set_ylabel("Limit price")
+    ax.set_ylabel(price_label("Limit price"))
     notice = data.get("notice") or (NO_DEPTH_NOTICE if depth.empty else None)
     _set_title(ax, face_title("depth_heatmap"), notice, pal)
 
@@ -978,7 +1015,7 @@ def mpl_order_activity_aggregate(
     cbar.set_label("Changes per cell")
     format_time_axis(ax)
     ax.set_xlabel(time_axis_label())
-    ax.set_ylabel("Price")
+    ax.set_ylabel(price_label())
     ax.set_yticks(data["price_ticks"])
     _set_title(ax, title, f"{data['n_changes']:,} size changes to price levels", pal)
     if own_figure:
@@ -1038,7 +1075,7 @@ def _mpl_book_bars(
 
     ax.set_title(face_title("book_snapshot", instant_text(data["timestamp"])))
     ax.set_xlabel(size_label("Size", "per order" if per_order else "total per level"))
-    ax.set_ylabel("Price")
+    ax.set_ylabel(price_label())
     ax.set_xlim(left=0)
     if not (bids.empty and asks.empty):
         ax.legend(loc="best")
@@ -1098,7 +1135,7 @@ def _mpl_depth_curve(
             ax.scatter(s["price"], s["liquidity"], s=18, color=color, zorder=3)
 
     ax.set_title(face_title("depth_chart", instant_text(data["timestamp"])))
-    ax.set_xlabel("Price")
+    ax.set_xlabel(price_label())
     ax.set_ylabel(size_label("Cumulative liquidity"))
     ax.legend(loc="upper center")
     if own_figure:
@@ -1279,7 +1316,7 @@ def mpl_order_activity_per_order(
         ax.set_yticks(price_ticks)
 
     ax.set_xlabel(time_axis_label())
-    ax.set_ylabel("Limit price")
+    ax.set_ylabel(price_label("Limit price"))
     ax.set_title(face_title("order_activity", "order lifecycles, place to outcome"))
 
     shown_of = data.get("shown_of")
@@ -1604,7 +1641,7 @@ def mpl_price_view(
     if y_range is not None:
         ax.set_ylim(y_range)
     ax.set_xlabel(time_axis_label())
-    ax.set_ylabel("Price")
+    ax.set_ylabel(price_label())
     ax.set_title(face_title("price_view"))
     ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1.0), borderaxespad=0.0)
     if own_figure:
@@ -1763,7 +1800,7 @@ def mpl_l1_ticker(
     )
     format_time_axis(ax)
     ax.set_xlabel(time_axis_label())
-    ax.set_ylabel("Price")
+    ax.set_ylabel(price_label())
     _set_title(
         ax,
         face_title("l1_ticker"),
@@ -1917,7 +1954,7 @@ def mpl_book_signals(
     ax.tick_params(axis="x", labelbottom=False)
     format_time_axis(obi_ax)
     obi_ax.set_xlabel(time_axis_label())
-    ax.set_ylabel("Price")
+    ax.set_ylabel(price_label())
     ax.set_title(face_title("book_signals"))
 
     outside = {
@@ -2024,7 +2061,7 @@ def mpl_volume_profile(
     ax.set_xlim(0, float(profile["volume"].max()) * 1.05)
     ax.ticklabel_format(axis="y", style="plain", useOffset=False)
     ax.set_xlabel(size_label("Volume traded"))
-    ax.set_ylabel("Price")
+    ax.set_ylabel(price_label())
     ax.set_title(title)
     ax.legend(loc="upper right")
     if own_figure:
@@ -2473,7 +2510,7 @@ def mpl_trade_tape_per_order(
     if y_range is not None:
         ax.set_ylim(y_range)
     ax.set_xlabel(time_axis_label())
-    ax.set_ylabel("Execution price")
+    ax.set_ylabel(price_label("Execution price"))
     ax.set_title(face_title("trade_tape", "maker order lifecycles"))
     if handles:
         ax.legend(
@@ -2929,7 +2966,7 @@ def mpl_trade_imbalance(
             alpha=0.8,
             label="Price",
         )
-        ax2.set_ylabel("Price", color=pal.price_line)
+        ax2.set_ylabel(price_label(), color=pal.price_line)
         ax2.tick_params(axis="y", labelcolor=pal.price_line)
         handles, labels = [*handles, price], [*labels, "Price"]
     legend_ax.legend(handles, labels, loc="upper left", fontsize=9)
@@ -3145,7 +3182,7 @@ def mpl_hidden_executions(
         _draw_notice(ax, data["none_text"], pal)
 
     ax.set_xlabel(time_axis_label())
-    ax.set_ylabel("Price")
+    ax.set_ylabel(price_label())
     format_time_axis(ax)
     y_range = data.get("y_range")
     if y_range is not None:
@@ -3215,7 +3252,7 @@ def mpl_trading_halts(
         )
 
     ax.set_xlabel(time_axis_label())
-    ax.set_ylabel("Price")
+    ax.set_ylabel(price_label())
     format_time_axis(ax)
     ax.legend(loc="upper left")
     if own_figure:
@@ -3292,7 +3329,7 @@ def mpl_bars(
         linewidth=0.8,
     )
 
-    ax.set_ylabel("Price")
+    ax.set_ylabel(price_label())
     if data.get("price_range") is not None:
         ax.set_ylim(data["price_range"])
     label = data.get("label", "")

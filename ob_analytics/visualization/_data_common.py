@@ -15,6 +15,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from ob_analytics.depth import _readable_mid
 from ob_analytics.exceptions import ConfigError
 from ob_analytics.protocols import Level
 from ob_analytics.visualization import _levels
@@ -180,6 +181,33 @@ def blank_off_axis(
     if not outside.any():
         return line
     return line.assign(**{column: value.where(~outside)})
+
+
+STUB_QUOTE_SPREADS = 30.0
+"""A quote this many times wider than the run's usual spread is a stub quote."""
+
+
+def without_stub_quotes(spread: pd.DataFrame) -> pd.DataFrame:
+    """*spread* without the quotes far wider than the run's usual one.
+
+    A market maker that does not want to trade, as before a market opens,
+    can leave a quote dollars wide.  Its mid is not a price anything trades
+    near, and a line through it is a spike the height of the plot.  A quote
+    more than :data:`STUB_QUOTE_SPREADS` times as wide as the median spread
+    of the frame's readable quotes is left out, so a reader of the frame
+    holds the last mid before it.  A frame with no ``best_bid_price`` and
+    ``best_ask_price``, or with no spread above zero, is returned as it is.
+    """
+    if spread.empty or not {"best_bid_price", "best_ask_price"} <= set(spread.columns):
+        return spread
+    width = (spread["best_ask_price"] - spread["best_bid_price"]).where(
+        np.isfinite(_readable_mid(spread))
+    )
+    usual = width[width > 0].median()
+    if not usual > 0:
+        return spread
+    stub = width > STUB_QUOTE_SPREADS * usual
+    return spread[~stub] if stub.any() else spread
 
 
 def mpl_marker_area_to_plotly_size(area: np.ndarray) -> np.ndarray:

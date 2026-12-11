@@ -44,7 +44,7 @@ from ob_analytics.flow_toxicity import TRADE_IMBALANCE_WINDOWS
 from ob_analytics.pipeline import PipelineResult
 from ob_analytics.protocols import Level
 from ob_analytics.quality import DataQualitySummary
-from ob_analytics.schemas import SYMBOL_COLUMN
+from ob_analytics.schemas import SYMBOL_COLUMN, VENUE_COLUMN
 from ob_analytics.visualization import (
     PlotTheme,
     _check_ax,
@@ -157,8 +157,10 @@ class GalleryModel:
     ``size_unit`` is the name of the instrument's unit, such as ``"BTC"`` or
     ``"shares"``, or ``None`` when it is not known: the size axes then read
     "instrument units".  ``time_cuts`` are the spans of time the run has
-    no data in (:func:`time_cuts_of`), which a time axis leaves out.  Set any
-    of them before the gallery is drawn to change it.
+    no data in (:func:`time_cuts_of`), which a time axis leaves out.
+    ``price_unit`` says what a price is on the run's market
+    (:func:`price_unit_of`), or is ``None`` when the price axes read only
+    "Price".  Set any of them before the gallery is drawn to change it.
     """
 
     concepts: list[PlotConcept]
@@ -166,6 +168,7 @@ class GalleryModel:
     session_tz: str | None = None
     size_unit: str | None = None
     time_cuts: tuple[tuple[pd.Timestamp, pd.Timestamp], ...] = ()
+    price_unit: str | None = None
 
 
 def _zoom_window(
@@ -486,6 +489,7 @@ def build_gallery_model(result: PipelineResult) -> GalleryModel:
         session_tz=result.session_tz,
         size_unit=size_unit_of(result),
         time_cuts=time_cuts_of(result),
+        price_unit=price_unit_of(result),
     )
 
 
@@ -521,13 +525,50 @@ def size_unit_of(result: PipelineResult) -> str | None:
 
     A run whose rows are tagged with one ``symbol`` written as a pair with a
     slash, such as ``"BTC/USD"``, trades its base asset: the unit is
-    ``"BTC"``.  Any other run gives ``None``: a symbol such as ``"AAPL"``,
+    ``"BTC"``.  A run whose rows are tagged with one prediction-market
+    ``venue`` trades what that venue calls its unit: ``"contracts"`` on
+    Kalshi and ``"shares"`` on Polymarket.  Any other run gives ``None``: a symbol such as ``"AAPL"``,
     ``"BTC-PERPETUAL"`` or ``"BTC/USD:USD"`` does not say whether the sizes
     are shares, coins or contracts, and a run with no ``symbol`` column says
     nothing.  Pass ``size_unit`` to
     :func:`plot_result` or :func:`generate_gallery` to name the unit yourself.
     """
-    return result._keep("size_unit", lambda: _pair_base(result))
+    return result._keep(
+        "size_unit",
+        lambda: _pair_base(result) or _prediction_words(result)[0],
+    )
+
+
+PREDICTION_PRICE_UNIT = "0 to 1; pays 1 if the outcome happens"
+"""What a price is on a prediction market."""
+
+PREDICTION_SIZE_UNITS = {"kalshi": "contracts", "polymarket": "shares"}
+"""The name each prediction-market venue gives the unit it trades."""
+
+
+def price_unit_of(result: PipelineResult) -> str | None:
+    """What a price of *result* is, when the run records its venue.
+
+    A run whose rows are tagged with one prediction-market ``venue``
+    (:data:`PREDICTION_SIZE_UNITS`) has prices from 0 to 1: the price of a
+    contract that pays 1 if its outcome happens, so the price is also the
+    market's probability of the outcome.  Its price axes say so
+    (:data:`PREDICTION_PRICE_UNIT`).  Any other run gives ``None`` and its
+    price axes read "Price".  Pass ``price_unit`` to :func:`plot_result` or
+    :func:`generate_gallery` to say what a price is yourself.
+    """
+    return result._keep("price_unit", lambda: _prediction_words(result)[1])
+
+
+def _prediction_words(result: PipelineResult) -> tuple[str | None, str | None]:
+    venues: set[str] = set()
+    for frame in (result.trades, result.events, result.depth):
+        if VENUE_COLUMN in frame.columns:
+            venues.update(str(v).lower() for v in frame[VENUE_COLUMN].dropna().unique())
+    if len(venues) != 1:
+        return None, None
+    unit = PREDICTION_SIZE_UNITS.get(next(iter(venues)))
+    return unit, PREDICTION_PRICE_UNIT if unit else None
 
 
 def _pair_base(result: PipelineResult) -> str | None:
@@ -622,6 +663,7 @@ def plot_result(
     ax: Axes | None = None,
     theme: PlotTheme | None = None,
     size_unit: str | None = None,
+    price_unit: str | None = None,
     **overrides: Any,
 ) -> Any:
     """Render one plot *concept* straight from a :class:`PipelineResult`.
@@ -661,6 +703,10 @@ def plot_result(
         axes.  Left out, it is read from the run when the run records it
         (:func:`size_unit_of`), and the axes read "instrument units" when it
         does not.
+    price_unit : str, optional
+        What a price is on this market, for the price axes.  Left out, it is
+        read from the run when the run records it (:func:`price_unit_of`),
+        and the axes read "Price" when it does not.
     **overrides
         Extra keyword arguments merged over the prepare call (e.g.
         ``col_bias=0.1`` for the depth heatmap).  For a metric, each goes to
@@ -689,6 +735,7 @@ def plot_result(
         result.session_tz,
         size_unit or size_unit_of(result),
         time_cuts_of(result) if cuts is None else cuts,
+        price_unit or price_unit_of(result),
     ):
         return _plot_result(
             result, concept, level, backend=backend, ax=ax, theme=theme, **overrides
@@ -1115,6 +1162,7 @@ def generate_gallery(
     backends: list[str] | None = None,
     title: str = "ob-analytics Plot Gallery",
     size_unit: str | None = None,
+    price_unit: str | None = None,
 ) -> Path:
     """Render a gallery view and write a standalone HTML page.
 
@@ -1149,6 +1197,9 @@ def generate_gallery(
         axes.  Left out, the model's ``size_unit`` is used, which
         :func:`build_gallery_model` reads from the run when the run records
         it; the axes read "instrument units" when it does not.
+    price_unit : str, optional
+        What a price is on this market, for the price axes.  Left out, the
+        model's ``price_unit`` is used (:func:`price_unit_of`).
 
     Returns
     -------
@@ -1232,7 +1283,10 @@ def generate_gallery(
                 (out / panel.backend).mkdir(parents=True, exist_ok=True)
                 rendered_dirs.add(panel.backend)
             with plot_words(
-                model.session_tz, size_unit or model.size_unit, model.time_cuts
+                model.session_tz,
+                size_unit or model.size_unit,
+                model.time_cuts,
+                price_unit or model.price_unit,
             ):
                 panel.rendered = _render_and_save(panel, out, plt, prepared)
         for extra in (_payload_note(prepared), _thinned_note(prepared)):

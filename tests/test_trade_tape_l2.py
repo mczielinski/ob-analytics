@@ -291,3 +291,26 @@ def test_the_size_key_grows_with_the_volume(backend: str) -> None:
 
     assert len(sizes) == 3
     assert sizes == sorted(set(sizes))
+
+
+def test_the_legend_takes_more_rows_when_one_is_wider_than_the_figure(
+    one_tick_market,
+) -> None:
+    import warnings
+
+    import matplotlib.pyplot as plt
+
+    from ob_analytics.visualization import PlotTheme
+
+    data = prepare.trade_tape(**one_tick_market, level="L2")
+    large = PlotTheme(style="whitegrid", context="talk", font_scale=1.1)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        figure = plot("trade_tape", "L2", theme=large, **data)
+    (ax,) = figure.axes
+    legend = ax.get_legend()
+    renderer = figure.canvas.get_renderer()
+
+    assert legend.get_window_extent(renderer).width <= ax.bbox.width
+    plt.close(figure)

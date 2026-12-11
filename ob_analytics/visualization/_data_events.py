@@ -29,7 +29,7 @@ from ob_analytics.visualization._data_common import (
     _price_tick,
     resolve_level,
 )
-from ob_analytics.visualization._labels import size_label
+from ob_analytics.visualization._labels import price_label, size_label
 from ob_analytics.visualization._thinning import (
     SERIES_BINS,
     thin_frame,
@@ -45,8 +45,10 @@ def events_histogram_title(val: str, detail: str = "") -> str:
 
 
 def events_histogram_label(val: str) -> str:
-    """The x label of the events histogram of *val*; a volume names its unit."""
-    return size_label("Volume") if val == "volume" else val.capitalize()
+    """The x label of the events histogram of *val*, with the unit of a volume or a price."""
+    if val == "volume":
+        return size_label("Volume")
+    return price_label() if val == "price" else val.capitalize()
 
 
 def histogram_edges(

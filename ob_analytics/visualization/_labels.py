@@ -68,11 +68,16 @@ class PlotWords:
         time before each span and the first one after it.  A time axis
         leaves them out.  Empty when the run has none, or they are not
         known.
+    price_unit : str
+        What a price is on this market, such as ``"0 to 1; pays 1 if the
+        outcome happens"`` on a prediction market.  Empty when it is not
+        known: a price axis then reads ``Price``.
     """
 
     time_zone: str = TIME_ZONE
     size_unit: str = SIZE_UNIT
     time_cuts: tuple[tuple[pd.Timestamp, pd.Timestamp], ...] = ()
+    price_unit: str = ""
 
 
 _DEFAULT_WORDS = PlotWords()
@@ -85,11 +90,13 @@ def plot_words(
     session_tz: str | None = None,
     size_unit: str | None = None,
     time_cuts: Iterable[tuple[Any, Any]] | None = None,
+    price_unit: str | None = None,
 ) -> Generator[PlotWords]:
-    """Set the zone, the unit and the time cuts of the plots drawn inside the block.
+    """Set the zone, the units and the time cuts of the plots drawn inside the block.
 
     A value left as ``None`` keeps what an enclosing block set, or the
-    default (UTC, :data:`SIZE_UNIT`, no cuts) when there is none.  An empty
+    default (UTC, :data:`SIZE_UNIT`, no cuts, no price unit) when there is
+    none.  An empty
     *time_cuts* takes the cuts away.  The words go back to what they were
     when the block ends.
     """
@@ -100,7 +107,10 @@ def plot_words(
         else tuple((pd.Timestamp(a), pd.Timestamp(b)) for a, b in time_cuts)
     )
     words = PlotWords(
-        session_tz or current.time_zone, size_unit or current.size_unit, cuts
+        session_tz or current.time_zone,
+        size_unit or current.size_unit,
+        cuts,
+        price_unit or current.price_unit,
     )
     token = _WORDS.set(words)
     try:
@@ -149,6 +159,17 @@ def time_cuts_text() -> str:
     start, end = cuts[0]
     fmt = "%H:%M" if end - start < pd.Timedelta(days=1) else "%b %d %H:%M"
     return f"no data from {start:{fmt}} to {end:{fmt}}, left out"
+
+
+def price_label(what: str = "Price") -> str:
+    """The label of a price axis: *what* it shows, then what a price is.
+
+    ``Price`` on most markets.  Inside ``plot_words(price_unit="0 to 1; pays
+    1 if the outcome happens")`` it reads ``Price (0 to 1; pays 1 if the
+    outcome happens)``.
+    """
+    unit = _WORDS.get().price_unit
+    return f"{what} ({unit})" if unit else what
 
 
 def time_axis_label() -> str:
