@@ -12,6 +12,7 @@ reads its colours from ``theme.palette``.
 from __future__ import annotations
 
 import functools
+import math
 import textwrap
 import weakref
 from collections.abc import Callable, Iterable
@@ -1367,6 +1368,11 @@ def mpl_order_activity_per_order(
     return fig
 
 
+QUEUE_LABEL_DECADES = 0.5
+"""Two count labels of one rank this many decades apart or less would overlap;
+the second is written a line higher."""
+
+
 @renders("queue_position", L3)
 @_themed
 def mpl_queue_position_per_order(
@@ -1388,6 +1394,7 @@ def mpl_queue_position_per_order(
         return fig
     colors = {"filled": pal.filled, "cancelled": pal.cancelled}
     boxes, dots = data["boxes"], data["dots"]
+    labelled: dict[float, float] = {}
     for fate, color in colors.items():
         box = boxes[boxes["fate"] == fate]
         dot = dots[dots["fate"] == fate]
@@ -1412,11 +1419,20 @@ def mpl_queue_position_per_order(
             color=color,
             linewidth=2,
         )
-        for xi, top, n in zip(x, box["p90"], box["n_orders"], strict=True):
+        ranks = box["rank_group"].to_numpy(dtype=float)
+        for xi, rank, top, n in zip(x, ranks, box["p90"], box["n_orders"], strict=True):
+            beside = labelled.get(rank)
+            close = (
+                beside is not None
+                and beside > 0
+                and top > 0
+                and abs(math.log10(top / beside)) < QUEUE_LABEL_DECADES
+            )
+            labelled[rank] = top
             ax.annotate(
                 f"{n:,}",
                 (xi, top),
-                xytext=(0, 3),
+                xytext=(0, 13 if close else 3),
                 textcoords="offset points",
                 ha="center",
                 va="bottom",
@@ -2616,7 +2632,7 @@ def mpl_depth_bands(
 
     # The legend lists the payload's choice of bands, not one entry per band.
     # Hue = side, luminance = distance from the best price.
-    ax.legend(
+    legend = ax.legend(
         handles=[
             Patch(facecolor=colors[label], label=label)
             for label, _ in data["legend_entries"]
@@ -2627,8 +2643,9 @@ def mpl_depth_bands(
         ncol=1,
         borderaxespad=0.0,
     )
+    legend.set_in_layout(False)
     if own_figure:
-        _TIGHT_RECT[fig] = (0.0, 0.0, 0.85, 1.0)
+        _TIGHT_RECT[fig] = (0.0, 0.0, 0.76, 1.0)
         fig.tight_layout(rect=_TIGHT_RECT[fig])
     return fig
 
@@ -2969,7 +2986,14 @@ def mpl_trade_imbalance(
         ax2.set_ylabel(price_label(), color=pal.price_line)
         ax2.tick_params(axis="y", labelcolor=pal.price_line)
         handles, labels = [*handles, price], [*labels, "Price"]
-    legend_ax.legend(handles, labels, loc="upper left", fontsize=9)
+    legend_ax.legend(
+        handles,
+        labels,
+        loc="upper center",
+        bbox_to_anchor=(0.5, -0.2),
+        ncol=len(handles),
+        fontsize=9,
+    )
 
     if own_figure:
         fig.tight_layout()

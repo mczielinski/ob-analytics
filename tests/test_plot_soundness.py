@@ -26,6 +26,7 @@ from ob_analytics.visualization._data_depth import (
     DEPTH_COLORMAP,
     _reach_of_a_coarse_level,
 )
+from ob_analytics.visualization._data_events import _rate_text, _share_text
 from ob_analytics.visualization._data_measures import (
     _flow_axis,
     _vpin_without_pauses,
@@ -334,3 +335,24 @@ class TestPredictionMarketWords:
         with plot_words(price_unit=PREDICTION_PRICE_UNIT):
             assert price_label() == f"Price ({PREDICTION_PRICE_UNIT})"
             assert price_label("Execution price").startswith("Execution price (0")
+
+
+class TestSmallTexts:
+    def test_a_share_that_rounds_to_zero_says_under_a_tenth(self) -> None:
+        assert _share_text(0.004) == "under 0.1%"
+        assert _share_text(0.0) == "under 0.1%"
+        assert _share_text(1.26) == "1.3%"
+
+    def test_a_rate_under_ten_keeps_two_figures(self) -> None:
+        assert _rate_text(0.43) == "0.43"
+        assert _rate_text(414.2) == "414"
+        assert _rate_text(0.0) == "0"
+
+    def test_a_bitstamp_symbol_names_its_base(self) -> None:
+        events = pd.DataFrame({"venue": ["bitstamp"], "symbol": ["btcusd"]})
+        empty = pd.DataFrame({"timestamp": []})
+        run: Any = SimpleNamespace(
+            trades=empty, events=events, depth=empty, _keep=lambda key, build: build()
+        )
+
+        assert size_unit_of(run) == "BTC"

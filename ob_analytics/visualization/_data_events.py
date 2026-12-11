@@ -36,6 +36,20 @@ from ob_analytics.visualization._thinning import (
 )
 
 
+def _share_text(percent: float) -> str:
+    """The share of the time something happened: *percent* to one decimal.
+
+    A share that rounds to zero reads ``under 0.1%``, because the caller
+    writes it only when the thing happened at least once.
+    """
+    return "under 0.1%" if percent < 0.05 else f"{percent:.1f}%"
+
+
+def _rate_text(rate: float) -> str:
+    """*rate* as a whole number, or to two figures when it is under 10."""
+    return f"{rate:,.0f}" if rate >= 10 or rate == 0 else f"{rate:.2g}"
+
+
 def events_histogram_title(val: str, detail: str = "") -> str:
     """The title of the events histogram of *val*, ``"price"`` or ``"volume"``."""
     from ob_analytics.visualization._concepts import face_title
@@ -211,8 +225,8 @@ def _event_rate_payload(
         y_range=(0.0, peak * 1.08 if peak > 0 else 1.0),
         notice=(
             f"{len(win):,} {what}, counted per {_duration_text(step)}. "
-            f"Median {float(np.median(bottom)):,.0f} a second; busiest "
-            f"{peak:,.0f}.{left_out}"
+            f"Median {_rate_text(float(np.median(bottom)))} a second; busiest "
+            f"{_rate_text(peak)}.{left_out}"
         ),
     )
     return payload
@@ -843,7 +857,7 @@ def prepare_data_quality_data(
 
     s, e = _in_window(crossed["start"], crossed["end"], lo, hi)
     crossed_detail = (
-        f"{summary.crossed_pct:.1f}% of the time, "
+        f"{_share_text(summary.crossed_pct)} of the time, "
         f"{_plural(summary.crossed_episodes, 'episode')}"
         if summary.crossed_episodes
         else "never crossed"

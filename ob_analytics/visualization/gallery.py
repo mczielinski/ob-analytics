@@ -495,6 +495,9 @@ def build_gallery_model(result: PipelineResult) -> GalleryModel:
 
 _PAIR = re.compile(r"^([A-Za-z0-9]+)/[A-Za-z]+$")
 
+_BITSTAMP_PAIR = re.compile(r"^([a-z0-9]+?)(usdt|usdc|usd|eur|gbp|btc|eth|pax)$")
+"""A Bitstamp pair as the venue writes it, such as ``btcusd``: base, then quote."""
+
 
 def time_cuts_of(
     result: PipelineResult,
@@ -525,7 +528,8 @@ def size_unit_of(result: PipelineResult) -> str | None:
 
     A run whose rows are tagged with one ``symbol`` written as a pair with a
     slash, such as ``"BTC/USD"``, trades its base asset: the unit is
-    ``"BTC"``.  A run whose rows are tagged with one prediction-market
+    ``"BTC"``.  So does a Bitstamp run whose symbol is written the venue's
+    way, such as ``"btcusd"``.  A run whose rows are tagged with one prediction-market
     ``venue`` trades what that venue calls its unit: ``"contracts"`` on
     Kalshi and ``"shares"`` on Polymarket.  Any other run gives ``None``: a symbol such as ``"AAPL"``,
     ``"BTC-PERPETUAL"`` or ``"BTC/USD:USD"`` does not say whether the sizes
@@ -561,10 +565,7 @@ def price_unit_of(result: PipelineResult) -> str | None:
 
 
 def _prediction_words(result: PipelineResult) -> tuple[str | None, str | None]:
-    venues: set[str] = set()
-    for frame in (result.trades, result.events, result.depth):
-        if VENUE_COLUMN in frame.columns:
-            venues.update(str(v).lower() for v in frame[VENUE_COLUMN].dropna().unique())
+    venues = _venues(result)
     if len(venues) != 1:
         return None, None
     unit = PREDICTION_SIZE_UNITS.get(next(iter(venues)))
@@ -578,8 +579,19 @@ def _pair_base(result: PipelineResult) -> str | None:
             symbols.update(str(s) for s in frame[SYMBOL_COLUMN].dropna().unique())
     if len(symbols) != 1:
         return None
-    pair = _PAIR.match(next(iter(symbols)))
+    symbol = next(iter(symbols))
+    pair = _PAIR.match(symbol)
+    if pair is None and _venues(result) == {"bitstamp"}:
+        pair = _BITSTAMP_PAIR.match(symbol)
     return pair.group(1).upper() if pair else None
+
+
+def _venues(result: PipelineResult) -> set[str]:
+    venues: set[str] = set()
+    for frame in (result.trades, result.events, result.depth):
+        if VENUE_COLUMN in frame.columns:
+            venues.update(str(v).lower() for v in frame[VENUE_COLUMN].dropna().unique())
+    return venues
 
 
 def _scene(raw_result: PipelineResult) -> _concepts.Scene:
