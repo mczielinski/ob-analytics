@@ -131,12 +131,20 @@ def book_mid(bids: pd.DataFrame, asks: pd.DataFrame) -> float | None:
     return None if math.isnan(mid) else mid
 
 
-def book_bar_thickness(*sides: pd.DataFrame) -> float:
-    """Smallest positive gap between distinct prices across *sides*.
+BOOK_BARS_PER_AXIS = 160
+"""The most bars of the ladder that fit its price axis one above another: a
+bar is never thinner than the price range over this."""
 
-    The ``book_snapshot`` payload's ``bar_thickness`` (price units), which
-    every backend draws the ladder's bars from; windowing to the touch keeps this gap roughly the tick
-    size, so bars stay tall and contiguous.
+
+def book_bar_thickness(*sides: pd.DataFrame) -> float:
+    """The thickness of the ladder's bars, in price units.
+
+    The ``book_snapshot`` payload's ``bar_thickness``, which every backend
+    draws the ladder's bars from.  It is the smallest positive gap between
+    distinct prices across *sides*, so the bars of neighbouring ticks touch
+    and do not overlap.  Where the prices are far apart next to that gap, a
+    bar that thin cannot be seen, so the thickness is no less than the price
+    range over :data:`BOOK_BARS_PER_AXIS`.
     """
     arrays = [s["price"].to_numpy() for s in sides if not s.empty]
     if not arrays:
@@ -144,7 +152,10 @@ def book_bar_thickness(*sides: pd.DataFrame) -> float:
     uniq = np.unique(np.concatenate(arrays))
     diffs = np.diff(uniq)
     diffs = diffs[diffs > 0]
-    return float(np.min(diffs)) if diffs.size else 1.0
+    if not diffs.size:
+        return 1.0
+    span = float(uniq[-1] - uniq[0])
+    return max(float(np.min(diffs)), span / BOOK_BARS_PER_AXIS)
 
 
 def check_book_payload_level(data: dict[str, Any], *, per_order: bool) -> None:

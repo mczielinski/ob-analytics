@@ -231,10 +231,10 @@ class TestFacesKeepTheLargestPoints:
         assert bins["n_orders"].sum() > 100_000
 
     def test_queue_position(self, bundled_sample_result) -> None:
-        """The sample's 80,000 queued orders make at most twenty boxes."""
+        """The sample's orders that waited at the touch make at most twenty boxes."""
         data = prepare_queue_position_data(bundled_sample_result.events)
         assert len(data["boxes"]) <= 20
-        assert data["boxes"]["n_orders"].sum() + len(data["dots"]) > 50_000
+        assert data["boxes"]["n_orders"].sum() + len(data["dots"]) > 20_000
 
 
 class TestDepthRaster:

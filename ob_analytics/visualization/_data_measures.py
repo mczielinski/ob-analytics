@@ -40,6 +40,7 @@ from ob_analytics.visualization._data_common import (
 from ob_analytics.visualization._labels import (
     clock_reading,
     format_number,
+    price_label,
     time_zone,
 )
 from ob_analytics.visualization._thinning import (
@@ -470,7 +471,7 @@ def prepare_amihud_data(
         amihud_df,
         "amihud",
         title="Amihud Illiquidity",
-        ylabel="|return| per unit of turnover",
+        ylabel="|return| per unit of turnover (price times size)",
     )
 
 
@@ -495,7 +496,7 @@ def prepare_roll_spread_data(
         roll_df,
         "roll_spread",
         title="Roll Spread",
-        ylabel="Implied spread (quote currency)",
+        ylabel=price_label("Implied spread", "quote currency"),
     )
     autocorrelation = roll_df["autocorrelation"].dropna()
     if not autocorrelation.empty:

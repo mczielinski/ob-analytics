@@ -2275,7 +2275,7 @@ def plotly_spread(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
         )
     )
     fig.update_xaxes(title_text=time_axis_label())
-    fig.update_yaxes(title_text="Spread (quote currency)")
+    fig.update_yaxes(title_text=price_label("Spread", "quote currency"))
     _apply_y_range(fig, data.get("y_range"))
     return fig
 
@@ -2666,7 +2666,7 @@ def plotly_volume_profile(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> An
             )
         )
     fig.update_xaxes(
-        title_text=size_label("Volume traded"),
+        title_text=data.get("x_label") or size_label("Volume traded"),
         range=[0, float(profile["volume"].max()) * 1.05],
     )
     fig.update_yaxes(title_text=price_label())
@@ -2700,6 +2700,7 @@ def plotly_cumulative_signed_volume(
                 fill="tozeroy",
                 fillcolor=_rgba(color, 0.25),
                 name=label,
+                showlegend=bool(np.any(values != 0)),
                 hoverinfo="skip",
             )
         )
@@ -2911,10 +2912,11 @@ def plotly_order_lifetime(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> An
             )
         )
     fig.update_xaxes(
-        title_text="Lifetime, from placement to fill or cancel (s, log)",
+        title_text="Lifetime, from placement to fill or cancel (log)",
         type="log",
         range=[np.log10(edges[0]), np.log10(edges[-1])],
-        dtick=1,
+        tickvals=list(data["x_ticks"]),
+        ticktext=list(data["x_tick_labels"]),
     )
     fig.update_yaxes(
         title_text="Share of the outcome's orders",
@@ -2950,7 +2952,10 @@ def plotly_data_quality(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
                     x=x,
                     y=np.where(np.arange(3 * n) % 3 == 2, np.nan, y),
                     mode="lines",
-                    line={"color": _rgba(color, 0.7), "width": 26},
+                    line={
+                        "color": _rgba(color, 0.7 * spans.get("strength", 1.0)),
+                        "width": 26,
+                    },
                     text=text,
                     hovertemplate="%{x|%H:%M:%S.%L}: %{text}<extra></extra>",
                     showlegend=False,
@@ -3765,7 +3770,9 @@ def plotly_kyle_lambda(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
     fig.add_hline(y=0, line_color=pal.rule, line_width=0.3, opacity=0.5)
     fig.add_vline(x=0, line_color=pal.rule, line_width=0.3, opacity=0.5)
     fig.update_xaxes(title_text=size_label("Signed order flow", "buys minus sells"))
-    fig.update_yaxes(title_text="Price change (quote currency)", range=data["y_range"])
+    fig.update_yaxes(
+        title_text=price_label("Price change", "quote currency"), range=data["y_range"]
+    )
     if data.get("x_range") is not None:
         fig.update_xaxes(range=list(data["x_range"]))
     return fig

@@ -102,6 +102,11 @@ def prepare_order_activity_l2_data(
     ticks, :func:`rounded_price_ticks`).  When no change is left to count,
     ``too_few`` says so, the grid fields are ``None``, and the face draws
     that message in place of the map.
+
+    Where the changed prices are fewer levels than *price_bins*, a row is
+    one price level, as tall as the step between levels.  Rows cut finer
+    than the levels would leave most rows empty and draw each level as a
+    thin line.
     """
     events = price_level_changes(depth)
     start_time, end_time = _default_start_end(events, start_time, end_time)
@@ -140,7 +145,13 @@ def prepare_order_activity_l2_data(
     if not p_hi > p_lo:
         p_lo, p_hi = p_lo - 0.5, p_hi + 0.5
     time_edges = np.linspace(t0, t1, time_bins + 1)
-    price_edges = np.linspace(p_lo, p_hi, price_bins + 1)
+    price_edges = _one_row_per_level(
+        events["price"].to_numpy(dtype=np.float64), price_bins
+    )
+    if price_edges is None:
+        price_edges = np.linspace(p_lo, p_hi, price_bins + 1)
+    else:
+        p_lo, p_hi = float(price_edges[0]), float(price_edges[-1])
     counts, _, _ = np.histogram2d(
         events["price"].to_numpy(dtype=np.float64),
         t,
@@ -157,6 +168,24 @@ def prepare_order_activity_l2_data(
         price_ticks=rounded_price_ticks(p_lo, p_hi, price_by),
     )
     return payload
+
+
+def _one_row_per_level(prices: np.ndarray, most: int) -> np.ndarray | None:
+    """Row edges that give each price level of *prices* one row, or ``None``.
+
+    The rows are as tall as the most common step between neighbouring
+    levels, and each level is in the middle of its row.  ``None`` when there
+    is one level, or the levels would need more than *most* rows.
+    """
+    levels = np.unique(prices)
+    if levels.size < 2:
+        return None
+    gaps, counts = np.unique(np.round(np.diff(levels), 12), return_counts=True)
+    step = float(gaps[np.argmax(counts)])
+    rows = round(float(levels[-1] - levels[0]) / step) + 1
+    if rows > most:
+        return None
+    return levels[0] - step / 2 + step * np.arange(rows + 1)
 
 
 def _lifecycles_of(
@@ -348,7 +377,9 @@ def prepare_queue_position_data(
 
     Waits span many powers of ten, so the face draws them on a log axis.  A
     wait below *wait_floor_s* (most often zero: the order ended at the
-    instant it joined) is drawn at *wait_floor_s*; ``notice`` says so.
+    instant it joined) has no place on that axis, and where such orders are
+    many they pull every box down to the floor.  So they are left out of
+    the boxes, the dots and the counts; ``notice`` says how many.
     With ``None`` (the default) the floor is the step of the data's clock:
     the finest unit, from one nanosecond to one second, that every time an
     order joined or left the queue is a whole number of.  So a nanosecond
@@ -411,9 +442,11 @@ def prepare_queue_position_data(
             "wait_s": np.maximum(waits["wait_s"].to_numpy(dtype=float), wait_floor_s),
         }
     )
+    instant = waits["wait_s"].to_numpy(dtype=float) < wait_floor_s
+    floored = int(instant.sum())
     boxes = []
     dots = []
-    for (_, fate), group in frame.groupby(["rank_group", "fate"], sort=True):
+    for (_, fate), group in frame[~instant].groupby(["rank_group", "fate"], sort=True):
         if len(group) < min_box_orders:
             dots.append(group)
             continue
@@ -425,7 +458,12 @@ def prepare_queue_position_data(
                 **_wait_group(group["wait_s"].to_numpy()),
             }
         )
-    floored = int((waits["wait_s"] < wait_floor_s).sum())
+    if not boxes and not dots:
+        payload["too_few"] = (
+            "No queue waits to draw.\nEvery order that joined the touch queue "
+            "ended at the instant it joined."
+        )
+        return payload
     payload["boxes"] = pd.DataFrame(boxes) if boxes else empty_boxes
     if dots:
         payload["dots"] = pd.concat(dots, ignore_index=True)
@@ -452,8 +490,8 @@ def prepare_queue_position_data(
         payload["y_tick_labels"] = [f"< {floor_text}", *payload["y_tick_labels"]]
     if floored:
         payload["notice"] = (
-            f"{floored:,} of {len(waits):,} orders ended within {floor_text} "
-            f"of joining; they are drawn at {floor_text}"
+            f"Left out: {floored:,} of {len(waits):,} orders, which ended within "
+            f"{floor_text} of joining. A box and its count are the orders that waited."
         )
     return payload
 
@@ -476,13 +514,17 @@ def prepare_order_lifetime_data(
     resting when the data ended has no lifetime yet and is left out; that
     includes every order a capture closed only because it stopped.
 
-    The payload holds ``edges`` (the bin edges in seconds, as drawn: a first
-    bin that starts at zero is drawn one bin width below its upper edge,
-    since a log axis has no zero), ``filled_share`` and
+    The payload holds ``edges`` (the bin edges in seconds, as drawn),
+    ``x_ticks`` and ``x_tick_labels`` (the ticks of the lifetime axis),
+    ``filled_share`` and
     ``cancelled_share`` (each bin's share of that outcome's orders, in
     percent), ``n_filled`` and ``n_cancelled`` (the orders of each
     outcome), ``n_resting`` (the orders left out because they were still
-    resting), ``y_range`` and ``notice``.  With no order whose life ended,
+    resting), ``y_range`` and ``notice``.  A log axis has no zero, so the
+    orders that ended at the instant they were placed have a bar of their
+    own at the left, apart from the others by an empty bin, with the tick
+    ``instant``; the first bin of the scale then holds only lifetimes above
+    zero and is drawn one bin width below its upper edge.  With no order whose life ended,
     ``too_few`` says so and the face draws that message in place of the
     chart.
 
@@ -503,6 +545,8 @@ def prepare_order_lifetime_data(
         "n_cancelled": 0,
         "n_resting": n_resting,
         "y_range": None,
+        "x_ticks": None,
+        "x_tick_labels": None,
         "notice": "",
         "too_few": "",
     }
@@ -513,18 +557,28 @@ def prepare_order_lifetime_data(
         return payload
     edges = np.r_[bins["lifetime_low"].to_numpy(), bins["lifetime_high"].iloc[-1]]
     notice = ""
+    filled = (bins["n_filled"] + bins["n_partial"]).to_numpy(dtype=np.float64)
+    cancelled = bins["n_cancelled"].to_numpy(dtype=np.float64)
+    x_ticks = _decades(float(edges[1 if edges[0] == 0.0 else 0]), float(edges[-1]), 8)
+    x_tick_labels = [seconds_label(tick) for tick in x_ticks]
     if edges[0] == 0.0:
         ratio = edges[2] / edges[1] if len(edges) > 2 and edges[1] > 0 else 10.0
-        edges = edges.copy()
-        edges[0] = edges[1] / ratio
+        instant = _instant_orders(life)
+        first = edges[1]
+        apart = [first / ratio**4, first / ratio**2.5, first / ratio]
+        edges = np.r_[apart, edges[1:]]
+        filled[0] -= instant["filled"]
+        cancelled[0] -= instant["cancelled"]
+        filled = np.r_[instant["filled"], 0.0, filled]
+        cancelled = np.r_[instant["cancelled"], 0.0, cancelled]
+        x_ticks = [math.sqrt(apart[0] * apart[1]), *x_ticks]
+        x_tick_labels = ["instant", *x_tick_labels]
         notice = (
-            f"The first bar also holds orders that ended at the instant they "
-            f"were placed (lifetime 0, up to {_plain_number(edges[1] * 1e3, 2)} ms)."
+            "The bar on its own at the left holds the orders that ended at "
+            "the instant they were placed (lifetime 0)."
         )
     if n_resting:
         notice = f"{notice} Left out: {n_resting:,} orders still resting.".strip()
-    filled = (bins["n_filled"] + bins["n_partial"]).to_numpy(dtype=np.float64)
-    cancelled = bins["n_cancelled"].to_numpy(dtype=np.float64)
     n_filled, n_cancelled = int(filled.sum()), int(cancelled.sum())
     with np.errstate(invalid="ignore", divide="ignore"):
         filled_share = 100 * filled / n_filled if n_filled else np.zeros_like(filled)
@@ -539,9 +593,21 @@ def prepare_order_lifetime_data(
         n_filled=n_filled,
         n_cancelled=n_cancelled,
         y_range=(0.0, peak * 1.1 if peak > 0 else 1.0),
+        x_ticks=x_ticks,
+        x_tick_labels=x_tick_labels,
         notice=notice,
     )
     return payload
+
+
+def _instant_orders(life: pd.DataFrame) -> dict[str, float]:
+    """How many filled and cancelled orders of *life* ended when they were placed."""
+    outcome = life["outcome"].astype(str)
+    instant = (life["end_ts"] == life["placed_ts"]).to_numpy()
+    return {
+        "filled": float((instant & outcome.isin(["filled", "partial"])).sum()),
+        "cancelled": float((instant & (outcome == "cancelled")).sum()),
+    }
 
 
 MIN_BIN_ORDERS = 30

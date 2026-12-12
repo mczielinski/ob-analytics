@@ -912,6 +912,8 @@ class TestBuildGalleryModel:
         plot_result(result, "order_activity", level="L3", backend="matplotlib")
 
     def test_gallery_settings_go_only_to_a_compute_that_takes_them(self) -> None:
+        from typing import Any, cast
+
         from ob_analytics.metrics import METRICS
         from ob_analytics.visualization.gallery import _gallery_settings
 
@@ -921,8 +923,9 @@ class TestBuildGalleryModel:
             def compute(self, result):
                 return result
 
-        assert _gallery_settings(METRICS.get("vpin")) == {"bucket_volume": "fit"}
-        assert _gallery_settings(OwnVpin()) == {}
+        run = cast("Any", None)
+        assert _gallery_settings(METRICS.get("vpin"), run) == {"bucket_volume": "fit"}
+        assert _gallery_settings(OwnVpin(), run) == {}
 
     def test_vpin_card_fits_its_buckets_and_says_so(
         self, bundled_sample_result, tmp_path: Path
