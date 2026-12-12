@@ -148,27 +148,30 @@ def time_cuts_text() -> str:
     """What a time axis says about the spans it leaves out, or ``""`` with none.
 
     One span is named by its clock times, ``no data from 20:00 to 04:00,
-    left out``, with the day when it is a day long or more.  More spans are
-    counted.
+    left out (grey band)``, with the day when it is a day long or more.
+    More spans are counted.  The words name the band each backend shades
+    where the time was left out.
     """
     cuts = time_cuts()
     if not cuts:
         return ""
     if len(cuts) > 1:
-        return f"{len(cuts)} spans with no data, left out"
+        return f"{len(cuts)} spans with no data, left out (grey bands)"
     start, end = cuts[0]
     fmt = "%H:%M" if end - start < pd.Timedelta(days=1) else "%b %d %H:%M"
-    return f"no data from {start:{fmt}} to {end:{fmt}}, left out"
+    return f"no data from {start:{fmt}} to {end:{fmt}}, left out (grey band)"
 
 
-def price_label(what: str = "Price") -> str:
+def price_label(what: str = "Price", unit: str = "") -> str:
     """The label of a price axis: *what* it shows, then what a price is.
 
     ``Price`` on most markets.  Inside ``plot_words(price_unit="0 to 1; pays
     1 if the outcome happens")`` it reads ``Price (0 to 1; pays 1 if the
-    outcome happens)``.
+    outcome happens)``.  *unit* is what a price is when the plot words name
+    none: ``price_label("Spread", "quote currency")`` reads ``Spread (quote
+    currency)`` on most markets.
     """
-    unit = _WORDS.get().price_unit
+    unit = _WORDS.get().price_unit or unit
     return f"{what} ({unit})" if unit else what
 
 

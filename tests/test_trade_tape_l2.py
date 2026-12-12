@@ -220,7 +220,9 @@ def test_the_gallery_face_reads_the_spread(one_tick_market) -> None:
     concept = next(c for c in _concepts.CONCEPTS if c.key == "trade_tape")
     face = concept.faces[Level.L2]
     assert face.needs is not None and face.bind is not None
-    scene: Any = type("Scene", (), one_tick_market)()
+    times = one_tick_market["trades"]["timestamp"]
+    span = {"run_span": (times.min(), times.max())}
+    scene: Any = type("Scene", (), one_tick_market | span)()
 
     binding = face.bind(scene)
     data = binding.prepare(**binding.kwargs)

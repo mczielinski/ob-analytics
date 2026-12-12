@@ -577,6 +577,11 @@ def _whole_tick_bins(
     lies half a tick below the lowest price and the last half a tick above
     the highest price of the last bin, so a bin of one tick is centred on its
     price.  An edge that would lie below zero is drawn at zero.
+
+    Where most prices sit on a coarser grid than the tick, a bin holds a
+    whole number of that grid's steps (:func:`_usual_price_step`).  A bin of
+    nine ticks over prices ten ticks apart would hold no price at every
+    tenth bin, and the histogram would fall to zero there.
     """
     ticks = np.rint(prices / tick).astype(np.int64)
     lowest = int(ticks.min())
@@ -585,11 +590,32 @@ def _whole_tick_bins(
     per_bin = fewest
     if bw is not None and bw > 0:
         per_bin = max(1, round(bw / tick), -(-span // (10 * max_bins)))
+    step = _usual_price_step(ticks)
+    per_bin = -(-per_bin // step) * step
     count = -(-span // per_bin)
     edges = (lowest - 0.5 + per_bin * np.arange(count + 1)) * tick
     if lowest >= 0:
         edges[0] = max(edges[0], 0.0)
     return edges, (ticks - lowest) // per_bin
+
+
+GRID_MIN_GAPS = 20
+"""The fewest gaps between prices that say what a venue's price grid is.  A
+run with fewer prices is binned by the tick."""
+
+
+def _usual_price_step(ticks: np.ndarray) -> int:
+    """The gap, in ticks, between neighbouring prices over most of the price range.
+
+    One on a market that uses every tick.  A venue with two price grids,
+    such as tenths of a cent near 0 and whole cents elsewhere, gives the
+    step of the grid that covers more of the range the prices span.
+    """
+    gaps = np.diff(np.unique(ticks))
+    if gaps.size < GRID_MIN_GAPS:
+        return 1
+    steps, counts = np.unique(gaps, return_counts=True)
+    return int(steps[np.argmax(steps * counts)])
 
 
 def _halt_periods(
@@ -686,6 +712,10 @@ def prepare_trading_halts_data(
 
 
 DATA_QUALITY_SLOTS = 1_000
+
+
+FAINTEST_SPAN = 0.25
+"""The least strength a lane of merged spans is drawn at, as a share of full."""
 
 
 def _merged_spans(
@@ -846,13 +876,16 @@ def prepare_data_quality_data(
     ) -> dict[str, Any]:
         nonlocal merged
         if s.size == 0:
-            return {"start": stamps(s), "end": stamps(e), "text": []}
+            return {"start": stamps(s), "end": stamps(e), "text": [], "strength": 1.0}
         start, end, count, length = _merged_spans(s, e, width)
-        merged = merged or bool((count > 1).any())
+        joined = bool((count > 1).any())
+        merged = merged or joined
+        share = float(length.sum()) / float((end - start).sum())
         return {
             "start": stamps(start),
             "end": stamps(end),
             "text": [describe(int(n), ns / 1e9) for n, ns in zip(count, length)],
+            "strength": min(1.0, max(share, FAINTEST_SPAN)) if joined else 1.0,
         }
 
     s, e = _in_window(crossed["start"], crossed["end"], lo, hi)
@@ -960,7 +993,7 @@ def prepare_data_quality_data(
     if merged:
         notice = (
             f"Problems less than {_duration_text_fine(pd.Timedelta(width))} apart "
-            "are drawn as one."
+            "are drawn as one, and paler where they hold a small share of that time."
         )
     payload.update(lanes=lanes, x_range=(lo, hi), notice=notice)
     return payload

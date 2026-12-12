@@ -15,6 +15,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from ob_analytics.visualization._data_book import (
+    BOOK_BARS_PER_AXIS,
+    book_bar_thickness,
+)
 from ob_analytics.visualization._data_common import (
     WIDE_TICK_BPS,
     blank_off_axis,
@@ -26,13 +30,24 @@ from ob_analytics.visualization._data_depth import (
     DEPTH_COLORMAP,
     _reach_of_a_coarse_level,
 )
-from ob_analytics.visualization._data_events import _rate_text, _share_text
+from ob_analytics.visualization._data_events import (
+    _rate_text,
+    _share_text,
+    _usual_price_step,
+    _whole_tick_bins,
+)
 from ob_analytics.visualization._data_measures import (
     _flow_axis,
     _vpin_without_pauses,
 )
+from ob_analytics.visualization._data_orders import (
+    _one_row_per_level,
+    prepare_order_lifetime_data,
+)
 from ob_analytics.visualization._data_trades import (
+    prepare_cumulative_signed_volume_data,
     prepare_trade_tape_l2_data,
+    prepare_volume_profile_data,
     without_stub_quotes,
 )
 from ob_analytics.visualization._labels import plot_words, price_label
@@ -42,6 +57,7 @@ from ob_analytics.visualization._palette import (
 )
 from ob_analytics.visualization.gallery import (
     PREDICTION_PRICE_UNIT,
+    _kyle_window,
     price_unit_of,
     size_unit_of,
 )
@@ -356,3 +372,101 @@ class TestSmallTexts:
         )
 
         assert size_unit_of(run) == "BTC"
+
+
+class TestSecondReview:
+    def test_a_ladder_bar_is_never_thinner_than_the_axis_can_show(self) -> None:
+        side = pd.DataFrame({"price": [47_260.00, 47_260.01, 47_340.00]})
+
+        assert book_bar_thickness(side) == pytest.approx(80.0 / BOOK_BARS_PER_AXIS)
+
+    def test_a_ladder_of_neighbouring_ticks_keeps_bars_one_tick_thick(self) -> None:
+        side = pd.DataFrame({"price": [347.00, 347.01, 347.02, 347.60]})
+
+        assert book_bar_thickness(side) == pytest.approx(0.01)
+
+    def test_histogram_bins_hold_whole_steps_of_the_coarse_grid(self) -> None:
+        ticks = np.r_[np.arange(1, 101), np.arange(110, 830, 10)]
+
+        assert _usual_price_step(ticks) == 10
+        _edges, index = _whole_tick_bins(ticks * 0.001, 0.001, None)
+        coarse = np.bincount(index[ticks >= 100])
+        assert coarse[coarse.nonzero()[0][0] :].min() == 1
+
+    def test_the_changes_map_gives_each_price_level_one_row(self) -> None:
+        edges = _one_row_per_level(np.array([0.67, 0.68, 0.68, 0.70]), 80)
+
+        assert edges == pytest.approx([0.665, 0.675, 0.685, 0.695, 0.705])
+        assert _one_row_per_level(np.arange(200.0), 80) is None
+
+    def test_orders_that_ended_at_once_have_a_bar_apart(self) -> None:
+        placed = pd.Timestamp("2026-01-05 10:00", tz="UTC")
+        waits = [0.0, 0.0, 0.01, 0.1, 1.0, 10.0]
+        life = pd.DataFrame(
+            {
+                "placed_ts": placed,
+                "end_ts": [placed + pd.Timedelta(seconds=s) for s in waits],
+                "outcome": [
+                    "filled",
+                    "cancelled",
+                    "cancelled",
+                    "filled",
+                    "cancelled",
+                    "filled",
+                ],
+            }
+        )
+
+        data = prepare_order_lifetime_data(life.iloc[:0], level="L3", lifecycles=life)
+
+        assert data["x_tick_labels"][0] == "instant"
+        assert data["filled_share"][0] == pytest.approx(100 / 3)
+        assert data["cancelled_share"][0] == pytest.approx(100 / 3)
+        assert data["filled_share"][1] == data["cancelled_share"][1] == 0
+        assert data["edges"][0] < data["x_ticks"][0] < data["edges"][1]
+
+    def test_the_signed_volume_line_covers_the_span_it_is_given(self) -> None:
+        start = pd.Timestamp("2026-01-05 10:00", tz="UTC")
+        trades = pd.DataFrame(
+            {
+                "timestamp": [start + pd.Timedelta(minutes=m) for m in (5, 6)],
+                "price": [1.0, 1.0],
+                "volume": [2.0, 3.0],
+                "direction": ["buy", "sell"],
+            }
+        )
+        end = start + pd.Timedelta(minutes=20)
+
+        data = prepare_cumulative_signed_volume_data(
+            trades, start_time=start, end_time=end, level="L2"
+        )
+
+        assert data["timestamp"].iloc[0] == start
+        assert data["timestamp"].iloc[-1] == end
+        assert list(data["cumulative_signed_volume"]) == [0.0, 2.0, -1.0, -1.0]
+
+    def test_the_volume_profile_by_value_weighs_size_by_price(self) -> None:
+        start = pd.Timestamp("2026-01-05 10:00", tz="UTC")
+        trades = pd.DataFrame(
+            {
+                "timestamp": [start, start + pd.Timedelta(seconds=1)],
+                "price": [0.01, 0.50],
+                "volume": [1000.0, 100.0],
+                "direction": ["buy", "buy"],
+            }
+        )
+        trades.attrs["tick_size"] = 0.01
+
+        size = prepare_volume_profile_data(trades, level="L2")["profile"]
+        value = prepare_volume_profile_data(trades, level="L2", by="value")
+
+        assert size["volume"].idxmax() == 0
+        assert value["profile"]["volume"].idxmax() == len(value["profile"]) - 1
+        assert value["x_label"].startswith("Value traded")
+
+    def test_a_short_run_gets_a_short_kyle_window(self) -> None:
+        start = pd.Timestamp("2026-01-05 10:00", tz="UTC")
+        trades = pd.DataFrame({"timestamp": [start, start + pd.Timedelta(minutes=20)]})
+        run: Any = SimpleNamespace(trades=trades)
+
+        assert _kyle_window(run) == "15s"

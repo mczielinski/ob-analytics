@@ -858,7 +858,7 @@ def bokeh_volume_profile(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any
         theme,
         title=title,
         x_axis_type="linear",
-        x_axis_label=size_label("Volume traded"),
+        x_axis_label=data.get("x_label") or size_label("Volume traded"),
         y_axis_label=price_label(),
         x_range=Range1d(start=0, end=float(profile["volume"].max()) * 1.05),
         y_range=Range1d(start=data["y_range"][0], end=data["y_range"][1]),
@@ -942,6 +942,8 @@ def bokeh_cumulative_signed_volume(
         (0, np.maximum(y, 0), pal.buy, "net buying"),
         (np.minimum(y, 0), 0, pal.sell, "net selling"),
     ):
+        if not np.any(np.asarray(high) - np.asarray(low) > 0):
+            continue
         fig.varea_step(
             x=x,
             y1=low,
@@ -974,7 +976,7 @@ def bokeh_spread(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
         title=title,
         notice=data.get("notice"),
         x_axis_label=time_axis_label(),
-        y_axis_label="Spread (quote currency)",
+        y_axis_label=price_label("Spread", "quote currency"),
         y_range=Range1d(start=data["y_range"][0], end=data["y_range"][1]),
     )
     x = data["timestamp"]
@@ -1357,7 +1359,7 @@ def bokeh_order_lifetime(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any
     """Order lifetime: the share of each outcome's orders per lifetime range."""
     pal = theme.palette
     bpl = _import_bokeh()
-    from bokeh.models import CustomJSTickFormatter, HoverTool, Range1d
+    from bokeh.models import FixedTicker, HoverTool, Range1d
 
     title = face_title("order_lifetime")
     if data["too_few"]:
@@ -1401,8 +1403,9 @@ def bokeh_order_lifetime(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any
             ],
         )
     )
-    fig.xaxis.formatter = CustomJSTickFormatter(
-        code="return Number(tick.toPrecision(6)) + ' s'"
+    fig.xaxis.ticker = FixedTicker(ticks=list(data["x_ticks"]))
+    fig.xaxis.major_label_overrides = dict(
+        zip(data["x_ticks"], data["x_tick_labels"], strict=True)
     )
     fig.xgrid.visible = False
     _maybe_legend(fig)
@@ -1529,7 +1532,7 @@ def bokeh_data_quality(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
                     height=0.6,
                     source=source,
                     fill_color=color,
-                    fill_alpha=0.7,
+                    fill_alpha=0.7 * spans.get("strength", 1.0),
                     line_alpha=0,
                 )
             )

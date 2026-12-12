@@ -56,7 +56,7 @@
   "ob_analytics/visualization/__init__.py": 7,
   "ob_analytics/visualization/_bokeh.py": 17,
   "ob_analytics/visualization/_concepts.py": 23,
-  "ob_analytics/visualization/_matplotlib.py": 61,
+  "ob_analytics/visualization/_matplotlib.py": 60,
   "ob_analytics/visualization/_palette.py": 7,
   "ob_analytics/visualization/_plotly.py": 107,
   "ob_analytics/visualization/_renderers.py": 12,
