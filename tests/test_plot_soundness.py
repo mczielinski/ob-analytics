@@ -17,7 +17,9 @@ import pytest
 
 from ob_analytics.visualization._data_book import (
     BOOK_BARS_PER_AXIS,
+    REPLAY_SIZE_TIMES_USUAL,
     book_bar_thickness,
+    prepare_book_replay_data,
 )
 from ob_analytics.visualization._data_common import (
     WIDE_TICK_BPS,
@@ -50,7 +52,12 @@ from ob_analytics.visualization._data_trades import (
     prepare_volume_profile_data,
     without_stub_quotes,
 )
-from ob_analytics.visualization._labels import plot_words, price_label
+from ob_analytics.visualization._labels import (
+    NOTICE_LINE_CHARS,
+    notice_lines,
+    plot_words,
+    price_label,
+)
 from ob_analytics.visualization._palette import (
     SEQUENTIAL_RAMP,
     sequential_colorscale,
@@ -470,3 +477,46 @@ class TestSecondReview:
         run: Any = SimpleNamespace(trades=trades)
 
         assert _kyle_window(run) == "15s"
+
+
+class TestInteractiveBackends:
+    def test_a_long_note_is_cut_into_lines(self) -> None:
+        note = " ".join(["word"] * 80)
+
+        lines = notice_lines(note)
+
+        assert len(lines) > 1
+        assert max(map(len, lines)) <= NOTICE_LINE_CHARS
+        assert " ".join(lines) == note
+        assert notice_lines("one\ntwo") == ["one", "two"]
+
+    def test_one_huge_order_does_not_set_the_replay_size_axis(self) -> None:
+        start = pd.Timestamp("2026-01-05 10:00", tz="UTC")
+        rows = []
+        for step in range(11):
+            at = start + pd.Timedelta(seconds=step)
+            big = 5000.0 if step == 5 else 10.0
+            rows.append((at, 99.0, big, "bid"))
+            rows.append((at, 101.0, 10.0, "ask"))
+        depth = pd.DataFrame(
+            rows, columns=["timestamp", "price", "volume", "direction"]
+        )
+
+        data = prepare_book_replay_data(depth=depth, level="L2", max_frames=11)
+
+        assert data["size_max"] == pytest.approx(REPLAY_SIZE_TIMES_USUAL * 10.0)
+
+    def test_bokeh_writes_the_lines_of_a_note_from_the_top_down(self) -> None:
+        pytest.importorskip("bokeh")
+        from bokeh.models import Title
+
+        from ob_analytics.visualization._bokeh import _base_figure, _import_bokeh
+        from ob_analytics.visualization._theme import DEFAULT_THEME
+
+        note = "first " * 30 + "last " * 30
+
+        fig = _base_figure(_import_bokeh(), DEFAULT_THEME, title="T", notice=note)
+
+        outward = [t.text for t in fig.above if isinstance(t, Title)]
+        assert outward == list(reversed(notice_lines(note)))
+        assert len(outward) > 1

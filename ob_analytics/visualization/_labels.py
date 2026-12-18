@@ -27,6 +27,7 @@ and read by the functions above, so a renderer does not pass them on.
 from __future__ import annotations
 
 import math
+import textwrap
 from collections.abc import Generator, Iterable
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -278,3 +279,21 @@ def format_tick(value: float, decimals: int = 0) -> str:
         return format_number(value, 3)
     text = f"{value:,.{decimals}f}"
     return text[1:] if float(text.replace(",", "")) == 0 and text[0] == "-" else text
+
+
+NOTICE_LINE_CHARS = 130
+"""The most characters on one line of a plot's note in Plotly and Bokeh.  A
+longer note runs past the edge of a gallery panel, where it is cut."""
+
+
+def notice_lines(notice: str) -> list[str]:
+    """The lines of *notice*, each at most :data:`NOTICE_LINE_CHARS` long.
+
+    A line break the note has already is kept.  Plotly and Bokeh do not wrap
+    a title, so a renderer writes these lines one under the other.
+    """
+    return [
+        line
+        for part in notice.splitlines()
+        for line in (textwrap.wrap(part, NOTICE_LINE_CHARS) or [""])
+    ]

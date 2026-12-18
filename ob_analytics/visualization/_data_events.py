@@ -714,6 +714,10 @@ def prepare_trading_halts_data(
 DATA_QUALITY_SLOTS = 1_000
 
 
+DENSE_LANE = 0.25
+"""The share of a lane its merged spans must cover before they are drawn
+paler.  A few thin marks stay at full strength, or they cannot be seen."""
+
 FAINTEST_SPAN = 0.25
 """The least strength a lane of merged spans is drawn at, as a share of full."""
 
@@ -878,14 +882,19 @@ def prepare_data_quality_data(
         if s.size == 0:
             return {"start": stamps(s), "end": stamps(e), "text": [], "strength": 1.0}
         start, end, count, length = _merged_spans(s, e, width)
+        end = np.maximum(end, start + width)
         joined = bool((count > 1).any())
         merged = merged or joined
-        share = float(length.sum()) / float((end - start).sum())
+        drawn = float((end - start).sum())
+        share = float(length.sum()) / drawn
+        dense = drawn > DENSE_LANE * float((hi - lo).value)
         return {
             "start": stamps(start),
             "end": stamps(end),
             "text": [describe(int(n), ns / 1e9) for n, ns in zip(count, length)],
-            "strength": min(1.0, max(share, FAINTEST_SPAN)) if joined else 1.0,
+            "strength": min(1.0, max(share, FAINTEST_SPAN))
+            if joined and dense
+            else 1.0,
         }
 
     s, e = _in_window(crossed["start"], crossed["end"], lo, hi)

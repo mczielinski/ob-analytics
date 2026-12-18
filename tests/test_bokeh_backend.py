@@ -186,7 +186,7 @@ class TestBokehDepthChart:
         data = prepare.book_snapshot(plot_order_book, level="L3")
         fig = bokeh_depth_chart_per_order(data)
         # Two levels a side: each side's step and fill, and a marker per level.
-        assert drawn(fig) == {"step": 4, "varea": 4, "scatter": 4}
+        assert drawn(fig) == {"step": 4, "vareastep": 4, "scatter": 4}
 
     @pytest.mark.parametrize(
         ("renderer", "wrong_per_order"),
