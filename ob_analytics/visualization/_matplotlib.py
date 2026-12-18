@@ -62,7 +62,6 @@ from ob_analytics.visualization._data import (
     l1_card_texts,
     level_alpha,
     refill_marker_size,
-    seconds_label,
     trade_tape_layers,
 )
 from ob_analytics.visualization._labels import (
@@ -437,6 +436,12 @@ def mpl_time_series(
     return fig
 
 
+STEMS_AT_FULL_STRENGTH = 60
+"""The most trades of one side whose stems are drawn at full strength.  The
+stems of more trades are fainter in proportion, so that hundreds of them
+between two prices one tick apart do not make a solid block."""
+
+
 def _draw_lollipops(
     ax: Axes,
     side: pd.DataFrame,
@@ -449,7 +454,8 @@ def _draw_lollipops(
     """Stems from the reference line to each trade price, with sized markers.
 
     The stem carries direction (against the mid, buys reach up and sells down)
-    and the price excursion; the marker area carries the trade size.
+    and the price excursion; the marker area carries the trade size.  The
+    stems fade as the trades grow past :data:`STEMS_AT_FULL_STRENGTH`.
     """
     x = mdates.date2num(side["timestamp"])
     ax.vlines(
@@ -458,7 +464,7 @@ def _draw_lollipops(
         side["price"].to_numpy(),
         colors=color,
         linewidth=0.9,
-        alpha=stem_alpha,
+        alpha=stem_alpha * min(1.0, STEMS_AT_FULL_STRENGTH / max(len(side), 1)),
     )
     ax.scatter(
         x,
@@ -1041,9 +1047,6 @@ def _mpl_book_bars(
     fig, ax = _create_axes(ax, figsize=(11, 8))
 
     thickness = data["bar_thickness"] * 0.9
-    # Windowing to the touch keeps bars tall, so L3 separators are always on.
-    edgecolor = "white" if per_order else "none"
-    linewidth = 1.3 if per_order else 0.0
     for side, color, label in ((bids, pal.bid, "bid"), (asks, pal.ask, "ask")):
         if side.empty:
             continue
@@ -1055,9 +1058,16 @@ def _mpl_book_bars(
             color=color,
             align="center",
             label=label,
-            edgecolor=edgecolor,
-            linewidth=linewidth,
+            linewidth=0.0,
         )
+        if per_order:
+            ax.vlines(
+                side["seg_hi"],
+                side["price"] - thickness / 2,
+                side["price"] + thickness / 2,
+                color="white",
+                linewidth=1.0,
+            )
 
     mid = data["mid"]
     if mid is not None:
@@ -1705,7 +1715,7 @@ def mpl_spread(
     format_time_axis(ax)
     ax.set_ylim(data["y_range"])
     ax.set_xlabel(time_axis_label())
-    ax.set_ylabel("Spread (quote currency)")
+    ax.set_ylabel(price_label("Spread", "quote currency"))
     _set_title(ax, title, data.get("notice"), pal)
     ax.legend(loc="upper right")
     if own_figure:
@@ -2076,7 +2086,7 @@ def mpl_volume_profile(
     ax.set_ylim(data["y_range"])
     ax.set_xlim(0, float(profile["volume"].max()) * 1.05)
     ax.ticklabel_format(axis="y", style="plain", useOffset=False)
-    ax.set_xlabel(size_label("Volume traded"))
+    ax.set_xlabel(data.get("x_label") or size_label("Volume traded"))
     ax.set_ylabel(price_label())
     ax.set_title(title)
     ax.legend(loc="upper right")
@@ -2108,7 +2118,7 @@ def mpl_cumulative_signed_volume(
         color=pal.buy,
         alpha=0.25,
         linewidth=0,
-        label="net buying",
+        label="net buying" if np.any(np.asarray(y) > 0) else None,
     )
     ax.fill_between(
         x,
@@ -2118,7 +2128,7 @@ def mpl_cumulative_signed_volume(
         color=pal.sell,
         alpha=0.25,
         linewidth=0,
-        label="net selling",
+        label="net selling" if np.any(np.asarray(y) < 0) else None,
     )
     ax.step(x, y, where="post", color=pal.price_line, linewidth=1.2)
     ax.axhline(0, color=pal.rule, linewidth=0.8)
@@ -2306,7 +2316,8 @@ def mpl_order_lifetime(
     ax.set_xscale("log")
     ax.set_xlim(edges[0], edges[-1])
     ax.set_ylim(*data["y_range"])
-    ax.xaxis.set_major_formatter(mticker.FuncFormatter(lambda v, _: seconds_label(v)))
+    ax.set_xticks(data["x_ticks"], data["x_tick_labels"])
+    ax.minorticks_off()
     ax.yaxis.set_major_formatter(mticker.PercentFormatter(xmax=100))
     ax.set_xlabel("Lifetime, from placement to fill or cancel (log)")
     ax.set_ylabel("Share of the outcome's orders")
@@ -2342,7 +2353,7 @@ def mpl_data_quality(
             ax.broken_barh(
                 list(zip(left, right - left, strict=True)),
                 (y - 0.3, 0.6),
-                facecolors=mcolors.to_rgba(color, 0.7),
+                facecolors=mcolors.to_rgba(color, 0.7 * spans.get("strength", 1.0)),
                 linewidth=0,
             )
         for mark in lane["marks"]:
@@ -3135,7 +3146,7 @@ def mpl_kyle_lambda(
     if data.get("x_range") is not None:
         ax.set_xlim(data["x_range"])
     ax.set_xlabel(size_label("Signed order flow", "buys minus sells"))
-    ax.set_ylabel("Price change (quote currency)")
+    ax.set_ylabel(price_label("Price change", "quote currency"))
     title = face_title("kyle_lambda")
     if data["subtitle"]:
         title += f"\n{data['subtitle']}"

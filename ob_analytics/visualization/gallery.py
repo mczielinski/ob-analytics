@@ -32,6 +32,7 @@ import pandas as pd
 from loguru import logger
 from matplotlib.axes import Axes
 
+from ob_analytics._capture_edges import closing_rows
 from ob_analytics._utils import (
     _UNSET,
     empty_events,
@@ -321,7 +322,32 @@ def _metric_payload(metric: Any, result: PipelineResult, **settings: Any) -> dic
 #: Settings the gallery picks for a metric in place of the metric's defaults.
 #: VPIN's default bucket (a day's volume ÷ 50) fills one bucket on a capture
 #: of half an hour, so the gallery has ``vpin`` fit it to the capture.
-_GALLERY_SETTINGS: dict[str, dict[str, Any]] = {"vpin": {"bucket_volume": "fit"}}
+_GALLERY_SETTINGS: dict[str, dict[str, Any]] = {
+    "vpin": {"bucket_volume": "fit"},
+    "kyle_lambda": {"window": lambda result: _kyle_window(result)},
+}
+
+_KYLE_WINDOWS = ("5min", "2min", "1min", "30s", "15s", "10s", "5s")
+"""The windows the gallery tries for Kyle's lambda, longest first."""
+
+
+def _kyle_window(result: PipelineResult) -> str:
+    """The longest window that cuts the run's trading into enough windows for a fit.
+
+    Enough is twice :data:`~ob_analytics.flow_toxicity.KYLE_MIN_WINDOWS`,
+    since a window in which nothing traded is left out of the fit.  A run
+    too short for that at any window takes the shortest.
+    """
+    from ob_analytics.flow_toxicity import KYLE_MIN_WINDOWS
+
+    stamps = result.trades["timestamp"]
+    if stamps.empty:
+        return _KYLE_WINDOWS[0]
+    span = stamps.max() - stamps.min()
+    for window in _KYLE_WINDOWS:
+        if span / pd.Timedelta(window) >= 2 * KYLE_MIN_WINDOWS:
+            return window
+    return _KYLE_WINDOWS[-1]
 
 
 _WHOLE_RUN_NOTE = "Shows the whole run."
@@ -345,25 +371,31 @@ def _metric_cards(result: PipelineResult) -> list[PlotSpec]:
     :func:`~ob_analytics.display.display_result`: every metric reports in the
     instrument's own units from the run's own frames, so a card shows the
     numbers ``result.metric(name)`` returns.  A metric measures every row of
-    the run, and its card says so.  The one exception is a setting
+    the run, and its card says so.  There are two exceptions.  The quotes a
+    live capture made by closing every open order as it stopped are left
+    out (:func:`_without_closing_quotes`), so a quote line does not end
+    with a fall to zero.  The other is a setting
     in :data:`_GALLERY_SETTINGS`: VPIN's buckets are fitted to the capture,
     and the card says so when that changed them.
     """
     from ob_analytics.metrics import applicable_metrics
 
+    result = result._keep("market_quotes", lambda: _without_closing_quotes(result))
     return [
         PlotSpec(
             metric.name,
             metric.title,
             metric.name,
-            partial(_metric_payload, metric, result, **_gallery_settings(metric)),
+            partial(
+                _metric_payload, metric, result, **_gallery_settings(metric, result)
+            ),
             note=_WHOLE_RUN_NOTE,
         )
         for metric in applicable_metrics(result)
     ]
 
 
-def _gallery_settings(metric: Any) -> dict[str, Any]:
+def _gallery_settings(metric: Any, result: PipelineResult) -> dict[str, Any]:
     """The :data:`_GALLERY_SETTINGS` for *metric* that its ``compute`` takes.
 
     A plug-in metric registered under a built-in name keeps its own defaults
@@ -371,7 +403,9 @@ def _gallery_settings(metric: Any) -> dict[str, Any]:
     """
     names = _compute_settings(metric)
     settings = _GALLERY_SETTINGS.get(metric.name, {})
-    return {k: v for k, v in settings.items() if k in names}
+    return {
+        k: v(result) if callable(v) else v for k, v in settings.items() if k in names
+    }
 
 
 def _display(result: PipelineResult) -> PipelineResult:
@@ -381,7 +415,30 @@ def _display(result: PipelineResult) -> PipelineResult:
     display tables through here, so a second plot of one result does not
     convert its tables again.
     """
-    return result._keep("display", lambda: display_result(result))
+    return result._keep(
+        "display", lambda: _without_closing_quotes(display_result(result))
+    )
+
+
+def _without_closing_quotes(result: PipelineResult) -> PipelineResult:
+    """*result* with no depth summary row from the rows a capture wrote as it stopped.
+
+    A live capture ends with a ``deleted`` row for every order still open
+    (:func:`~ob_analytics._capture_edges.closing_rows`).  Nobody cancelled
+    those orders, but the depth summary follows them down to an empty book,
+    and a plot of the quotes then ends with a fall to zero.  The quote before
+    them is the last one the market made, so the plots stop there.
+    """
+    events, summary = result.events, result.depth_summary
+    if events.empty or summary.empty:
+        return result
+    if "event_id" not in events.columns or "event_id" not in summary.columns:
+        return result
+    closing = events["event_id"].to_numpy()[closing_rows(events)]
+    keep = ~summary["event_id"].isin(closing).to_numpy()
+    if keep.all():
+        return result
+    return replace(result, depth_summary=summary[keep])
 
 
 def _hidden_liquidity_overlay(raw_result: PipelineResult) -> dict[str, pd.DataFrame]:
@@ -652,6 +709,7 @@ def _scene(raw_result: PipelineResult) -> _concepts.Scene:
         ),
         build_overlay=lambda: _hidden_liquidity_overlay(raw_result),
         build_audit=lambda level: _audit_at(raw_result, level),
+        priced_zero_to_one=price_unit_of(raw_result) is not None,
     )
 
 

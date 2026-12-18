@@ -517,14 +517,14 @@ class TestQueuePositionPayload:
         assert boxes.loc[2, "n_orders"] == 3
         assert boxes.loc[0, "n_orders"] == 1
 
-    def test_a_wait_below_the_floor_is_drawn_at_the_floor_and_said(self) -> None:
+    def test_a_wait_below_the_floor_is_left_out_and_said(self) -> None:
         from ob_analytics.visualization import prepare
 
         queue, life = _queue_frames([1, 1], [0.0, 2.0], ["cancelled", "filled"])
         data = prepare.queue_position(pd.DataFrame(), queue=queue, lifecycles=life)
         assert data["wait_floor_s"] == 1.0
-        assert data["dots"]["wait_s"].min() == 1.0
-        assert data["notice"].startswith("1 of 2 orders ended within 1 s")
+        assert list(data["dots"]["wait_s"]) == [2.0]
+        assert data["notice"].startswith("Left out: 1 of 2 orders")
 
     def test_an_outcome_drawn_only_as_dots_has_one_legend_entry(self) -> None:
         from ob_analytics.protocols import Level

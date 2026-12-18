@@ -376,9 +376,9 @@ class TestQueueWaitFloor:
         queue, life = _queue_frames([20_000, 70_000, 0], ["cancelled"] * 3)
         data = prepare.queue_position(pd.DataFrame(), queue=queue, lifecycles=life)
         assert data["wait_floor_s"] == pytest.approx(1e-5)
-        assert sorted(data["dots"]["wait_s"]) == pytest.approx([1e-5, 2e-5, 7e-5])
-        assert data["notice"].startswith("1 of 3 orders ended within 10 µs")
-        assert data["y_tick_labels"][0] == "< 10 µs"
+        assert sorted(data["dots"]["wait_s"]) == pytest.approx([2e-5, 7e-5])
+        assert data["notice"].startswith("Left out: 1 of 3 orders")
+        assert "10 µs" in data["notice"]
 
     def test_no_floor_tick_when_nothing_is_drawn_at_the_floor(self) -> None:
         queue, life = _queue_frames([3_000_000, 40_000_000], ["filled"] * 2)
@@ -392,8 +392,8 @@ class TestQueueWaitFloor:
             pd.DataFrame(), queue=queue, lifecycles=life, wait_floor_s=1e-3
         )
         assert data["wait_floor_s"] == 1e-3
-        assert data["dots"]["wait_s"].min() == 1e-3
-        assert data["y_tick_labels"][0] == "< 1 ms"
+        assert list(data["dots"]["wait_s"]) == [5e-3]
+        assert "1 ms" in data["notice"]
 
     def test_the_axis_ends_near_the_whiskers_not_the_longest_wait(self) -> None:
         waits = [1_000_000_000] * 19 + [10_000_000_000_000]

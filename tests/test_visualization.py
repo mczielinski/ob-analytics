@@ -725,14 +725,14 @@ class TestPlotBookSnapshot:
             assert np.allclose(rgba[:3], 1.0, atol=0.01)
 
     def test_aggregate_has_no_separators(self) -> None:
-        # L2 bars never get a per-order edge (edgecolor "none" -> alpha 0).
+        # L2 bars never get a per-order edge: the edge has no width.
         data = prepare.book_snapshot(self._order_book(), level="L2")
         fig = plot("book_snapshot", Level.L2, **data)
         ax = fig.axes[0]
         drawn_sides = [c for c in ax.containers if len(c.patches)]
         assert drawn_sides
         for container in drawn_sides:
-            assert container.patches[0].get_edgecolor()[3] == 0.0
+            assert container.patches[0].get_linewidth() == 0.0
 
     def test_l2_and_l3_render_differently(self) -> None:
         # The flagship acceptance: equal-total levels with different

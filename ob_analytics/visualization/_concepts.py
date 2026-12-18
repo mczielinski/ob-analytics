@@ -34,10 +34,11 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from ob_analytics.book import order_book
-from ob_analytics.depth import price_level_changes, price_level_snapshots
+from ob_analytics.depth import _readable_mid, price_level_changes, price_level_snapshots
 from ob_analytics.exceptions import ConfigError
 from ob_analytics.protocols import Level, Needs
 from ob_analytics.quality import DataQualitySummary
@@ -52,6 +53,11 @@ BUILTIN_BACKENDS: tuple[str, ...] = ("matplotlib", "plotly", "bokeh")
 _ALL = BUILTIN_BACKENDS
 _MPL_PLOTLY = ("matplotlib", "plotly")
 _PLOTLY = ("plotly",)
+
+
+SNAPSHOT_MIN_QUOTES = 100
+"""The fewest quotes a zoom window needs before the book faces look in it for
+a moment more usual than its end."""
 
 
 @dataclass
@@ -72,7 +78,7 @@ class Scene:
         The best bid and ask through time.
     zoom_start, zoom_end : pandas.Timestamp
         The busiest stretch of the run (:func:`~ob_analytics.visualization.busiest_window`).
-        The book faces show the book at ``zoom_end``.
+        The book faces show the book at :attr:`snapshot_time`, most often its end.
     summary_start, summary_end : pandas.Timestamp
         The window of the depth-summary faces: the zoom window when it holds
         a summary row, else the whole summary.
@@ -85,6 +91,9 @@ class Scene:
     summary_skipped : pandas.Timedelta
         How much of the run's start ``depth_summary`` leaves out: one minute,
         or nothing on a run shorter than that.
+    priced_zero_to_one : bool
+        Whether the run is a prediction market, whose price is between 0 and
+        1.  The volume profile then draws the value traded at each price.
     build_lifecycles, build_queue : callable
         Return the run's lifecycles and touch queue in display units.  The
         gallery reads them from the result's own accessors, so a table the
@@ -121,6 +130,7 @@ class Scene:
     build_audit: Callable[[Level], DataQualitySummary] = field(
         repr=False, compare=False
     )
+    priced_zero_to_one: bool = False
 
     @property
     def per_order(self) -> bool:
@@ -139,21 +149,21 @@ class Scene:
 
     @cached_property
     def price_level_book(self) -> Any:
-        """The book at ``zoom_end`` from the depth table, or ``None``."""
+        """The book at :attr:`snapshot_time` from the depth table, or ``None``."""
         if self.depth.empty:
             return None
-        return price_level_snapshots(self.depth, times=[self.zoom_end])[0]
+        return price_level_snapshots(self.depth, times=[self.snapshot_time])[0]
 
     @cached_property
     def per_order_book(self) -> Any:
-        """The book at ``zoom_end`` rebuilt from the events, or ``None``.
+        """The book at :attr:`snapshot_time` rebuilt from the events, or ``None``.
 
         Uncrossed: an order on the wrong side of the touch is left out, as
         on the L2 book (see :attr:`crossed_note`).
         """
         if not self.classified:
             return None
-        return order_book(self.events, at=self.zoom_end, uncross=True)
+        return order_book(self.events, at=self.snapshot_time, uncross=True)
 
     @cached_property
     def crossed_note(self) -> str:
@@ -161,7 +171,7 @@ class Scene:
         book = self.per_order_book
         if book is None:
             return ""
-        crossed = order_book(self.events, at=self.zoom_end)
+        crossed = order_book(self.events, at=self.snapshot_time)
         left_out = [
             f"{n} {side} order{'s' if n > 1 else ''} priced {where}"
             for n, side, where in (
@@ -221,7 +231,34 @@ class Scene:
     @property
     def snapshot_label(self) -> str:
         """The time of the book faces, for their titles, on the run's clock."""
-        return on_clock(self.zoom_end, self.session_tz or UTC).strftime("%H:%M")
+        return on_clock(self.snapshot_time, self.session_tz or UTC).strftime("%H:%M")
+
+    @cached_property
+    def snapshot_time(self) -> pd.Timestamp:
+        """The time of the book faces: the last usual moment of the zoom window.
+
+        This is the end of the window, unless the mid there is outside the
+        middle 80% of the window's mids.  A market that has settled ends
+        with its price at 0 or 1 and one side of its book gone, and a book
+        drawn then shows little.  The book is then drawn at the last time
+        the mid was inside that middle.  A window with fewer than
+        :data:`SNAPSHOT_MIN_QUOTES` quotes is too short to say what is
+        usual, and keeps its end.
+        """
+        summary = self.depth_summary
+        quotes = {"best_bid_price", "best_ask_price"}
+        if summary.empty or not quotes <= set(summary.columns):
+            return self.zoom_end
+        rows = summary[summary["timestamp"].between(self.zoom_start, self.zoom_end)]
+        mid = _readable_mid(rows)
+        seen = np.isfinite(mid)
+        if seen.sum() < SNAPSHOT_MIN_QUOTES:
+            return self.zoom_end
+        low, high = np.quantile(mid[seen], [0.1, 0.9])
+        usual = np.flatnonzero(seen & (mid >= low) & (mid <= high))
+        if usual[-1] == np.flatnonzero(seen)[-1]:
+            return self.zoom_end
+        return rows["timestamp"].iloc[int(usual[-1])]
 
 
 @dataclass(frozen=True)
@@ -340,7 +377,14 @@ def _with_overlay(prepare: Callable[..., dict], s: Scene) -> Callable[..., dict]
 
 
 def _trade_tape_l2(s: Scene) -> Binding:
-    return _bound(_data.prepare_trade_tape_l2_data, trades=s.trades, spread=s.spread)
+    start, end = s.run_span
+    return _bound(
+        _data.prepare_trade_tape_l2_data,
+        trades=s.trades,
+        spread=s.spread,
+        start_time=start,
+        end_time=end,
+    )
 
 
 def _trade_tape_l3(s: Scene) -> Binding:
@@ -607,11 +651,21 @@ def _trade_size(s: Scene) -> Binding:
 
 
 def _volume_profile(s: Scene) -> Binding:
-    return _bound(_data.prepare_volume_profile_data, trades=s.trades)
+    return _bound(
+        _data.prepare_volume_profile_data,
+        trades=s.trades,
+        by="value" if s.priced_zero_to_one else "size",
+    )
 
 
 def _cumulative_signed_volume(s: Scene) -> Binding:
-    return _bound(_data.prepare_cumulative_signed_volume_data, trades=s.trades)
+    start, end = s.run_span
+    return _bound(
+        _data.prepare_cumulative_signed_volume_data,
+        trades=s.trades,
+        start_time=start,
+        end_time=end,
+    )
 
 
 def _hidden_executions(s: Scene) -> Binding:

@@ -19,6 +19,7 @@ from ob_analytics._utils import (
     size_scale,
 )
 from ob_analytics.depth import _readable_mid
+from ob_analytics.exceptions import ConfigError
 from ob_analytics.protocols import Level
 from ob_analytics.trade_sign import mid_before, resolve_direction
 from ob_analytics.visualization._data_common import (
@@ -41,6 +42,7 @@ from ob_analytics.visualization._data_common import (
 from ob_analytics.visualization._labels import (
     clock_reading,
     format_number,
+    size_label,
     time_zone,
 )
 from ob_analytics.visualization._thinning import (
@@ -651,8 +653,15 @@ def prepare_volume_profile_data(
     level: Level | str | None = _UNSET,
     price_bins: int = 50,
     min_trades: int = 1,
+    by: str = "size",
 ) -> dict[str, Any]:
     """Volume profile: the size traded at each price, buys and sells stacked.
+
+    With ``by="value"`` a bar is the value traded, size times price, in
+    place of the size.  On a market whose price runs from near 0 to near 1
+    a contract at 0.001 costs a thousandth of one at 1, so the sizes at the
+    low prices are large and say little about the money that traded there.
+    The payload's ``x_label`` names what the bars measure.
 
     The bins come from :func:`~ob_analytics.bars.volume_profile`, which cuts
     the traded price range into at most *price_bins* bins, each a whole
@@ -679,6 +688,7 @@ def prepare_volume_profile_data(
             "profile": None,
             "bin_height": None,
             "y_range": None,
+            "x_label": "",
             "too_few": (_too_few_trades(len(win), min_trades, "the profile")),
         }
     profile = volume_profile(win, price_bins=price_bins)
@@ -688,6 +698,11 @@ def prepare_volume_profile_data(
     height = float(profile["price_high"].iloc[0] - profile["price_low"].iloc[0])
     profile["price_last"] = profile["price_high"] - step
     profile["price_mid"] = (profile["price_low"] + profile["price_last"]) / 2
+    if by not in ("size", "value"):
+        raise ConfigError(f"volume_profile: by must be 'size' or 'value', not {by!r}.")
+    if by == "value":
+        for column in ("volume", "buy_volume", "sell_volume"):
+            profile[column] = profile[column] * profile["price_mid"]
     lo = float(profile["price_low"].iloc[0]) - step / 2
     hi = float(profile["price_high"].iloc[-1]) - step / 2
     spare = max(0.0, 10 * height - (hi - lo)) / 2
@@ -696,6 +711,9 @@ def prepare_volume_profile_data(
         "profile": profile,
         "bin_height": height,
         "y_range": (max(low, min(lo, 0.0)), high),
+        "x_label": "Value traded (size times price)"
+        if by == "value"
+        else size_label("Volume traded"),
         "too_few": "",
     }
 
@@ -830,7 +848,10 @@ def prepare_cumulative_signed_volume_data(
     The running sum comes from
     :func:`~ob_analytics.flow_toxicity.cumulative_signed_volume`, which
     infers the aggressor side of a trade that has none.  The sum starts at
-    zero at the start of the window.  A long series is thinned to
+    zero at the start of the window: at *start_time* when the caller gives
+    one, and at the first trade otherwise.  With an *end_time* the line runs
+    on to it at its last value, so a run whose trades all fall in a few
+    minutes still shows its whole length.  A long series is thinned to
     *time_bins* time steps by :func:`thin_positions`, which keeps the lowest
     and highest value of each step; ``None`` keeps every trade.
 
@@ -842,6 +863,7 @@ def prepare_cumulative_signed_volume_data(
     from ob_analytics.flow_toxicity import cumulative_signed_volume
 
     resolve_level("cumulative_signed_volume", level)
+    from_start, to_end = start_time is not None, end_time is not None
     start_time, end_time = _default_start_end(trades, start_time, end_time)
     win = trades[
         (trades["timestamp"] >= start_time) & (trades["timestamp"] <= end_time)
@@ -855,10 +877,12 @@ def prepare_cumulative_signed_volume_data(
             "too_few": (_too_few_trades(len(win), min_trades, "the running sum")),
         }
     flow = cumulative_signed_volume(win)
-    timestamp = pd.concat(
-        [flow["timestamp"].iloc[:1], flow["timestamp"]], ignore_index=True
-    )
-    cumulative = np.r_[0.0, flow["cumulative_signed_volume"].to_numpy()]
+    stamps = flow["timestamp"]
+    first = pd.Series([start_time], dtype=stamps.dtype) if from_start else stamps[:1]
+    last = pd.Series([end_time], dtype=stamps.dtype) if to_end else stamps.iloc[:0]
+    timestamp = pd.concat([first, stamps, last], ignore_index=True)
+    total = flow["cumulative_signed_volume"].to_numpy()
+    cumulative = np.r_[0.0, total, total[-1:] if to_end else []]
     payload = thin_payload(
         {"timestamp": timestamp, "cumulative_signed_volume": cumulative, "too_few": ""},
         time_bins,

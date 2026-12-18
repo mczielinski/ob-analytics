@@ -74,18 +74,20 @@ class TestTheSpansAreReadFromTheRun:
 class TestTheWordsOfACut:
     def test_one_span_is_named_by_its_clock_times(self) -> None:
         with plot_words("America/New_York", None, [(CLOSE, OPEN)]):
-            assert time_cuts_text() == "no data from 19:00 to 03:00, left out"
+            assert (
+                time_cuts_text() == "no data from 19:00 to 03:00, left out (grey band)"
+            )
 
     def test_a_span_of_a_day_or_more_names_the_day(self) -> None:
         with plot_words(None, None, [(CLOSE, CLOSE + pd.Timedelta(days=2))]):
             assert time_cuts_text() == (
-                "no data from Nov 10 00:00 to Nov 12 00:00, left out"
+                "no data from Nov 10 00:00 to Nov 12 00:00, left out (grey band)"
             )
 
     def test_several_spans_are_counted(self) -> None:
         later = (END, END + pd.Timedelta(hours=8))
         with plot_words(None, None, [(CLOSE, OPEN), later]):
-            assert time_cuts_text() == "2 spans with no data, left out"
+            assert time_cuts_text() == "2 spans with no data, left out (grey bands)"
 
     def test_no_span_has_no_words(self) -> None:
         assert time_cuts_text() == ""
@@ -148,7 +150,9 @@ class TestCutTimeAxes:
         night = to_screen((opening, 0))[0] - to_screen((close, 0))[0]
         morning = to_screen((end, 0))[0] - to_screen((opening, 0))[0]
         assert 0 < night < 0.05 * morning
-        assert ax.get_xlabel() == ("Time (UTC); no data from 00:00 to 08:00, left out")
+        assert ax.get_xlabel() == (
+            "Time (UTC)\nno data from 00:00 to 08:00, left out (grey band)"
+        )
         plt.close(fig)
 
     def test_no_tick_is_inside_the_night(self) -> None:
@@ -260,7 +264,7 @@ class TestPlotly:
         fig = self._tape(time_cuts=[(CLOSE, OPEN)])
 
         assert fig.layout.xaxis.title.text.endswith(
-            "no data from 00:00 to 08:00, left out"
+            "no data from 00:00 to 08:00, left out (grey band)"
         )
         (mark,) = fig.layout.shapes
         assert pd.Timestamp(mark.x0, tz="UTC") == OPEN
@@ -336,7 +340,9 @@ class TestBokeh:
         assert isinstance(axis.ticker, CustomJSTicker)
         assert isinstance(axis.formatter, CustomJSTickFormatter)
         assert axis.ticker.args["knots"] == [_ms(CLOSE), _ms(OPEN)]
-        assert axis.axis_label.endswith("no data from 00:00 to 08:00, left out")
+        assert axis.axis_label.endswith(
+            "no data from 00:00 to 08:00, left out (grey band)"
+        )
         bands = fig.select({"type": BoxAnnotation})
         assert [band.left for band in bands if band.fill_color == "gray"] == [
             _ms(CLOSE)
