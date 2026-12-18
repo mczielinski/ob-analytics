@@ -314,6 +314,25 @@ class _CutDateLocator(mdates.AutoDateLocator):
         return ticks[kept]
 
 
+def _limits_without_cut_margins(ax: Axes, cuts: np.ndarray) -> tuple[float, float]:
+    """The x limits of *ax*, with margins that are a share of the time shown.
+
+    Matplotlib puts a margin of a share of the whole span at each end.  With
+    a night cut out of the axis that margin is much wider than the same
+    share of what is left, and it shows as a blank strip.  Limits that the
+    renderer set itself are returned as they are.
+    """
+    low, high = ax.get_xlim()
+    if not ax.get_autoscalex_on():
+        return low, high
+    first, last = sorted(ax.dataLim.intervalx)
+    if not (np.isfinite(first) and np.isfinite(last) and last > first):
+        return low, high
+    cut = (np.clip(cuts[:, 1], first, last) - np.clip(cuts[:, 0], first, last)).sum()
+    margin = float(getattr(ax, "_xmargin", 0.05)) * ((last - first) - float(cut))
+    return max(low, first - margin), min(high, last + margin)
+
+
 def _cut_time_axes(axes: Iterable[Axes]) -> None:
     """Leave the spans with no data out of each time axis of *axes*.
 
@@ -348,7 +367,7 @@ def _cut_time_axes(axes: Iterable[Axes]) -> None:
             continue
         cut = CutTime(inside, CUT_GUTTER * shown)
         formatter = axis.get_major_formatter()
-        limits = ax.get_xlim()
+        limits = _limits_without_cut_margins(ax, inside)
         ax.set_xscale("function", functions=(cut.forward, cut.inverse))
         axis.set_major_locator(_CutDateLocator(cut))
         axis.set_major_formatter(formatter)
@@ -358,26 +377,18 @@ def _cut_time_axes(axes: Iterable[Axes]) -> None:
         _name_cuts(ax)
 
 
-CUT_NOTE_ROOM = 0.7
-"""The share of an axis's width its label may take with the cut note on one line."""
-
-
 def _name_cuts(ax: Axes) -> None:
-    """Add what the time axis of *ax* leaves out to its label.
+    """Add what the time axis of *ax* leaves out to its label, on a line of its own.
 
-    The note goes after the label on the same line.  On a narrow plot that
-    line would run into the date at the end of the axis, so there the note
-    goes on a line of its own.  An axis with no label, or one that has the
-    note already, is left as it is.
+    The label is centred and the date sits at the end of the axis, so a note
+    on the label's own line can run into the date when the axes are narrow
+    or are made narrower by a legend beside them.  An axis with no label, or
+    one that has the note already, is left as it is.
     """
     label, note = ax.get_xlabel(), time_cuts_text()
     if not label or not note or note in label:
         return
-    fig = cast(Figure, ax.get_figure())
-    drawn = ax.set_xlabel(f"{label}; {note}")
-    width = drawn.get_window_extent(cast(Any, fig.canvas).get_renderer()).width
-    if width > CUT_NOTE_ROOM * ax.bbox.width:
-        ax.set_xlabel(f"{label}\n{note}")
+    ax.set_xlabel(f"{label}\n{note}")
 
 
 def _mark_cuts(ax: Axes, cuts: np.ndarray) -> None:
@@ -438,7 +449,7 @@ def mpl_time_series(
 
 STEMS_AT_FULL_STRENGTH = 60
 """The most trades of one side whose stems are drawn at full strength.  The
-stems of more trades are fainter in proportion, so that hundreds of them
+stems of more trades are fainter, by more than in proportion, so that hundreds of them
 between two prices one tick apart do not make a solid block."""
 
 
@@ -464,7 +475,7 @@ def _draw_lollipops(
         side["price"].to_numpy(),
         colors=color,
         linewidth=0.9,
-        alpha=stem_alpha * min(1.0, STEMS_AT_FULL_STRENGTH / max(len(side), 1)),
+        alpha=stem_alpha * min(1.0, STEMS_AT_FULL_STRENGTH / max(len(side), 1)) ** 1.5,
     )
     ax.scatter(
         x,
@@ -1438,10 +1449,11 @@ def mpl_queue_position_per_order(
                 and top > 0
                 and abs(math.log10(top / beside)) < QUEUE_LABEL_DECADES
             )
+            anchor = max(top, beside) if close and beside is not None else top
             labelled[rank] = top
             ax.annotate(
                 f"{n:,}",
-                (xi, top),
+                (xi, anchor),
                 xytext=(0, 13 if close else 3),
                 textcoords="offset points",
                 ha="center",
@@ -1717,7 +1729,7 @@ def mpl_spread(
     ax.set_xlabel(time_axis_label())
     ax.set_ylabel(price_label("Spread", "quote currency"))
     _set_title(ax, title, data.get("notice"), pal)
-    ax.legend(loc="upper right")
+    ax.legend(loc="best")
     if own_figure:
         fig.tight_layout()
     return fig
@@ -2137,7 +2149,7 @@ def mpl_cumulative_signed_volume(
     ax.set_xlabel(time_axis_label())
     ax.set_ylabel(size_label("Signed volume", "buys minus sells"))
     ax.set_title(title)
-    ax.legend(loc="upper left")
+    ax.legend(loc="best")
     if own_figure:
         fig.tight_layout()
     return fig
