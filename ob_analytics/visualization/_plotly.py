@@ -51,6 +51,7 @@ from ob_analytics.visualization._data import (
 from ob_analytics.visualization._labels import (
     format_number,
     instant_text,
+    notice_lines,
     price_label,
     size_label,
     time_axis_label,
@@ -166,7 +167,8 @@ def _base_figure(
             # hangs over the plot; one two-line title is measured whole.
             text=(
                 f"{title}<br><span style='font-size:{size}px;font-weight:normal;"
-                f"color:{theme.palette.label}'>{html.escape(notice)}</span>"
+                f"color:{theme.palette.label}'>"
+                f"{'<br>'.join(html.escape(line) for line in notice_lines(notice))}</span>"
             ),
             # Sit the title on top of the plot area and grow the top margin
             # to fit it.
@@ -2955,6 +2957,7 @@ def plotly_data_quality(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any:
                     line={
                         "color": _rgba(color, 0.7 * spans.get("strength", 1.0)),
                         "width": 26,
+                        "simplify": False,
                     },
                     text=text,
                     hovertemplate="%{x|%H:%M:%S.%L}: %{text}<extra></extra>",

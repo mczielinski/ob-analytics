@@ -270,6 +270,13 @@ def prepare_depth_chart_data(
     return prepare_book_snapshot_data(order_book, level=level, **options)
 
 
+REPLAY_SIZE_TIMES_USUAL = 3.0
+"""The size axis of a book replay ends at most this many times the longest
+bar of its median frame.  One very large order, or the book of a market as
+it settles, would make the bars of every other frame too short to see.  A
+longer bar runs off the end of the axis."""
+
+
 def _replay_price_range(
     books: list[BookSnapshot], price_levels: int
 ) -> tuple[float, float] | None:
@@ -415,8 +422,10 @@ def prepare_book_replay_data(
         ``trades`` (``timestamp``, ``price``, ``volume`` and ``direction``,
         from the first frame to the last), ``per_order`` (``True`` at L3),
         ``bar_thickness`` (one bar thickness for every frame, the smallest of
-        the frames' :func:`book_bar_thickness`), ``size_max`` (the longest
-        bar of any frame, so every frame shares one size axis) and
+        the frames' :func:`book_bar_thickness`), ``size_max`` (where the size axis every frame shares
+        ends: the longest bar of any frame, or
+        :data:`REPLAY_SIZE_TIMES_USUAL` times the longest bar of the median
+        frame when that is less) and
         ``view_range`` (``price_range`` widened by a bar thickness each side,
         so the bars at its edges are drawn whole; ``None`` with it).
 
@@ -509,14 +518,15 @@ def prepare_book_replay_data(
         for book in books
     ]
     thickness = min((s["bar_thickness"] for s in snapshots), default=1.0)
-    size_max = max(
-        (
-            float(side["seg_hi"].max())
-            for s in snapshots
-            for side in (s["bids"], s["asks"])
-            if not side.empty
-        ),
-        default=1.0,
+    longest = [
+        max(float(side["seg_hi"].max()) for side in sides)
+        for s in snapshots
+        if (sides := [side for side in (s["bids"], s["asks"]) if not side.empty])
+    ]
+    size_max = (
+        min(max(longest), REPLAY_SIZE_TIMES_USUAL * float(np.median(longest)))
+        if longest
+        else 1.0
     )
     return {
         "snapshots": snapshots,
