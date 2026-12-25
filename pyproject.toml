@@ -134,6 +134,19 @@ backtest-engines = [
     "nautilus-trader>=1.222; python_version >= '3.12'",
 ]
 
+# Nautilus Trader and ccxt each pin uvloop to one exact version, and the two
+# pins move apart whenever one of them releases first.  Nothing installs the
+# engines together with ccxt, so they are locked apart: otherwise the lock
+# holds ccxt back on Python 3.12 and later, or takes a Nautilus pre-release,
+# to make one environment that has both.
+[tool.uv]
+conflicts = [
+    [
+        { extra = "ccxt" },
+        { group = "backtest-engines" },
+    ],
+]
+
 [tool.ruff.lint]
 # BLE001, S110 and S102 make every `except Exception`, every `except: pass`
 # and every `exec` carry a `noqa` comment that says why it is safe there.

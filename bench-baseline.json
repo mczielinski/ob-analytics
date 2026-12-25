@@ -5,97 +5,97 @@
       "run": "sample",
       "stage": "load",
       "events": 314057,
-      "seconds": 0.29629758299998343,
-      "peak_rss_mib": 417.1796875,
-      "reference_seconds": 0.09667704700001423
+      "seconds": 0.23025990899999726,
+      "peak_rss_mib": 489.296875,
+      "reference_seconds": 0.07990573499999698
     },
     {
       "run": "sample",
       "stage": "set_order_types",
       "events": 314057,
-      "seconds": 0.1389898429999903,
-      "peak_rss_mib": 500.734375,
-      "reference_seconds": 0.09667704700001423
+      "seconds": 0.11372720699999661,
+      "peak_rss_mib": 575.65625,
+      "reference_seconds": 0.07990573499999698
     },
     {
       "run": "sample",
       "stage": "price_level_volume",
       "events": 314057,
-      "seconds": 0.16002821800000788,
-      "peak_rss_mib": 506.08984375,
-      "reference_seconds": 0.09667704700001423
+      "seconds": 0.12385644599999068,
+      "peak_rss_mib": 585.12109375,
+      "reference_seconds": 0.07990573499999698
     },
     {
       "run": "sample",
       "stage": "depth_metrics",
       "events": 314057,
-      "seconds": 0.3331240159999993,
-      "peak_rss_mib": 644.49609375,
-      "reference_seconds": 0.09667704700001423
+      "seconds": 0.28773476399999254,
+      "peak_rss_mib": 720.62109375,
+      "reference_seconds": 0.07990573499999698
     },
     {
       "run": "sample",
       "stage": "order_aggressiveness",
       "events": 314057,
-      "seconds": 0.10722768399999438,
-      "peak_rss_mib": 644.49609375,
-      "reference_seconds": 0.09667704700001423
+      "seconds": 0.08819109499999911,
+      "peak_rss_mib": 720.62109375,
+      "reference_seconds": 0.07990573499999698
     },
     {
       "run": "sample",
       "stage": "queue_positions",
       "events": 314057,
-      "seconds": 0.133357932999985,
-      "peak_rss_mib": 644.49609375,
-      "reference_seconds": 0.09667704700001423
+      "seconds": 0.11472360300000162,
+      "peak_rss_mib": 720.62109375,
+      "reference_seconds": 0.07990573499999698
     },
     {
       "run": "synth",
       "stage": "load",
       "events": 316634,
-      "seconds": 1.2644157560000053,
-      "peak_rss_mib": 497.6953125,
-      "reference_seconds": 0.09444098000000167
+      "seconds": 1.0471165419999977,
+      "peak_rss_mib": 575.33203125,
+      "reference_seconds": 0.07623220499999661
     },
     {
       "run": "synth",
       "stage": "set_order_types",
       "events": 316634,
-      "seconds": 0.12587241200000676,
-      "peak_rss_mib": 497.6953125,
-      "reference_seconds": 0.09444098000000167
+      "seconds": 0.09934396100001663,
+      "peak_rss_mib": 575.33203125,
+      "reference_seconds": 0.07623220499999661
     },
     {
       "run": "synth",
       "stage": "price_level_volume",
       "events": 316634,
-      "seconds": 0.1650099109999985,
-      "peak_rss_mib": 497.6953125,
-      "reference_seconds": 0.09444098000000167
+      "seconds": 0.12049095400001875,
+      "peak_rss_mib": 575.33203125,
+      "reference_seconds": 0.07623220499999661
     },
     {
       "run": "synth",
       "stage": "depth_metrics",
       "events": 316634,
-      "seconds": 0.16100689000001012,
-      "peak_rss_mib": 502.44140625,
-      "reference_seconds": 0.09444098000000167
+      "seconds": 0.13475600599997506,
+      "peak_rss_mib": 577.5390625,
+      "reference_seconds": 0.07623220499999661
     },
     {
       "run": "synth",
       "stage": "order_aggressiveness",
       "events": 316634,
-      "seconds": 0.0932943180000052,
-      "peak_rss_mib": 502.44140625,
-      "reference_seconds": 0.09444098000000167
+      "seconds": 0.07111545300000444,
+      "peak_rss_mib": 577.5390625,
+      "reference_seconds": 0.07623220499999661
     },
     {
       "run": "synth",
       "stage": "queue_positions",
       "events": 316634,
-      "seconds": 0.11734513700000093,
-      "peak_rss_mib": 502.44140625,
-      "reference_seconds": 0.09444098000000167
+      "seconds": 0.09670836999998755,
+      "peak_rss_mib": 577.5390625,
+      "reference_seconds": 0.07623220499999661
     }
   ]
 }

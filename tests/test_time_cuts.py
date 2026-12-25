@@ -293,6 +293,20 @@ class TestPlotly:
             )
 
 
+def _bokeh_places_ticks_from_code() -> bool:
+    try:
+        from bokeh.models import CustomJSTicker  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+draws_a_cut_axis = pytest.mark.skipif(
+    not _bokeh_places_ticks_from_code(),
+    reason="this Bokeh cannot place ticks from code, so it draws no cut axis",
+)
+
+
 class TestBokeh:
     @pytest.fixture(autouse=True)
     def _needs_bokeh(self) -> None:
@@ -323,6 +337,7 @@ class TestBokeh:
         assert isinstance(fig.xaxis[0].ticker, DatetimeTicker)
         assert self._times(fig).max() == _ms(LAST)
 
+    @draws_a_cut_axis
     def test_the_marks_after_a_span_move_left_by_all_but_a_gutter(self) -> None:
         fig = self._tape(time_cuts=[(CLOSE, OPEN)])
 
@@ -331,6 +346,7 @@ class TestBokeh:
         assert times.min() == _ms(T0)
         assert times.max() - times.min() == pytest.approx(1.02 * shown, rel=1e-9)
 
+    @draws_a_cut_axis
     def test_the_ticks_and_the_label_are_for_the_cut_axis(self) -> None:
         from bokeh.models import BoxAnnotation, CustomJSTicker, CustomJSTickFormatter
 
@@ -358,6 +374,7 @@ class TestBokeh:
         assert isinstance(fig.xaxis[0].ticker, DatetimeTicker)
         assert self._times(fig).max() == _ms(LAST)
 
+    @draws_a_cut_axis
     def test_a_hover_reads_the_true_time(self) -> None:
         from bokeh.models import ColumnDataSource, CustomJSHover, HoverTool
         from bokeh.plotting import figure
@@ -385,6 +402,7 @@ class TestBokeh:
         assert self._column(source, "left_true_time").max() == _ms(LAST)
         assert self._column(source, "left").max() < _ms(LAST)
 
+    @draws_a_cut_axis
     def test_a_fixed_range_is_moved_with_the_marks(self) -> None:
         from bokeh.models import Range1d
         from bokeh.plotting import figure

@@ -674,7 +674,7 @@ class TestL2Gallery:
         out = generate_gallery(
             toy_l2_result, tmp_path / "g", view="l3", backends=["matplotlib"]
         )
-        page = out.read_text()
+        page = out.read_text(encoding="utf-8")
         assert "Queue Position -- L3" in page
         assert (
             "This run cannot draw this face: it needs per-order events, and this "

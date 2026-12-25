@@ -7,6 +7,8 @@ note and the tick labels of bars that are not cut by time.
 
 from __future__ import annotations
 
+import json
+
 import matplotlib
 
 matplotlib.use("Agg")
@@ -213,4 +215,4 @@ class TestQuoteCardStamp:
 def _all_text(fig, backend: str) -> str:
     if backend == "matplotlib":
         return "\n".join(t.get_text() for t in fig.findobj(Text))
-    return fig.to_json().replace("\\u002f", "/")
+    return json.dumps(fig.to_plotly_json(), ensure_ascii=False, default=str)
