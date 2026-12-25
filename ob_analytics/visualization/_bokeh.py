@@ -57,6 +57,7 @@ from ob_analytics.visualization._data import (
 from ob_analytics.visualization._labels import (
     format_number,
     instant_text,
+    notice_lines,
     price_label,
     size_label,
     time_axis_label,
@@ -495,15 +496,16 @@ def _base_figure(
     if notice:
         from bokeh.models import Title
 
-        fig.add_layout(
-            Title(
-                text=notice,
-                text_color=theme.palette.label,
-                text_font_style="normal",
-                text_font_size=f"{_AXIS_LABEL_FONT_PX * scale:g}px",
-            ),
-            "above",
-        )
+        for line in reversed(notice_lines(notice)):
+            fig.add_layout(
+                Title(
+                    text=line,
+                    text_color=theme.palette.label,
+                    text_font_style="normal",
+                    text_font_size=f"{_AXIS_LABEL_FONT_PX * scale:g}px",
+                ),
+                "above",
+            )
     return fig
 
 
@@ -1371,7 +1373,7 @@ def bokeh_order_lifetime(data: dict, *, theme: PlotTheme = DEFAULT_THEME) -> Any
         title=title,
         notice=data.get("notice"),
         x_axis_type="log",
-        x_axis_label="Lifetime, from placement to fill or cancel (s, log)",
+        x_axis_label="Lifetime, from placement to fill or cancel (log)",
         y_axis_label="Share of the outcome's orders (%)",
         x_range=Range1d(start=edges[0], end=edges[-1]),
         y_range=Range1d(start=data["y_range"][0], end=data["y_range"][1]),
@@ -2060,11 +2062,12 @@ def _bokeh_depth_curve(
         source = ColumnDataSource({"price": s["price"], "liquidity": s["liquidity"]})
         # "before" steps mirror the matplotlib ``where="pre"`` curve: the
         # level jumps to y_i before reaching x_i.
-        fig.varea(
+        fig.varea_step(
             x="price",
             y1=0,
             y2="liquidity",
             source=source,
+            step_mode="before",
             fill_color=color,
             fill_alpha=0.15,
         )
