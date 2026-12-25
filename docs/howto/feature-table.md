@@ -233,7 +233,7 @@ out of sample  R² +0.118   (38 rows)
 ```
 
 Read that as a demonstration of the shape, not as a finding. The bundled
-sample is ten minutes of one instrument, so 38 test rows can say almost
+sample is about thirty minutes of one instrument, so 38 test rows can say almost
 anything; and the split is one split, not a walk forward. What it does show is
 the workflow: sample on activity, measure as of each row's close, shift a
 target back by one row, and split in time.

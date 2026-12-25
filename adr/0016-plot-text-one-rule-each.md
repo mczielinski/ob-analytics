@@ -80,6 +80,11 @@ figure.
   window says which window, in UTC.
 - "instrument units" is not the name a trader would use. When a run
   records its unit, `SIZE_UNIT` is the one place to change.
+
+  *Note 2026-12-25: [0017](0017-plots-on-the-session-clock-in-the-run-unit.md)
+  changed both of these on 2026-12-09. A run that records its session time
+  zone is drawn on that clock, and a run that records its unit names it.
+  `SIZE_UNIT` is now only the text for a run that does not.*
 - A caller's own Matplotlib axes get the number format on the axes the
   face drew, and no others.
 - A plug-in backend is not checked; it can import the same functions.

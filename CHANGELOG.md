@@ -178,6 +178,15 @@ against an earlier commit of this release.
 
 ### Added
 
+- **`cast_columns` and `time_order_keys` are public names of
+  `ob_analytics.schemas`.** The guides already told a loader's author to build
+  the trades with `cast_columns(trades, TRADE_DTYPES)` and named
+  `time_order_keys` as the event order's key list, but neither was exported or
+  on the API page.
+- **Three how-to guides**: choosing a plot, building the plot gallery, and
+  following orders through the queue. The other guides, the architecture page
+  and the glossaries are brought up to date with the Kraken and Kalshi
+  sources, the seventeen Bokeh plots and the compiled engine's timings.
 - **Plots of the event rate and the order lifetime** (#607). `event_rate`
   draws how many times a second the book changed, stacked by kind: at L2 the
   times a price level gained or lost size, at L3 the orders created, changed

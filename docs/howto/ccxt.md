@@ -29,7 +29,9 @@ becomes an ob-analytics source by passing a venue id — no per-venue code.
 
     Each venue has its own values. [Binance](binance.md),
     [Coinbase](coinbase.md), [Kalshi](kalshi.md) and [Polymarket](polymarket.md)
-    open their own pages with them; Kraken has no page, so its values are above.
+    open their own pages with them. Kraken through ccxt has no page of its own,
+    so its values are above; [Capture Kraken order by order](kraken.md) covers
+    the per-order `kraken` source.
     Use the ccxt source for depth, spread and trades on the widest range of
     venues, prediction markets included. Don't use it for single orders (it is
     L2) or for events shorter than one update. [What each feed
@@ -62,7 +64,7 @@ A capture is a directory of segments with a `manifest.json` (see
 
 | File | Contents |
 |------|----------|
-| `depth.csv` | Price-level updates (`timestamp,exchange_timestamp,side,price,volume`; `volume` = new absolute size, `0` removes the level; `timestamp` is when the capture received the update) |
+| `depth.csv` | Price-level updates (`timestamp,exchange_timestamp,direction,price,volume,sequence,origin`; `volume` = new absolute size, `0` removes the level; `timestamp` is when the capture received the update; see [The file format](live-capture.md#the-file-format)) |
 | `trades.csv` | The trade tape (CCXT taker side; feeds trade-sign) |
 | `raw.jsonl` | The whole book CCXT reported once, then the changed levels of each book update with its timestamp and nonce, plus the trades as CCXT gave them (omit with `--no-raw`) |
 | `meta.json` | Counts + per-run diagnostics (exchange, tick size, lot size, book updates, errors) |
@@ -80,7 +82,7 @@ in whole lots of the lot size in use, it raises `ConfigError` too.
 
 ## Websockets or REST polling, chosen per venue
 
-The capturer reads each venue's declared capabilities:
+The source reads each venue's declared capabilities:
 
 - venues with CCXT Pro websockets (`exchange.has['watchOrderBook']` — most
   crypto CEXes) **stream** via `watch_order_book` / `watch_trades`;

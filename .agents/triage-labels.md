@@ -16,7 +16,8 @@ Edit the right-hand column to match whatever vocabulary you actually use.
 
 ## Current state in this repo
 
-Of the five, only `wontfix` exists today ("This will not be worked on"). The other
-four are created the first time `/triage` applies them. They are orthogonal to the
+Of the five, `needs-triage`, `ready-for-agent` and `wontfix` exist today.
+`needs-info` and `ready-for-human` do not: each is created the first time
+`/triage` applies it. They are orthogonal to the
 `area:` / `level:` / `effort:` taxonomy in `.agents/issue-tracker.md`: an issue
 carries one triage label and its area/level/effort labels at the same time.

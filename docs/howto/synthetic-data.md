@@ -22,8 +22,9 @@ print(session.events.shape, session.trades.shape)
 print(sorted(session.events["type"].unique().astype(str)))
 ```
 
-`generate_session` returns a `SynthSession` with three attributes: `events`,
-`trades`, and the `config` used. The same seed and config always produce
+`generate_session` returns a `SynthSession` with four attributes: `events`,
+`trades`, the `config` used, and `icebergs`, the ground truth for the iceberg
+injection (empty unless it is on). The same seed and config always produce
 byte-identical frames.
 
 ## Run it through the pipeline
@@ -130,6 +131,7 @@ no aggressor rests. This is a deliberate simplification.
 |-----------|---------|---------|
 | `mean_size` | `1.0` | Mean of the exponential order-size distribution. |
 | `min_size` | `0.01` | Lower bound applied to every size. |
+| `lot_size` | `1e-08` | Smallest size increment. Sizes are whole numbers of lots. |
 | `limit_bid_prob` | `0.5` | Probability a new limit order is a bid. |
 | `market_buy_prob` | `0.5` | Probability a market order is a buy. |
 

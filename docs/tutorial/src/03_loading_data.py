@@ -296,13 +296,15 @@ fig.tight_layout()
 #
 # ## Which loader path do you take?
 #
-# Three routes into the canonical frames, in decreasing order of
+# Five routes into the canonical frames, in decreasing order of
 # convenience:
 #
 # | Your raw data | What you write | Recipe |
 # |---|---|---|
 # | Bitstamp-format CSV capture (`orders.csv` + sibling `trades.csv`) | `Pipeline().run("run/orders.csv")` | [Use your own data](../howto/your-own-data.md) |
 # | LOBSTER message + orderbook files | `Pipeline.from_source("lobster", ctx=RunContext(trading_date=...)).run(folder)` | [Process LOBSTER files](../howto/lobster.md) |
+# | Databento market-by-order (DBN) file | `Pipeline.from_source("databento").run("file.mbo.dbn.zst")` | [Process Databento files](../howto/databento.md) |
+# | Price-level (L2) `depth.csv` + sibling `trades.csv` | `Pipeline.from_source("depth_csv").run(folder)` | [Process L2 feeds](../howto/l2-depth.md) |
 # | Any other venue, API, or log | a small loader class whose `load()` returns validator-passing frames | [Custom components](../howto/custom-components.md) |
 #
 # Whichever route you take, two warnings apply.

@@ -41,7 +41,7 @@ where the allocator happened to leave the previous stage's garbage.
 
 ``--envelope`` keeps the original mode this script started as: the bundled
 sample tiled to several sizes, each size in its own subprocess, peak RSS from
-``getrusage``. That is what the "Scale envelope" table in ``ARCHITECTURE.md`` is
+:func:`_peak_rss_mib`. That is what the "Scale envelope" table in ``ARCHITECTURE.md`` is
 measured with, and it answers a different question — how memory grows with the
 event count — so it is not part of the CI check.
 
@@ -101,8 +101,8 @@ At 160 the table is about 50M rows: about 17 GiB as a pandas frame, and about
 SUMMARIZE_MULTIPLES = [1, 4, 16]
 """Tiling multiples of the saved ``depth``, for ``--out-of-core``.
 
-Smaller than :data:`AGGREGATE_MULTIPLES` because the summary replay takes about
-12 s per copy of the sample however it is read."""
+Smaller than :data:`AGGREGATE_MULTIPLES` because the summary replay takes time
+in proportion to the rows, about 1 s per million, however it is read."""
 
 SYNTH_DURATION = 18_000.0
 """Seconds of synthetic session in the ``synth`` run: about 315k events.
@@ -233,15 +233,36 @@ def _stages(
     return state, list(zip(STAGES, steps, strict=True))
 
 
+PROCESS_STATUS = Path("/proc/self/status")
+"""Where Linux reports the high-water mark of this process's own memory."""
+
+
+def _status_peak_mib(status: str) -> float | None:
+    """The ``VmHWM`` line of a ``/proc/self/status`` text, in MiB."""
+    for line in status.splitlines():
+        if line.startswith("VmHWM:"):
+            return int(line.split()[1]) / 1024
+    return None
+
+
 def _peak_rss_mib() -> float:
     """The process high-water mark, in MiB.
 
-    ``ru_maxrss`` only ever rises, so a spike inside a stage is still caught
-    after it: what a stage reports is the largest the process has been by the
-    time that stage ends, which is the number the scale envelope is written in.
+    The mark only ever rises, so a spike inside a stage is still caught after
+    it: what a stage reports is the largest the process has been by the time
+    that stage ends, which is the number the scale envelope is written in.
+
+    On Linux the mark is ``VmHWM``, which starts again when a process starts a
+    new program. ``ru_maxrss`` does not: a child's is never below the memory
+    its parent held when it started the child, so a small child of a large
+    parent would report the parent's size. Elsewhere ``ru_maxrss`` is all
+    there is, in bytes on macOS and KiB on other systems.
     """
+    if PROCESS_STATUS.exists():
+        peak = _status_peak_mib(PROCESS_STATUS.read_text())
+        if peak is not None:
+            return peak
     maxrss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    # getrusage reports bytes on macOS and KiB on Linux.
     return maxrss / 1024**2 if sys.platform == "darwin" else maxrss / 1024
 
 

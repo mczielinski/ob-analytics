@@ -21,6 +21,11 @@ inheritance required.
 | `SupportsRequiredContext` | `required_context` | Optional: name the `RunContext` fields a run needs |
 | `LiveSource` | `snapshot` · `stream` · `shutdown_synthetic_events` | A `Source` that captures a live venue feed |
 | `Metric` | `needs` · `compute(result)` · `prepare(computed)` | A measurement taken from a finished run, drawn as a level-less plot |
+| `BarRule` | `name` · `default_threshold(frame, target_bars)` · `normalize(threshold)` · `assign(frame, threshold)` | A rule that cuts the trades into bars |
+| `Feature` | `name` · `columns` · `requires` · `compute(frame)` | One measured column set of a feature table |
+
+`Needs` is not a protocol. It is the declaration a `Metric` gives as `needs`:
+the tables and columns it reads from a run.
 
 A `Source` declares two coordinates: a `FeedType` (`matched_book`, `diff_feed`
 or `price_levels`; see [Data quality](../data-quality.md)) and a `Level` (`L2` vs

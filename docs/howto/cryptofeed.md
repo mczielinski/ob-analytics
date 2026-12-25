@@ -266,6 +266,7 @@ A venue that publishes no sequence number is never scored, and reports zero.
 | `--venue` | cryptofeed venue id (`bitstamp`, `binance`, `coinbase`, …) |
 | `--pair` | Symbol in cryptofeed notation (e.g. `BTC-USD`) |
 | `--level` | Force `L2` or `L3`; omit to discover it from the venue |
+| `--queue-size` | Messages the buffer between cryptofeed and the capture holds (default `10000`) |
 
 ## Which source for which venue
 

@@ -177,6 +177,7 @@ As well as the fields every capture writes, a Kraken capture records:
 | `readded_after_unseen_delete` | orders written as gone that Kraken sent again; each gets a new id, the old one with `#1` added |
 | `readded_after_delete` | orders Kraken deleted and added again later than the next message; each gets a new id the same way |
 | `parked_at_end` | orders outside the window when the capture ended |
+| `synthetic_deleted` | orders still open when the capture ended, each closed with a synthetic `deleted` row |
 | `messages_without_time` | book messages that carried no time |
 | `trade_events`, `pre_snapshot_trades_skipped`, `dropped` | trades written, left out as too early, and left out as unreadable |
 

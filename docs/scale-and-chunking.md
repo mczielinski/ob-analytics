@@ -22,7 +22,7 @@ title: Scale and chunking
 
 ob-analytics keeps the full event, depth, and trade tables in memory (pandas).
 The [scale envelope](architecture.md#scale-envelope) puts the comfortable
-ceiling at **~5M events (~5 GiB peak RSS)** — a few hours of a single liquid
+ceiling at **~5M events (about 4–5 GiB peak RSS)** — a few hours of a single liquid
 instrument. The [Databento adapter](howto/databento.md) opens the door to venue
 market-by-order (MBO) feeds whose *full* volume is far larger, so before
 building it we had to decide whether the in-memory model needs a chunked
@@ -47,20 +47,27 @@ smaller, and a session-length window is a fraction of that instrument's day.
 ### What fits — the supply side
 
 From the measured [scale envelope](architecture.md#scale-envelope) (WS-8.4a,
-`scripts/bench_scale.py --envelope`): peak RSS grows roughly linearly at **~1 GiB per 1M
+`scripts/bench_scale.py --envelope`): peak RSS grows roughly linearly at **~0.8 GiB per 1M
 events**, dominated by the depth stages.
 
 | events | peak RSS | depth stages |
 |--------|---------:|-------------:|
-| 314 k  | ~0.43 GiB | ~14 s |
-| 628 k  | ~0.73 GiB | ~25 s |
-| 942 k  | ~1.02 GiB | ~38 s |
-| 1.26 M | ~1.32 GiB | ~51 s |
+| 314 k  | ~0.53 GiB | ~0.5 s |
+| 628 k  | ~0.78 GiB | ~1.0 s |
+| 942 k  | ~1.03 GiB | ~1.5 s |
+| 1.26 M | ~1.26 GiB | ~2.1 s |
 
-The **comfortable ceiling ≈ 5M events / ~5 GiB** on a typical 16 GB machine.
-(That 5M point is a linear *extrapolation* from the measured rows above, not a
-direct measurement — see `bench_scale.py --envelope`. It is conservative: tiling adds
-transient overhead the extrapolation carries forward.)
+These are the figures of the architecture page, measured on 2026-11-23 on one
+Linux x86_64 desktop with the depth replay compiled with numba. The same
+command on 2026-12-25, on another desktop (32 threads, 30 GiB of memory), run
+twice, gave peaks of 0.53–0.58, 0.78–0.79, 1.04–1.05 and 1.29–1.30 GiB, and
+0.3, 0.6, 0.8 and 1.2 s. The seconds depend on the machine; the memory does
+much less.
+
+The **comfortable ceiling ≈ 5M events / about 4–5 GiB** on a typical 16 GB machine.
+(That 5M point is a linear *extrapolation* from the measured rows above, about
+4.2 GiB, not a direct measurement — see `bench_scale.py --envelope`. It is
+conservative: tiling adds transient overhead the extrapolation carries forward.)
 
 ### What a job needs — the demand side
 
@@ -222,7 +229,7 @@ across orders and windows. This is the same folder `save_data` writes for a sing
 and `load_data` reads it back. Each window is written as soon as it finishes.
 
 The output goes to disk, not into a `PipelineResult`, because the finished
-tables are themselves large. On the bundled sample a run peaks at 456 MiB, and
+tables are themselves large. On the bundled sample a run peaks at about 560 MiB, and
 its result alone takes 164 MiB, 110 MiB of that in `depth_summary`. A merged
 result held in memory would grow with the whole input and save about half the
 memory at best.
@@ -256,19 +263,29 @@ so the summary engine alone carries the book.
 
 ### Memory, measured
 
-The bundled sample tiled four times (1.26M events), with no trades, one process
-per row. "Load only" is the loaded events table and nothing else.
+Measured on 2026-12-25 on one Linux x86_64 desktop with 32 threads and 30 GiB
+of memory. The input is the bundled sample repeated four times in one
+`orders.csv` and `trades.csv` (1.26M order rows, two hours), each copy 30
+minutes later than the one before and with new order ids. Each row is one
+process, run twice; the windows are of equal length, and peak memory is
+`ru_maxrss`. "Load only" is `BitstampLoader().load` of the whole file and
+nothing else. One window is `Pipeline().run`; the others are
+`Pipeline().run_windows`.
 
 | windows | peak RSS | time |
 |--------:|---------:|-----:|
-| load only | 386 MiB | — |
-| 1 (a single run) | 1,507 MiB | 70 s |
-| 2 | 1,259 MiB | 71 s |
-| 4 | 953 MiB | 70 s |
-| 8 | 771 MiB | 71 s |
+| load only | 494 MiB | 0.5 s |
+| 1 (a single run) | 1,457–1,525 MiB | 2.3–2.4 s |
+| 2 | 1,134–1,149 MiB | 4.1–4.2 s |
+| 4 | 884–888 MiB | 4.1–4.3 s |
+| 8 | 626–642 MiB | 4.3–4.4 s |
 
-More windows bring the peak down toward the load-only floor at almost no cost in
-time.
+More windows bring the peak down. A windowed run of this input takes about
+2 s longer than a single run, whatever the number of windows: it first splits
+the file by order and by window in the working folder, and writes each table
+to Parquet. The windowed runs do not hold the whole events table, since the
+Bitstamp loader reads one window at a time, so "load only" is not a floor
+under them; the next section measures shorter windows.
 
 ### Memory of a long input
 
@@ -432,35 +449,49 @@ summarize_depth_file("out", "out-10bps", depth_bps=10)
 
 ### Memory, measured
 
-Measured on 2026-11-23 with `scripts/bench_scale.py --out-of-core`, on one
-Linux x86_64 desktop with 15 GiB of memory. The script saves the bundled
-sample's run, copies its `depth_summary` and `depth` files end to end to make
-longer ones, and measures each size in its own process. "As pandas" is the
-memory the table would take if `load_data` read it.
+Both tables were measured on 2026-12-25 with
+`scripts/bench_scale.py --out-of-core`, on one Linux x86_64 desktop (32
+threads, 30 GiB of memory). The script saves the bundled sample's run, copies
+its `depth_summary` and `depth` files end to end to make longer ones, and
+measures each size in its own process. "As pandas" is the memory the table
+would take if `load_data` read it.
 
 `aggregate_by_time(path, "depth_summary", every="1min", how="mean")`:
 
 | rows | on disk | as pandas | peak RSS | time |
 |-----:|--------:|----------:|---------:|-----:|
-| 314 k | 6 MiB | 0.1 GiB | 590 MiB | 0.2 s |
-| 5.0 M | 95 MiB | 1.7 GiB | 1,027 MiB | 1.3 s |
-| 20.1 M | 379 MiB | 6.9 GiB | 1,123 MiB | 4.6 s |
-| 50.2 M | 948 MiB | 17.2 GiB | 1,160 MiB | 10.8 s |
+| 314 k | 6 MiB | 0.1 GiB | 473 MiB | 0.1 s |
+| 5.0 M | 95 MiB | 1.7 GiB | 817 MiB | 0.5 s |
+| 20.1 M | 379 MiB | 6.9 GiB | 1,264 MiB | 1.8 s |
+| 50.2 M | 948 MiB | 17.2 GiB | 1,233 MiB | 4.4 s |
 
-The largest table would not fit in this machine's memory as a frame. Read in
-parts, it takes about 1.1 GiB. From 5M to 50M rows the peak rises by about
-130 MiB: Arrow keeps some freed memory for reuse rather than handing it back.
+The largest table is 17.2 GiB as a frame. Read in parts, it takes about
+1.2 GiB. The peak does not rise from 20M to 50M rows. Between 5M and 20M rows
+it varies from run to run by a few hundred MiB with how Arrow's reader threads
+reuse memory: two more runs of those sizes peaked at 740–901 MiB and
+1,146–1,298 MiB.
+
+The figures this page gave until 2026-12-25 were measured on 2026-11-23 on a
+desktop with 15 GiB of memory, and their peaks were too high. The script read
+each process's peak from `ru_maxrss`, which on Linux is never less than the
+memory of the script that started the process, and the script had by then run
+the sample. It now reads the process's own peak (`VmHWM`).
 
 `summarize_depth_file(path, dest)`:
 
 | depth rows | peak RSS | time |
 |-----------:|---------:|-----:|
-| 314 k | 830 MiB | 8 s |
-| 1.3 M | 830 MiB | 30 s |
-| 5.0 M | 830 MiB | 120 s |
+| 314 k | 442 MiB | 0.5 s |
+| 1.3 M | 534 MiB | 1.4 s |
+| 5.0 M | 596 MiB | 4.7 s |
 
-The time is the summary engine's, about 25 s per million rows, read in parts
-or not. The memory does not grow with the file.
+The summary engine is compiled with numba
+([ADR 0003](https://github.com/mczielinski/ob-analytics/blob/main/adr/0003-numba-for-the-rebuild-loops.md)).
+The time is the engine's, a little under 1 s per million rows, read in parts
+or not. Before the engine was compiled it was about 25 s per million rows. The
+peak rises by about 150 MiB from 314k to 5M rows, where the table itself is 16
+times longer. The 830 MiB this page gave for every size until 2026-12-25 was
+the script's own memory, for the reason above.
 
 ## References
 

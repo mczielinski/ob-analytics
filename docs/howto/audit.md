@@ -155,7 +155,8 @@ Two of these are judgement calls worth stating plainly:
   each such step back as `sequence_restarts`, and `audit` leaves those out of
   `sequence_out_of_order`.
 
-  Most sources carry no sequence that can prove a message was lost. On those,
+  Most sources carry no sequence that can prove a message was lost;
+  `cryptofeed`, on venues that publish one, and `kalshi` do. On the others,
   `audit` prints `0 row(s) numbered` for the venue sequence, and a dropped
   message shows only indirectly, as orphan or stale orders:
 
@@ -166,6 +167,8 @@ Two of these are judgement calls worth stating plainly:
   | `cryptofeed` | one number per message, on venues that publish one | gaps and order |
   | `ccxt`, including Binance | rises, but skips on its own | order only |
   | `ccxt` for Kalshi and Polymarket | none | nothing |
+  | `kalshi` | one number per book message | gaps and order |
+  | `kraken` | none: the capture checks Kraken's checksum instead | nothing |
   | `databento` | rises, but skips on its own | order only |
 
   Databento numbers every message on the venue's channel. A file usually holds
@@ -192,8 +195,8 @@ Two of these are judgement calls worth stating plainly:
   | Source | Shows | What `unmatched_trades` counts |
   |---|---|---|
   | `bitstamp` | maker and taker | trades missing either |
-  | `lobster`, `databento`, `cryptofeed` at L3 | maker only: a taker trades on arrival and never rests | trades missing the maker |
-  | `ccxt`, `depth_csv`, `cryptofeed` at L2 | neither: price levels have no order identity | nothing |
+  | `lobster`, `databento`, `kraken`, `cryptofeed` at L3 | maker only: a taker trades on arrival and never rests | trades missing the maker |
+  | `ccxt`, `kalshi`, `depth_csv`, `cryptofeed` at L2 | neither: price levels have no order identity | nothing |
 
   LOBSTER's trades do carry a taker, but it is a guess: Nasdaq ITCH names only
   the resting order of an execution, and the reader picks the most recent new

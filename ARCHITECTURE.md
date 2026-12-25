@@ -11,11 +11,11 @@ order; an L2 run skips the two marked *(L3)*.
 | **Load & normalize** | A source's loader reads its files into one event table (L3) or one depth table (L2). Built-in offline sources: Bitstamp CSV, LOBSTER message and orderbook files, Databento DBN market-by-order, and the L2 depth CSV. The ccxt, cryptofeed, kalshi and kraken captures write files that these sources read |
 | **Build trades** | Each source supplies its trades: Bitstamp and the captures read the companion `trades.csv`, LOBSTER takes the execution rows (types 4/5) from the message file, and Databento pairs each fill with the book event that took the size off |
 | **Classify orders** *(L3)* | `set_order_types`: label each order as *market*, *resting-limit*, *cancelled-limit*, *market-limit*, *pre-existing* (first seen mid-stream), or *unknown* |
-| **Price-level depth** | `price_level_volume`: track the volume at each price level. At L2 the loader reads this table directly. LOBSTER can use the official orderbook file for ground-truth depth |
-| **Depth metrics** | `depth_metrics`: best bid/ask, spread, and liquidity in configurable BPS bins; trades the venue left unlabelled are signed here |
+| **Price-level depth** | `price_level_volume`: track the volume at each price level. At L2 the loader reads this table directly. LOBSTER can take its depth from the official orderbook file, its venue book |
+| **Depth metrics** | `summarize_depth` (stage `depth_metrics`): best bid/ask, spread, and liquidity in configurable BPS bins; trades the venue left unlabelled are signed here |
 | **Aggressiveness** *(L3)* | `order_aggressiveness`: how far each new limit order sits from the best price on its own side when it arrives, in BPS |
 | **Analytics** *(after the run)* | Registered metrics (VPIN, Kyle's lambda, trade imbalance, transaction costs, …), bars, the feature table, hidden liquidity, order lifecycles and queue positions *(L3)*, and the data-quality audit, all computed from the run's tables. The result keeps the lifecycles, queue, book snapshots, bars and feature table it builds (`result.lifecycles()`, `result.queue()`, …) |
-| **Visualize / export** | Depth heatmaps, event maps, trade charts, flow-toxicity plots, HTML galleries. Matplotlib (default) or Plotly backend; Bokeh draws four plots: trade_tape, depth_heatmap, book_snapshot and depth_chart. Parquet, the source formats, hftbacktest and Nautilus Trader output |
+| **Visualize / export** | Depth heatmaps, order activity maps, trade charts, flow-toxicity plots, HTML galleries. Matplotlib (default) or Plotly backend; Bokeh draws 17 of the concepts, listed under [Visualization](https://mczielinski.github.io/ob-analytics/api/visualization/). Parquet, the source formats, hftbacktest and Nautilus Trader output |
 
 ---
 
@@ -33,20 +33,28 @@ order; an L2 run skips the two marked *(L3)*.
   widens the interface. `_engine_frames.py` is the one place that converts
   between pandas frames and the engine's arrays. Modules outside `engine/` call
   the engine only through it and through `engine/__init__.py`; `depth.py`
-  hands `PriceLevelBook` the depth table's columns as arrays.
+  hands `PriceLevelBook` the depth table's columns as arrays. There is one
+  exception: `depth.py` also imports `engine/_depth_replay.py` and calls its
+  `fill_breaks`, so that the depth bands plot shares ticks among the depth
+  bins by the engine's own rule.
   This is what lets the inside be replaced with a faster implementation, or
   fed one event at a time, without anything above it moving.
 - **Two API levels** — `Pipeline` for one-line runs; individual classes
   (`BitstampLoader`, `BitstampTradeReader`, etc.) for step-by-step control.
 - **Pluggable everything** — any object with the right method signature works;
-  no inheritance required (structural typing via `Protocol`).
+  no inheritance required (structural typing via `Protocol`). Another package
+  adds a plug-in through an entry-point group, with no edit here:
+  `ob_analytics.sources`, `ob_analytics.metrics`, `ob_analytics.bar_rules`,
+  `ob_analytics.features`, `ob_analytics.writers` and
+  `ob_analytics.plot_backends`. The built-ins register on import
+  ([ADR 0006](https://github.com/mczielinski/ob-analytics/blob/main/adr/0006-registration-on-import.md)).
 - **One `Source` shape, file or live.** Every data source states its `level`
   (L2/L3) and `feed_type`, carries typed `settings`, and implements one or both
   capabilities — `OfflineSource` (replay stored files) and `LiveSource`
   (capture a venue). Both register in the one `SOURCES` registry
   (`register_source`), and third-party sources load through the
   `ob_analytics.sources` entry-point group. The built-in sources stay in this
-  package, each behind an optional extra (`live`, `ccxt`, `cryptofeed`,
+  package, each behind an optional extra (`live`, `kalshi`, `ccxt`, `cryptofeed`,
   `databento`), so a core install pulls in no venue client. A source for
   another venue can ship as its own package and register through that group,
   with no change here.
@@ -71,10 +79,38 @@ order; an L2 run skips the two marked *(L3)*.
   (`DepthCsvSettings`). `PipelineConfig` holds the instrument and pipeline
   settings only. A source states the grid its data is usually on as `grid`
   (`InstrumentGrid`), and the run's config starts from it.
+- **A run carries what its data is declared to show.** A source declares its
+  feed type, trade attribution, sequence kind, clocks and trade order. The
+  run keeps them as `FeedDeclarations` on the result, and `audit` holds the
+  run to them. For a capture, the capture record (`meta.json`) replaces the
+  reading source's declarations, because the reading source did not make
+  the data (`capture_record.run_declarations`).
 - **Every plot is declared once.** `visualization/_concepts.py` lists each
   plot concept, the levels it has and the backends that draw it. The backend
   modules only draw, and the gallery, `plot_result` and `plot` all read the
   same table.
+- **Plots are on the session clock.** A run with a session time zone is drawn
+  on that zone's wall clock, and its size axes name the run's unit. One
+  function, `on_clock`, moves the times before any renderer runs
+  ([ADR 0017](https://github.com/mczielinski/ob-analytics/blob/main/adr/0017-plots-on-the-session-clock-in-the-run-unit.md)).
+- **A time axis leaves out time with no data.** The long gaps of a run are
+  its time cuts (`time_cuts_of`), and every backend draws its time axes
+  without them
+  ([ADR 0019](https://github.com/mczielinski/ob-analytics/blob/main/adr/0019-a-time-axis-leaves-out-time-with-no-data.md)).
+
+---
+
+## Layers
+
+The package is five layers, bottom to top: sources, the engine, analytics,
+plots and export, and the public API. The shared schema and the small helpers
+every layer uses (`schemas`, `config`, `protocols`, `exceptions` and a few
+others) sit under all five. A layer imports only from the layers below it.
+[ADR 0001](https://github.com/mczielinski/ob-analytics/blob/main/adr/0001-layered-architecture-with-a-shared-schema.md)
+states the rule and lists the few upward imports that are allowed.
+`tests/test_layer_imports.py` puts every module in a layer and checks every
+import against the rule, and `tests/test_engine_boundary.py` checks the
+engine more closely.
 
 ---
 
@@ -170,12 +206,12 @@ gives the measurements and the limits of a windowed run.
 **Reading a saved run is not bound by its size.** `ob_analytics.scan` reads
 one table of a saved folder one batch at a time, so its memory does not grow
 with the file; only the result it returns has to fit.
-On the machine above, `aggregate_by_time` reduced a 50M-row `depth_summary`
-(17.2 GiB as a pandas frame, more than the machine's 15 GiB) to one-minute
-buckets in 11 seconds with a peak of about 1.1 GiB, about 130 MiB more than
-on 5M rows, and `summarize_depth_file` rebuilt the summary from a 5M-row
-`depth` table in 0.8 GiB, the same as from 314k rows.
-*(Measured on 2026-11-23 with `scripts/bench_scale.py --out-of-core`; see
+On a second desktop (30 GiB of memory), `aggregate_by_time` reduced a 50M-row
+`depth_summary` (17.2 GiB as a pandas frame) to one-minute buckets in about
+4 seconds with a peak of about 1.2 GiB, no more than on 20M rows.
+`summarize_depth_file` rebuilt the summary from a 5M-row `depth` table in
+about 0.6 GiB, about 150 MiB more than from 314k rows.
+*(Measured on 2026-12-25 with `scripts/bench_scale.py --out-of-core`; see
 [Reading a saved run in parts](https://mczielinski.github.io/ob-analytics/scale-and-chunking/#reading-a-saved-run-in-parts).)*
 
 ---
@@ -185,12 +221,12 @@ on 5M rows, and `summarize_depth_file` rebuilt the summary from a 5M-row
 These are known and not yet fixed. Each one is a decision still to make, not a
 wrong number.
 
-- **The depth heatmap hides lasting levels on a dense book.** On a book with
+- **The depth heatmap merges price levels on a dense book.** The image has
+  at most 600 price rows (`depth_raster(max_rows=600)`). On a book with
   thousands of one-cent price levels (an L2 capture can have about 17,000),
-  many levels share one pixel row, and the linear colour scale draws most of
-  them in the same dark colour. Zoom in to a narrow price range
-  (`price_from`, `price_to`) and set `col_bias` to a value in `(0, 1)`, or to
-  `0` or less for a log scale, to see them.
+  many levels share one row, and the row shows only the largest size among
+  them. Zoom in to a narrow price range (`price_from`, `price_to`) to see
+  each level.
 - **The feature table does not carry the metric diagnostics.**
   `vpin` and `kyle_lambda` each return a result with `significant` and
   `diagnostics` beside the table.
@@ -198,9 +234,10 @@ wrong number.
   checks. To check a thin tape, call the two functions directly.
 - **Colour scales do not follow the theme.** `PlotTheme` and its `Palette`
   set the side, aggressor, outcome and neutral colours on every backend. The
-  continuous colour scales are fixed: Viridis on the depth heatmap, and Blues
-  on the cancellations and liquidity-at-touch plots. The Matplotlib heatmap's
-  gray background is fixed too.
+  continuous colour scales are fixed: reversed Viridis on the depth heatmap
+  (`DEPTH_COLORMAP`), and one blue ramp (`SEQUENTIAL_RAMP`) on Order
+  Activity, Cancellations and the queue composition panel
+  ([ADR 0018](https://github.com/mczielinski/ob-analytics/blob/main/adr/0018-light-for-little-on-heat-maps-and-trade-markers.md)).
 - **Databento: a lost queue priority is not modelled.** Databento's modify
   (`M`) can move an order to another price or make it bigger. At the venue
   both lose queue priority. The shared schema has no event for that, so the
@@ -237,10 +274,10 @@ classDiagram
     class Source {
         <<Protocol>>
         +name: str
+        +settings_class: type
+        +settings: SourceSettings
         +level: Level
         +feed_type: FeedType
-        +settings: SourceSettings
-        +grid: InstrumentGrid
     }
     class OfflineSource {
         <<Protocol>>
@@ -279,6 +316,8 @@ classDiagram
     class DepthCsvSource
     class CcxtSource
     class CryptofeedSource
+    class KalshiSource
+    class KrakenSource
 
     class EventLoader {
         <<Protocol>>
@@ -306,7 +345,7 @@ classDiagram
         +config: PipelineConfig
         +level: Level
         +declarations: FeedDeclarations
-        +metric(name, **settings) DataFrame
+        +metric(name, **settings)
         +plot(concept, level, **kwargs)
         +audit() DataQualitySummary
     }
@@ -328,11 +367,15 @@ classDiagram
     OfflineSource <|.. DepthCsvSource
     LiveSource <|.. CcxtSource
     LiveSource <|.. CryptofeedSource
+    LiveSource <|.. KalshiSource
+    LiveSource <|.. KrakenSource
 ```
 
 `BitstampSource`, `LobsterSource`, `DatabentoSource` and `DepthCsvSource` also
 implement `SupportsWriter`; `LobsterSource` implements `SupportsComputeDepth`
-and `SupportsRequiredContext` too.
+and `SupportsRequiredContext` too. A source may also declare a `grid`
+(`InstrumentGrid`) and a `trade_attribution`; both are optional, and
+`grid_of` and `trade_attribution_of` read them with a default.
 
 ---
 
@@ -346,9 +389,11 @@ and `SupportsRequiredContext` too.
 | **L2 depth CSV** | L2 | `Pipeline.from_source("depth_csv").run(...)` | Optional companion `trades.csv` (signed via trade-sign classification) |
 | **CCXT** (live L2 capture) | L2 | `capture ccxt --venue <venue>` | Public trade tape (taker side) |
 | **cryptofeed** (live capture) | L2 or L3, discovered from the venue | `capture cryptofeed --venue <venue>` | Public trade tape (taker side) |
+| **Kalshi** (live L2 capture, `[kalshi]` extra) | L2, replays as `depth_csv` | `capture kalshi --pair <market ticker>` | Public trade channel, at the Yes price (taker side) |
+| **Kraken** (live L3 capture, `[live]` extra) | L3, replays as `bitstamp` | `capture kraken --pair <pair>` | Public trade channel (taker side, no order ids) |
 
 The bundled sample under `ob_analytics/_sample_data/` is a modern BTC/USD
-capture (`orders.csv` + `trades.csv`).
+capture (`orders.csv.gz` + `trades.csv`).
 
 ### L2 vs L3: the resolution axis
 
@@ -473,11 +518,11 @@ ob_analytics/
     ├── _palette.py       # Palette: the colours every backend draws with
     ├── _matplotlib.py    # Matplotlib renderers
     ├── _plotly.py        # Plotly renderers
-    └── _bokeh.py         # Bokeh renderers (four plots: trade_tape, depth_heatmap, book_snapshot, depth_chart)
+    └── _bokeh.py         # Bokeh renderers (17 of the concepts)
 ```
 
 **Live capture** is optional (install with `pip install "ob-analytics[live]"`,
-`[ccxt]`, or `[cryptofeed]`), is supported on Linux and macOS only, and writes into the same
+`[kalshi]`, `[ccxt]`, or `[cryptofeed]`), is supported on Linux and macOS only, and writes into the same
 CSV schema the pipeline reads. Give your
 `Source` the live capability -- the three `LiveSource` async-iterator methods
 (`snapshot`, `stream`, `shutdown_synthetic_events`) -- and `register_source`

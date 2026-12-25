@@ -41,6 +41,8 @@ reason for the work points at #136 and #138, not at the dataframe library.
 for the depth stages as a whole. There is no per-stage split. #144, which would
 build one, is open. The gate written into #104 — "at least 2x on loader and
 analytics at 5M events or more" — cannot be measured today.
+*Note 2026-12-25: `scripts/bench_scale.py` now measures time and peak memory
+per stage, and `ARCHITECTURE.md` ("Where the time goes") gives the split.*
 
 **Narwhals gives portability, not speed.** Narwhals code running over a
 pandas-backed frame runs pandas. Speed needs a real conversion to Polars, which
@@ -58,6 +60,9 @@ from pandas `merge_asof` on tolerance, ties, and nulls — the join-semantics tr
 `DepthLoader.load`, `DataWriter.write`, and `OfflineSource.compute_depth`.
 Decision 4 predates that merge. Widening those signatures now would change a
 shape third parties are invited to implement.
+*Note 2026-12-25: `compute_depth` is now on its own protocol,
+`SupportsComputeDepth` in `ob_analytics/protocols.py`. It still takes and
+returns pandas.*
 
 ## The decision
 
@@ -98,6 +103,11 @@ shape third parties are invited to implement.
 7. **The engine does not change.** This part of decision 4 stands. `queue.py`
    and `order_book` stay numpy, behind the boundary #136 draws, and get faster
    only through #138 and only when a benchmark asks.
+   *Note 2026-12-25: `queue.py` is now the pandas face of the queue
+   reconstruction. The numpy code moved to `ob_analytics/engine/_queue.py`
+   (#136), and its loop is compiled with numba in
+   `ob_analytics/engine/_queue_replay.py` (#138,
+   [0003](0003-numba-for-the-rebuild-loops.md)).*
 
 ## Considered and rejected
 

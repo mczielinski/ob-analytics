@@ -62,7 +62,11 @@ something false about the run.
    price. Other markets keep size.
 9. **Merged problem spans are paler** when the problem holds a small
    share of their time, and the note says so. Trade-tape stems are fainter
-   when one side has more than 400 trades.
+   when one side has more than 60 trades.
+   *Corrected 2026-12-25: this read "400". The limit has been 60 since the
+   change this record came with (`STEMS_AT_FULL_STRENGTH` in
+   `visualization/_matplotlib.py`), and only the Matplotlib backend fades
+   the stems.*
 
 ## Rejected
 

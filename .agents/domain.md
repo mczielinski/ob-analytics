@@ -23,9 +23,9 @@ If you later want an ADR to be public, add it to `docs/` *and* to the `nav` in
 
 - **`CONTEXT.md`** at the repo root.
 - **`adr/`**: read ADRs that touch the area you're about to work in.
-- **`ARCHITECTURE.md`** at the repo root, and **`docs/architecture.md`** — these
-  already exist and describe the pipeline structure. Read them before proposing
-  structural change.
+- **`ARCHITECTURE.md`** at the repo root. It describes the pipeline structure;
+  read it before proposing structural change. (`docs/architecture.md` is not a
+  second document: it only includes `ARCHITECTURE.md` into the site.)
 
 If any of these files don't exist, **proceed silently**. Don't flag their
 absence; don't suggest creating them upfront. The `/domain-modeling` skill
@@ -39,7 +39,7 @@ This is a single-context repo: one package, `ob_analytics/`, one glossary.
 ```
 /
 ├── CONTEXT.md
-├── adr/                 ← empty today; ADRs are created lazily
+├── adr/                 ← one numbered file per decision (0001-…md onward)
 └── ob_analytics/
 ```
 
@@ -69,4 +69,4 @@ gap (note it for `/domain-modeling`).
 If your output contradicts an existing ADR, surface it explicitly rather than
 silently overriding:
 
-> _Contradicts ADR-0007 (event-sourced orders), but worth reopening because…_
+> _Contradicts ADR-0002 (the public API stays pandas), but worth reopening because…_

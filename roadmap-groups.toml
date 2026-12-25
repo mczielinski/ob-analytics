@@ -65,9 +65,8 @@ issues = [112, 137, 106, 134, 99, 100, 101, 102, 103, 98, 240]
 id = "engine"
 title = "Part 3 - a faster engine and a streaming core"
 prose = """
-Speed and size. The faster engine and the streaming core are built last, and the
-work on data larger than memory sits here too. The diagram shows what each one
-waits on.
+Speed and size: the faster engine, the streaming core, and the work on data
+larger than memory. The diagram shows what each one waits on.
 """
 issues = [112, 136, 100, 114, 143, 144, 116, 138, 139, 206, 424]
 
@@ -204,9 +203,9 @@ label = "a prediction market"
 # issue numbers: the generator prints the numbers beside it.
 
 [[hold]]
-issues = [138, 203]
+issues = [203]
 reason = """\
-build these only when a measurement asks for them. The speed test put most of \
+build this only when a measurement asks for it. The speed test put most of \
 the run time in the depth metrics, which is an argument against porting the \
 loaders\
 """
@@ -225,7 +224,6 @@ loaders\
 102 = "Kalshi"
 103 = "Polymarket"
 104 = "frame type"
-105 = "live view"
 106 = "CCXT"
 107 = "trade signs"
 108 = "audit command"

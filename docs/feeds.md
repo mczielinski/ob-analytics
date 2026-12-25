@@ -23,7 +23,9 @@ Each how-to page for a source opens with its row of these tables.
 The values were checked in September 2026 with ccxt 4.5.84 and cryptofeed
 2.4.1, by reading their code and by short live captures of public data. A value
 that could not be checked says why. [How the values were
-checked](#how-the-values-were-checked) gives the details.
+checked](#how-the-values-were-checked) gives the details. The `ccxt` extra has
+since moved to ccxt 4.5.93 or later, and the values were not checked again on
+that version.
 
 ## The properties
 
@@ -325,7 +327,7 @@ Whether a trade's buy or sell comes from the venue or is worked out.
 - **Values:** from the venue; classified with Lee–Ready.
 - **Sources:** every live source reports it. A `depth_csv` file without a
   `direction` column (`side` in older files) is classified.
-- **Lets you conclude:** trade signs and flow toxicity (VPIN, order flow
+- **Lets you conclude:** trade signs and flow toxicity (VPIN, trade
   imbalance).
 - **Stops you concluding:** with a classified side, that each sign is right.
   Lee–Ready is wrong for some trades, and a wrong sign looks like any other.
@@ -612,7 +614,8 @@ as an independent check of the top of the native book.
 On 28 September 2026 we made captures of about 5 minutes on every live source
 above, and of 13 to 20 minutes on the quieter venues (Kalshi, Polymarket,
 Blockchain.com and Independent Reserve). We ran `audit` on each, and read the
-ccxt 4.5.84 and cryptofeed 2.4.1 code for each venue. The table says how each
+ccxt 4.5.84 and cryptofeed 2.4.1 code for each venue (the `ccxt` extra now
+needs 4.5.93 or later; the values were not checked again on it). The table says how each
 source's values were found. A value not listed for a source came from reading
 the code.
 

@@ -29,8 +29,8 @@ log of "order added / changed / cancelled" messages with no authoritative
 matched state; reassembling it can leave a bid resting above an ask because
 the feed never told us the two met.
 
-Each format **declares** its family, so downstream code reasons about crossing
-*by coordinate, not by format name*:
+Each source **declares** its family, so downstream code reasons about crossing
+*by coordinate, not by source name*:
 
 ```python
 from ob_analytics import BitstampSource, LobsterSource, FeedType
@@ -40,14 +40,14 @@ LobsterSource().feed_type    # FeedType.MATCHED_BOOK
 FeedType.DIFF_FEED == "diff_feed"   # True — the enum mixes in str
 ```
 
-A format that predates the attribute reads back as `FeedType.UNKNOWN`, so you
-can always do `getattr(fmt, "feed_type", FeedType.UNKNOWN)` without special-casing.
+A source that predates the attribute reads back as `FeedType.UNKNOWN`, so you
+can always do `getattr(source, "feed_type", FeedType.UNKNOWN)` without special-casing.
 
 ## Price-level (L2) feeds
 
 An L2 feed has no orders, only the venue's total size at each price. Every L2
-source declares `FeedType.PRICE_LEVELS`: the ccxt source, cryptofeed at L2, and
-`depth_csv`. The venue does not publish a crossed book, so a crossed capture
+source declares `FeedType.PRICE_LEVELS`: the ccxt source, the `kalshi` source,
+cryptofeed at L2, and `depth_csv`. The venue does not publish a crossed book, so a crossed capture
 means the capture's copy is wrong, most often because it kept a level that the
 venue removed. `audit` scores it as an error, as for a matched book.
 

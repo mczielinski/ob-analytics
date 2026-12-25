@@ -16,33 +16,7 @@ can step through the session in a book replay and rewrite it order by
 order; chapters 2, 4 and 6 end with exercises that do exactly that, each
 with a solution you open after you try it.
 
-Two runnable notebook tutorials cover the core workflow today.
-
-Both notebooks run on the bundled sample data and are executed in CI, so
-they never drift from the API:
-
-- **[A crypto session, end to end](https://github.com/mczielinski/ob-analytics/blob/main/docs/notebooks/01_crypto_session.ipynb)**
-  (`01_crypto_session.ipynb`) — load the bundled Bitstamp capture, discover
-  what it can plot with `available_concepts`, render one-line plots, and
-  finish with flow-toxicity analytics.
-- **[L2 vs L3 microstructure](https://github.com/mczielinski/ob-analytics/blob/main/docs/notebooks/02_l3_microstructure.ipynb)**
-  (`02_l3_microstructure.ipynb`) — the same book at aggregate (L2) and
-  per-order (L3) resolution: book snapshots, order lifecycles and outcomes,
-  cancellation behaviour, and the `prepare` escape hatch.
-
-Run them locally with:
-
-```bash
-git clone https://github.com/mczielinski/ob-analytics.git
-cd ob-analytics
-uv sync --group dev --extra interactive
-uv run jupyter lab docs/notebooks/
-```
-
 ## Chapters
-
-The tutorial is growing into a full guide (executed at build time, figures
-rendered from the bundled data):
 
 1. **[From a price to an order book](01_from_price_to_book.md)** — no
    finance knowledge assumed: markets, bourses, the L1 ticker, and the
@@ -65,6 +39,30 @@ rendered from the bundled data):
    concepts × levels × backends model behind every figure, and how to
    compose your own
 
-The whole tutorial is complete. For task-focused recipes, see the
+## Notebooks
+
+Two notebooks supplement the chapters with a hands-on pass over the core
+workflow. Both run on the bundled sample data and are executed in CI, so they
+never drift from the API:
+
+- **[A crypto session, end to end](https://github.com/mczielinski/ob-analytics/blob/main/docs/notebooks/01_crypto_session.ipynb)**
+  (`01_crypto_session.ipynb`) — load the bundled Bitstamp capture, discover
+  what it can plot with `available_concepts`, render one-line plots, and
+  finish with flow-toxicity analytics.
+- **[L2 vs L3 microstructure](https://github.com/mczielinski/ob-analytics/blob/main/docs/notebooks/02_l3_microstructure.ipynb)**
+  (`02_l3_microstructure.ipynb`) — the same book at aggregate (L2) and
+  per-order (L3) resolution: book snapshots, order lifecycles and outcomes,
+  cancellation behaviour, and the `prepare` escape hatch.
+
+Run them locally with:
+
+```bash
+git clone https://github.com/mczielinski/ob-analytics.git
+cd ob-analytics
+uv sync --group dev --extra interactive
+uv run --with jupyterlab jupyter lab docs/notebooks/
+```
+
+For task-focused recipes, see the
 [how-to guides](../howto/full-control.md); to look up a term, the
 [glossary](../glossary.md).

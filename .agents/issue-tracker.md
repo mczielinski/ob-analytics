@@ -5,17 +5,16 @@ Use the `gh` CLI for all operations.
 
 ## Which repo
 
-This clone is a fork of `phil8192/ob-analytics`, but all issues live on the fork,
-not on the parent. Two settings keep `gh` pointed at the fork:
+`mczielinski/ob-analytics` is a repository of its own, not a GitHub fork: it
+has no parent repo. The code began as a port of the R package from
+`phil8192/ob-analytics`, but no issue or pull request belongs there.
 
-- `origin` is the only remote (the unused `upstream` remote was removed).
-- `gh repo set-default mczielinski/ob-analytics` is recorded in `.git/config`.
-
-With both in place, plain `gh issue ...` commands resolve to the fork and need no
-`--repo` flag. If `gh` ever asks which repository to use, or an issue number that
-should exist comes back "not found", the default has been lost: re-run
-`gh repo set-default mczielinski/ob-analytics`. Never let a write land on the
-parent repo.
+`origin` is the only remote, so plain `gh issue ...` commands resolve to
+`mczielinski/ob-analytics` and need no `--repo` flag. No `gh repo set-default`
+is recorded, and none is needed with one remote. If `gh` ever asks which
+repository to use (a second remote was added, say), pass
+`--repo mczielinski/ob-analytics` or run
+`gh repo set-default mczielinski/ob-analytics`.
 
 ## Conventions
 

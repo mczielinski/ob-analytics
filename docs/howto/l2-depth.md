@@ -163,8 +163,11 @@ Because there are no order IDs, the `maker` / `taker` (and event-id) columns are
 The gallery adapts to the resolution. An L2 face reads only the depth table,
 the depth summary and the trades, so an L2 result draws every L2 face: the
 trade tape, depth heatmap, order activity, book snapshot, depth chart, book
-replay, liquidity at the touch, depth bands, price view, events
-histogram and trade size. An L2 result cannot draw an L3 face, because an L3
+replay, event rate, time of day, liquidity at the touch, depth bands, book
+shape, spread, cost to trade, price view, events histogram, trade size, volume
+profile, cumulative signed volume, mid response and data quality. The
+[Visualization API](../api/visualization.md) names the concept of each. An L2
+result cannot draw an L3 face, because an L3
 face needs per-order events. The gallery shows that face's card with a note
 that says what the face needs, and it draws no plot on the card.
 
@@ -207,6 +210,8 @@ get_spread(summary)
 !!! note "Live L2 capture"
     A live L2 capture writes this schema directly: the [ccxt source](ccxt.md)
     records `depth.csv` and `trades.csv` for any CCXT venue, including
-    [Kalshi](kalshi.md). It also records the market's tick size and size
-    step in `meta.json`, and the pipeline uses them, in Python and in
+    [Kalshi](kalshi.md). The [`kalshi` source](kalshi.md) and the
+    [cryptofeed source](cryptofeed.md) at L2 write the same files, and all
+    three replay as `depth_csv`. Each also records the market's tick size and
+    size step in `meta.json`, and the pipeline uses them, in Python and in
     `ob-analytics process`.

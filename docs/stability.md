@@ -96,15 +96,58 @@ documentation only.
   `ob_analytics.writers`, `ob_analytics.metrics`, `ob_analytics.features`,
   `ob_analytics.bar_rules`, `ob_analytics.plot_backends`). A plug-in may need
   changes in a minor release.
+- **What a plug-in is written with.** The optional protocols
+  (`SupportsWriter`, `SupportsComputeDepth`, `SupportsRequiredContext`),
+  `WriteTarget`, `Needs` and `RunContext`; the declarations a source makes
+  (`Level`, `FeedType`, `TradeAttribution`, `SequenceKind`, `Clocks`,
+  `TradeOrder`, `FeedDeclarations`) and the functions that read them
+  (`declarations_of`, `clocks_of` and the other `*_of` functions);
+  `SourceSettings`, `Credential`, `InstrumentGrid` and `CliOption`; and the
+  `get_*`, `list_*` and `load_*_plugins` functions of each registry, other
+  than `list_writers`, which is promised. The level names `L2` and `L3` are
+  promised with the plot concepts.
+- **The Python names in `ob_analytics.schemas`.** The contract objects
+  (`TABLES`, `Table`, `Column`, `PRICE`, `SIZE`, `TURNOVER`, `depth_bins`,
+  `DepthBin`, `depth_bin_name`), `EVENT_DTYPES` and `TRADE_DTYPES`, the
+  validators (`validate_events_df`, `validate_trades_df`,
+  `validate_depth_df`), `cast_events`, `cast_columns`, `time_order_keys`
+  and the constants. The columns, dtypes and units they
+  describe are promised (see above).
+- **The classes of the built-in sources.** The source, settings, loader,
+  trade reader and writer classes of `ob_analytics.bitstamp`, `lobster`,
+  `databento` and `depth_csv` (`BitstampSource`, `LobsterLoader`,
+  `DatabentoSettings`, `DepthCsvWriter` and the rest), the functions those
+  modules export, and `ParquetWriter` and `OutputTables` in
+  `ob_analytics.data`. The source names are promised, so
+  `Pipeline.from_source("lobster")` and `save_data(..., fmt="lobster")` keep
+  working if a class changes.
+- **Analysis functions outside the package root.** A function or constant in
+  the `__all__` of `ob_analytics.depth`, `analytics`, `queue`, `trade_sign`,
+  `cost` or another analysis module that the package root does not export,
+  such as `depth.get_spread`, `analytics.trade_impacts`,
+  `queue.queue_age_grid`, `trade_sign.prevailing_mid` and
+  `cost.cost_to_trade`. So are the built-in rule, feature and metric classes
+  (`TimeRule`, `SpreadFeature`, `VpinMetric` and the rest).
+- **The data quality types.** `DataQualitySummary`, `QualityCheck`, `Severity`
+  and `BookDifference`, and the names of the checks. A release may add a check
+  or change what one reports.
+- **Plot helpers.** `save_figure`, `focus_window`, `busiest_window`,
+  `FocusWindow` and `format_time_axis`.
+- **Synthetic, toy and sample data.** `ob_analytics.synth`, the toy session
+  of `ob_analytics.datasets` (`toy_events`, `toy_trades` and the rest), and
+  `sample_csv_path` and `sample_data_dir`.
 - **The gallery.** `generate_gallery`, `PipelineResult.gallery()`,
   `build_gallery_model`, `PlotSpec`, `GalleryModel` and the `*_card`
   functions.
 - **The order-book engine** (`ob_analytics.engine`).
 - **Live capture** (`ob_analytics.live`): the source and settings classes and
-  `run_capture`. The capture folder they write is promised (see above).
+  `run_capture`, and the modules that read and write a capture's files
+  (`ob_analytics.capture_record`, `ob_analytics.capture_files`). The capture
+  folder they write is promised (see above).
 - **The backtester export** (`ob_analytics.interop`). It follows the formats of
   hftbacktest and NautilusTrader, which can change.
-- **Themes and palettes** (`PlotTheme` and its fields).
+- **Themes and palettes** (`PlotTheme` and its fields, `Palette`,
+  `DEFAULT_THEME` and `DEFAULT_PALETTE`).
 
 ## Internal
 

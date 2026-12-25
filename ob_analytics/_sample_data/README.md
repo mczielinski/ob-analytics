@@ -45,7 +45,8 @@ change what you see:
   gap stayed in the rebuilt book: `2002347646152704` at 78,333 and
   `2002347642003458` at 78,374. The book that `order_book()` rebuilds is
   crossed for 91.6% of the session; with those two orders removed when a trade
-  first proves them gone, it is crossed for 1.3%. `audit` names both. The
+  first proves them gone, it is crossed for 1.3%. `audit` counts both and names the worst; `audit --json`
+  names both. The
   depth summary leaves a crossed level out of its touch, so they change it
   much less: without them, 45 trades rather than 48 have a negative
   effective spread, and no trade is flagged as hidden either way. Captures made now fetch the book again until it overlaps the
@@ -76,10 +77,25 @@ trades = BitstampTradeReader().load(events, sample_data_dir())
 
 ## Regenerating the sample
 
-`ob-analytics capture bitstamp` writes a segment directory
-matching this layout (it also emits a `raw.jsonl` frame log that is
-intentionally **not bundled** — far larger than orders + trades combined,
-no extra value for pipeline users).
+The bundled files are a capture in format version 1, which the readers still
+accept: times are milliseconds, `trades.csv` names the side `side` and the
+size `amount`, `orders.csv` has no `sequence` or `origin` column, and
+`meta.json` has no `capture_format`.
+
+`ob-analytics capture bitstamp` now writes format version 2, so a new capture
+has the same three file names but not the same contents: times are
+nanoseconds, `trades.csv` names the side `direction` and the size `volume`,
+`orders.csv` gains `sequence` and `origin`, and `meta.json` holds different
+fields (`capture_format`, `venue`, `symbol`, `started` / `ended`, the
+`n_*_events` counts, `snapshot_fetches`, `snapshot_overlap`, `tick_size`,
+`lot_size`; no `pair`, `channels`, URLs, `live_orders` or `reconnects`). It
+also emits a `raw.jsonl` frame log that is intentionally **not bundled** — far
+larger than orders + trades combined, no extra value for pipeline users.
+
+Replacing the sample this way therefore changes more than the data: the
+figures in this file, the golden numbers in
+`tests/test_regression_snapshot.py`, and every documentation page that quotes
+the sample would need to be redone.
 
 ```bash
 OUT=$(mktemp -d)  # a new directory, so the capture is its first segment

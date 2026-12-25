@@ -36,6 +36,13 @@ The instrument's smallest size increment, in the instrument's own units. Named
 `lot_size`; a stored size (`volume`) is a whole number of lots, multiplied by
 `lot_size` to get the instrument's units.
 
+**Instrument grid**:
+The tick size and lot size a source's data is usually on. Typed
+`InstrumentGrid`, and declared by a source as `grid`. A run's config starts
+from it, and a field the caller sets wins. A bare "grid" may also mean the
+tick grid alone: the prices that are whole ticks.
+_Avoid_: grid for a plot's layout, or for the time steps of the queue age map
+
 **Instrument units**:
 The units a user states a setting in: BTC, shares or contracts for a size, the
 quote currency for a price. Every size or price setting is in these units,
@@ -69,7 +76,8 @@ ingested at L1; `Level` has no such value.
 
 **L3 / market-by-order (MBO)**:
 One record per individual order, with a stable order identity. Bitstamp,
-LOBSTER and Databento are L3.
+LOBSTER, Databento and Kraken's `level3` channel are L3, and so is cryptofeed
+on a venue that publishes its orders.
 
 **L2 / market-by-price (MBP)**:
 Aggregate resting size per price, with no order identity. Most CCXT venues,
@@ -127,8 +135,16 @@ that was resting, and the taker, the order that arrived and traded against it.
 Named `trade_attribution` and typed `TradeAttribution`; a property of the
 source. `BOTH` when the feed reports every order, takers included (Bitstamp's
 `live_orders`). `MAKER_ONLY` when it shows resting orders only, so a taker never
-appears (LOBSTER, Databento, cryptofeed). `NONE` for L2, which has no order
+appears (LOBSTER, Databento, Kraken, cryptofeed at L3). `NONE` for L2, which has no order
 identity. The unmatched-trades check counts only the orders the feed can name.
+
+**Trade order**:
+Which clock puts a feed's trades in order with its order events. Named
+`trade_order` and typed `TradeOrder`; a property of the source. `RECEIVE`,
+the default, when both come in one stream, so receive time orders them.
+`VENUE` when trades come on another connection (Kraken), so only exchange
+time orders them. The stale-order check reads it.
+_Avoid_: trade ordering, trade sequence
 
 **Faithful**:
 Replayed exactly as the feed states it, crossed resting orders included.
@@ -184,6 +200,13 @@ The best ask price minus the best bid price. Named `get_spread` where it is
 extracted.
 Its width through time, in the quote currency and in basis points, is
 measured by `quoted_spread`.
+
+**Stub quote**:
+A quote more than 30 times as wide as the run's usual spread, the median
+spread of its readable quotes (`STUB_QUOTE_SPREADS`), such as the quote a
+stock has before the open. The trade tape and the depth heatmap take no mid
+from one (`without_stub_quotes`, `adr/0020`). The measures still read it.
+_Avoid_: placeholder quote, bad quote
 
 **Mid-price**:
 The average of the best bid and the best ask, and the reference point distances
@@ -410,8 +433,10 @@ _Avoid_: bucket, ring; say band only for a depth bin as `depth_bands` draws it
 **Depth bands**:
 The size resting in each depth bin over time, one column per bin and side.
 Computed by `depth_bands`, and drawn by the `depth_bands` plot concept, which
-stacks one band per depth bin, or one band per tick where a depth bin is
-narrower than a tick (`adr/0013`).
+stacks one band per depth bin. Where every depth bin is narrower than a tick,
+it draws one band per tick. Where a bin is a tick or more but under four ticks
+wide (`DEPTH_BAND_MIN_TICKS`), it adds neighbouring bins up until a band is at
+least that wide (`adr/0013`).
 
 **Book shape**:
 The size resting in each depth bin, averaged over the run and weighted by
@@ -465,9 +490,12 @@ _Avoid_: format, connector, adapter, driver, backend
 
 **Declarations**:
 What a run's data is declared to show: feed type, trade attribution, sequence
-kind and clocks. They come from the source, and a capture record replaces any
-it holds. A result carries them (`FeedDeclarations`), saves them with its
-tables, and `audit` holds the run to them.
+kind, clocks and trade order. They come from the source, and a capture record
+replaces any it holds. A result carries them (`FeedDeclarations`), saves them
+with its tables, and `audit` holds the run to them. `FeedDeclarations` also
+holds `sequence_restarts`, which is a count a capture records and not a
+declaration: how many times its venue sequence started again at a new opening
+book.
 _Avoid_: profile, metadata
 
 **Credential**:
@@ -535,14 +563,15 @@ the capture, what that source declares, the capture's level, the reading
 source, and the instrument's tick and lot size. Typed `CaptureRecord`, read
 with `read_record`. The pipeline uses its tick and lot size when the caller
 sets none, and its declarations in place of the reading source's.
+_Avoid_: meta, metadata (that is the Parquet key-value metadata)
 
 **Reading source**:
-The offline source that reads a capture's files back: `depth_csv` for a ccxt
-capture, `bitstamp` for a cryptofeed L3 one. A live source declares it as
+The offline source that reads a capture's files back: `depth_csv` for an L2
+capture (ccxt, Kalshi, cryptofeed L2), `bitstamp` for an L3 one (Bitstamp,
+Kraken, cryptofeed L3). A live source declares it as
 `replay_source`, and the capture record keeps it, so `process` and `audit`
 need no `--source` for a capture.
 _Avoid_: replay format, reader (that is a loader or trade reader)
-_Avoid_: meta, metadata (that is the Parquet key-value metadata)
 
 **Origin**:
 Which part of a capture wrote a row: `snapshot` (the opening book), `stream`
@@ -571,9 +600,20 @@ not advance means a reordered or repeated message.
 **Unmatched trade**:
 A trade that could not be tied back to a resting order.
 
+**Set-aside order**:
+An order a loader left out of the book because its price is off the tick
+grid, with every later record of it. The Databento loader sets aside an order
+priced under a dollar in steps finer than a cent. The count is
+`set_aside_orders`, and `audit` reports it.
+_Avoid_: dropped order, skipped order, filtered order
+
 **Data quality summary**:
-The per-run health report on a feed, covering crossing, unmatched trades,
-duplicate ids, pre-existing orders and sequence faults.
+The per-run health report on a feed, covering crossing (the depth table, the per-order book and the venue
+book), trades (unmatched trades, stale orders), order ids (duplicate ids,
+orphan orders, pre-existing orders), values no book can hold (a negative
+size, a price of zero or less, set-aside orders), sequence faults and the
+two clocks, among others.
+Typed `DataQualitySummary`; `audit` returns it.
 
 ## Plots
 
@@ -588,7 +628,30 @@ What a plot shows, independent of resolution — for example `depth_heatmap` or
 _Avoid_: chart type, plot kind, view
 
 **Face**:
-One rendered plot: a concept at one resolution on one backend.
+A concept at one resolution, or at none for a level-less plot, with the
+backends that draw it. Typed `Face`. One face drawn by one backend is one
+rendered plot.
+_Avoid_: variant as an identifier, face for one backend's figure alone
+
+**Payload**:
+The dict a prepare function returns and a renderer draws. It holds every
+value the plot shows, so the backends draw the same picture and compute
+nothing of their own (`adr/0009`).
+_Avoid_: plot data as an identifier, spec, model
+
+**Scene**:
+What every gallery face of one run is drawn from: the run's tables in display
+units, with the windows and the price band the faces share. Typed `Scene`;
+the gallery builds one per run.
+_Avoid_: context (that is the run context), state
+
+**Time cut**:
+A span of time a run has no data in, which a time axis leaves out. The cuts
+are the long gaps between the times of the run's events, or of its depth when
+it has no events, and not a table of trading hours. Named `time_cuts`, and
+read with `time_cuts_of` (`adr/0019`).
+_Avoid_: session break, range break (that is Plotly's own word), gap (a
+capture gap or a sequence gap)
 
 **Card**:
 One entry in a gallery: a title, a note on how to read it, and one panel per

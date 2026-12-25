@@ -74,7 +74,7 @@ book, seen from the Yes side:
 | a No bid at 0.91 for 306 contracts | an ask at 0.09 for 306 |
 
 Trades follow the same rule. Every trade price is the Yes price. The trade's
-`side` is `buy` when the taker bought Yes and `sell` when the taker bought No.
+`direction` is `buy` when the taker bought Yes and `sell` when the taker bought No.
 
 Prices are in dollars, between 0 and 1, so a price is also the market's
 probability of Yes. Sizes are numbers of contracts, and can be fractional.
