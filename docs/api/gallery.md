@@ -24,6 +24,11 @@ it to a self-contained HTML page.
 To convert a result to display units yourself, use
 [`display_result`](schemas.md#ob_analytics.display.display_result).
 
+A time axis leaves out the long spans a run has no data in. `time_cuts_of`
+gives those spans; pass `time_cuts=` to `plot_result` to set them yourself.
+
+::: ob_analytics.visualization.gallery.time_cuts_of
+
 ## Gallery model
 
 ::: ob_analytics.visualization.gallery.build_gallery_model

@@ -5,7 +5,7 @@ title: Pipeline
 # Pipeline
 
 The main orchestrator. Runs the full sequence: load → build trades →
-classify → depth. Use `Pipeline(source=...)` for LOBSTER or other registered
+classify → depth → order aggressiveness. Use `Pipeline(source=...)` for LOBSTER or other registered
 sources, or pass individual components (`loader=`, `trade_reader=`) to override
 specific stages. Flow-toxicity metrics are computed *after* the run by calling
 `vpin` / `kyle_lambda` / `trade_imbalance` on

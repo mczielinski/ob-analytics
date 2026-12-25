@@ -278,8 +278,8 @@ change the schema version, and an older reader ignores it.
 ### The run's declarations
 
 When `save_data` is given a result, each file also records the run's
-declarations (`FeedDeclarations`: feed type, trade attribution, sequence kind,
-clocks, and a capture's sequence restarts) as a JSON object under
+declarations (`FeedDeclarations`: feed type, trade attribution, trade order,
+sequence kind, clocks, and a capture's sequence restarts) as a JSON object under
 `ob_analytics_declarations`. `load_result` reads it, so `result.audit()` and
 `ob-analytics audit --from-parquet` check a saved run against what its data
 was declared to show. A folder without the key gets the declarations of the
@@ -294,6 +294,16 @@ per-order (L3) run that loaded no events still comes back as L3. A folder
 without the key (written by an older version) gets L2 when its `events` table
 is empty and L3 otherwise. The key is optional and does not change the schema
 version.
+
+### The run's session time zone
+
+When `save_data` is given a result whose source knows the venue's time zone,
+each file also records it under `ob_analytics_session_tz`, as an IANA zone
+name such as `"America/New_York"`. `load_result` reads it, so a saved run
+comes back with the `session_tz` it had and its plots are on the same clock.
+A run whose source knows no zone writes no key, and a file without it (also
+one written by an older version) loads with no zone. The key is optional and
+does not change the schema version.
 
 ### The loader's counts
 
@@ -628,8 +638,10 @@ data.
 The Arrow tables carry the key-value metadata the Parquet files carry, except
 the level: the schema version under `ob_analytics_schema_version`, the tick
 size under `ob_analytics_tick_size`, the lot size under
-`ob_analytics_lot_size`, the run's config under `ob_analytics_config` and the
-source's declarations under `ob_analytics_declarations`. `ob_analytics_level`
+`ob_analytics_lot_size`, the run's config under `ob_analytics_config`, the
+source's declarations under `ob_analytics_declarations`, the session time zone
+under `ob_analytics_session_tz` and the loader's counts under
+`ob_analytics_loader_counts`. `ob_analytics_level`
 is written only to the files; in memory, read `result.level`.
 
 `to_polars()` needs polars, which ob-analytics does not install. Without it the

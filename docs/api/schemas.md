@@ -34,6 +34,8 @@ describes the same tables.
 
 ::: ob_analytics.schemas.depth_bin_name
 
+::: ob_analytics.schemas.SCHEMA_VERSION
+
 ## Display units
 
 ::: ob_analytics.display.display_result
@@ -46,9 +48,17 @@ describes the same tables.
 
 ::: ob_analytics.schemas.validate_depth_df
 
+::: ob_analytics.schemas.EVENT_COLUMNS
+
+::: ob_analytics.schemas.TRADE_COLUMNS
+
+::: ob_analytics.schemas.DEPTH_COLUMNS
+
 ::: ob_analytics.schemas.EVENT_DTYPES
 
 ::: ob_analytics.schemas.TRADE_DTYPES
+
+::: ob_analytics.schemas.empty_frame
 
 ::: ob_analytics.schemas.cast_events
 

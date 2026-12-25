@@ -144,6 +144,7 @@ from ob_analytics.schemas import (
 )
 
 __all__ = [
+    "DBN_PRICE_DIVISOR",
     "DatabentoLoader",
     "DatabentoSettings",
     "DatabentoSource",
@@ -155,10 +156,10 @@ __all__ = [
 # Spelled out here rather than imported from ``databento_dbn`` so this module
 # imports, and the source registers, without the optional dependency.
 
-#: Databento fixed-point price scale: one raw unit is 1e-9 of the quote
-#: currency, so the raw integer divides by this to reach the quote currency.
-#: This is the feed's encoding, not the instrument's tick.
 DBN_PRICE_DIVISOR = 1_000_000_000
+"""Databento's fixed-point price scale: one raw unit is 1e-9 of the quote
+currency, so the raw integer divides by this to reach the quote currency.
+This is the feed's encoding, not the instrument's tick."""
 
 #: The grid a US equity is on: a cent tick and whole shares.  DBN sizes are
 #: whole shares or contracts, so one lot is one unit and the canonical integer

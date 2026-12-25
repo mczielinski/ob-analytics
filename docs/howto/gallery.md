@@ -58,7 +58,7 @@ per-order events. The view chooses which faces get a card:
 | View | Cards | Columns |
 |---|---|---|
 | `l2` | every L2 face, then the analytics | one per backend |
-| `l3` | every L3 face | one per backend |
+| `l3` | every L3 face, then the analytics | one per backend |
 | `both` | every face, then the analytics | one per backend |
 | `comparison` | one per plot, the L2 face beside the L3 face | L2 and L3, on one backend |
 

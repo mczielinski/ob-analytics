@@ -7,7 +7,7 @@ Contains the symmetric set of Bitstamp-specific components:
 * :class:`BitstampWriter` — writes events back to Bitstamp CSV
 * :class:`BitstampSource` — the source descriptor (offline replay + live capture)
 
-Format-agnostic analytics (e.g. :func:`~ob_analytics.analytics.order_aggressiveness`)
+Source-agnostic analytics (e.g. :func:`~ob_analytics.analytics.order_aggressiveness`)
 live in :mod:`ob_analytics.analytics`.
 """
 

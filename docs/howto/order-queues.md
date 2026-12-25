@@ -116,8 +116,10 @@ ahead of it, `queue_len` is the number of orders at the level, and `age_s` is
 the seconds since the order was placed. `result.queue(levels="all")` keeps
 every price level, not only the touch.
 
-`queue_waits` joins the queue to the lifecycles: one row per order whose life
-ended, with the rank it joined at and how long it then waited.
+`queue_waits` joins the queue to the lifecycles: one row per order that is in
+the queue and whose life ended, with the rank it joined at and how long it
+then waited. With the touch queue, that is the orders that rested at the best
+bid or ask at some time, about half of the sample's ended orders.
 
 ```python
 from ob_analytics import queue_waits
