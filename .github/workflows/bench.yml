@@ -18,6 +18,13 @@
 # is reported, but the report does not fail the job. Change the image and
 # record a new baseline in the same pull request.
 #
+# The uv cache is off for this job. A job that restored the cache measured a
+# peak about 70 MiB lower than one that downloaded the same packages, and the
+# cache is keyed on uv.lock and saved only by a job that passes. So every
+# change to uv.lock ran without the cache, failed against a baseline recorded
+# with it, and could not pass on a rerun. With the cache off every run
+# installs the same way, and the baseline is recorded that way too.
+#
 # Its own job rather than a step in the test matrix: a timed run should not
 # share a runner with anything else, and it takes a few minutes, since each
 # stage is timed three times.
@@ -46,7 +53,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
         with:
-          enable-cache: true
+          enable-cache: false
       - run: uv sync --group dev
 
       - name: Check the baseline
