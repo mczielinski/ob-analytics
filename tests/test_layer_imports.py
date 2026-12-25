@@ -156,7 +156,7 @@ def _imported_modules(path: pathlib.Path, importer: str | None = None) -> set[st
     to the module name of *path*.
     """
     importer = importer or _module_name(path)
-    tree = ast.parse(path.read_text(), filename=str(path))
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     found: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):

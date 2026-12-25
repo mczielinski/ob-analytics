@@ -1320,7 +1320,7 @@ def generate_gallery(
                 if backend not in _BACKEND_MODULES
                 else f"The {backend!r} backend could not be loaded: {e}"
             )
-    loaded = frozenset(drawn) - unloaded.keys()
+    loaded = frozenset(drawn).difference(unloaded)
 
     rendered_dirs: set[str] = set()
     logged: set[str] = set()

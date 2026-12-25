@@ -51,7 +51,7 @@ _ALLOWED_ROOTS = frozenset(
 
 def _imported_modules(path: pathlib.Path) -> set[str]:
     """Every module name *path* imports, absolute and relative alike."""
-    tree = ast.parse(path.read_text(), filename=str(path))
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     names: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -136,7 +136,7 @@ class TestCallersUseTheInterface:
         # frame faces built on it, and the depth module, which drives the L2
         # book (#580); never directly.
         def imports_engine(path: pathlib.Path) -> bool:
-            tree = ast.parse(path.read_text(), filename=str(path))
+            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
             for node in ast.walk(tree):
                 if isinstance(node, ast.Import):
                     names = [alias.name for alias in node.names]
@@ -169,7 +169,8 @@ class TestCallersUseTheInterface:
         builders = [
             path.name
             for path in sorted(_PACKAGE_DIR.rglob("*.py"))
-            if _ENGINE_DIR not in path.parents and "OrderEvents(" in path.read_text()
+            if _ENGINE_DIR not in path.parents
+            and "OrderEvents(" in path.read_text(encoding="utf-8")
         ]
         assert builders == ["_engine_frames.py"]
 
