@@ -97,6 +97,12 @@ order; an L2 run skips the two marked *(L3)*.
   its time cuts (`time_cuts_of`), and every backend draws its time axes
   without them
   ([ADR 0019](https://github.com/mczielinski/ob-analytics/blob/main/adr/0019-a-time-axis-leaves-out-time-with-no-data.md)).
+- **A plot shows the usual state of the run.** One outlier does not set a
+  plot's scale: the book faces are drawn at the last usual moment of the
+  busiest window, and the size axis of a book replay ends at three times the
+  longest bar of its median frame. The note under the title names what was
+  left out
+  ([ADR 0021](https://github.com/mczielinski/ob-analytics/blob/main/adr/0021-a-plot-shows-the-usual-state-of-the-run.md)).
 
 ---
 

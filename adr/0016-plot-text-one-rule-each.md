@@ -31,6 +31,8 @@ different text in different places:
    one figure adds (the instant of a book, the side of a queue, "no data")
    follows after a colon: `Book Snapshot: 2026-11-10 14:59:59 UTC`. A
    longer explanation goes in the notice line under the title.
+   *Note 2026-12-25: Plotly and Bokeh do not wrap a title, so a notice
+   longer than 130 characters is written as several lines (`notice_lines`).*
 
 2. **Time is UTC, and the axis says so.** *Superseded by
    [0017](0017-plots-on-the-session-clock-in-the-run-unit.md) on

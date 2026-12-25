@@ -737,8 +737,7 @@ class TestPeakMemory:
             [
                 sys.executable,
                 "-c",
-                "from scripts import bench_scale;"
-                "print(bench_scale._peak_rss_mib())",
+                "from scripts import bench_scale; print(bench_scale._peak_rss_mib())",
             ],
             capture_output=True,
             text=True,

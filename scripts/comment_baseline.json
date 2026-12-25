@@ -62,7 +62,7 @@
   "ob_analytics/visualization/_renderers.py": 12,
   "ob_analytics/visualization/_theme.py": 11,
   "ob_analytics/visualization/gallery.py": 48,
-  "scripts/bench_scale.py": 18,
+  "scripts/bench_scale.py": 17,
   "scripts/build_gallery.py": 13,
   "scripts/build_tutorial.py": 12,
   "scripts/check_doc_examples.py": 13,
