@@ -38,13 +38,14 @@ live = ["websockets>=12"]
 # The Kalshi WebSocket source signs its connection (cryptography) and sends the
 # signature as headers through websockets' asyncio client, which raises
 # InvalidStatus for a refused key from websockets 14 on. The cryptography floor
-# is the version in uv.lock.
+# is the oldest version CI tests, in the lowest-deps job; uv.lock holds a
+# later one.
 kalshi = [
     "websockets>=14",
     "cryptography>=50.0.0",
 ]
-# The ccxt and cryptofeed floors are the oldest versions CI tests (the ones in
-# uv.lock). Older releases lack what the sources use: ccxt before 4.5.93 hands
+# The ccxt and cryptofeed floors are the oldest versions CI tests, in the
+# lowest-deps job; uv.lock may hold later ones. Older releases lack what the sources use: ccxt before 4.5.93 hands
 # over Coinbase's maker side as a trade's side, and cryptofeed 2.0 has no
 # Independent Reserve.
 ccxt = [

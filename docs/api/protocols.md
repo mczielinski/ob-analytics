@@ -5,22 +5,22 @@ title: Protocols
 # Protocol Interfaces
 
 Contracts that pluggable pipeline components must satisfy. Uses structural
-(duck) typing — implement the right method signature and it works, no
+(duck) typing — implement the members the table lists and it works, no
 inheritance required.
 
-| Protocol | Method | Purpose |
-|----------|--------|---------|
-| `EventLoader` | `load(path) → DataFrame` | Parse raw L3 data into events |
-| `DepthLoader` | `load(path) → DataFrame` | Load an L2 price-level feed into the depth frame |
+| Protocol | Members | Purpose |
+|----------|---------|---------|
+| `EventLoader` | `session_tz` · `load(path) → DataFrame` | Parse raw L3 data into events |
+| `DepthLoader` | `session_tz` · `load(path) → DataFrame` | Load an L2 price-level feed into the depth frame |
 | `TradeReader` | `load(events, path) → DataFrame` | Build the canonical trades DataFrame |
-| `DataWriter` | `write(data, dest)` | Serialize pipeline outputs |
-| `Source` | `level` · `feed_type` · `settings_class` · `settings` · `__init__(*, settings)` | The shape shared by every data source, file or live |
+| `DataWriter` | `target` · `write(data, dest)` | Serialize pipeline outputs |
+| `Source` | `name` · `level` · `feed_type` · `settings_class` · `settings` · `__init__(*, settings)` | The shape shared by every data source, file or live |
 | `OfflineSource` | `create_loader` · `create_trade_reader` | A `Source` that replays stored files |
 | `SupportsWriter` | `create_writer` | Optional: write a run in the source's own format |
 | `SupportsComputeDepth` | `compute_depth` | Optional: supply the depth the venue ships |
 | `SupportsRequiredContext` | `required_context` | Optional: name the `RunContext` fields a run needs |
 | `LiveSource` | `snapshot` · `stream` · `shutdown_synthetic_events` | A `Source` that captures a live venue feed |
-| `Metric` | `needs` · `compute(result)` · `prepare(computed)` | A measurement taken from a finished run, drawn as a level-less plot |
+| `Metric` | `name` · `title` · `needs` · `compute(result)` · `prepare(computed)` | A measurement taken from a finished run, drawn as a level-less plot |
 | `BarRule` | `name` · `default_threshold(frame, target_bars)` · `normalize(threshold)` · `assign(frame, threshold)` | A rule that cuts the trades into bars |
 | `Feature` | `name` · `columns` · `requires` · `compute(frame)` | One measured column set of a feature table |
 

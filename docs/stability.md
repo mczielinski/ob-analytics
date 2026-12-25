@@ -109,15 +109,17 @@ documentation only.
 - **The Python names in `ob_analytics.schemas`.** The contract objects
   (`TABLES`, `Table`, `Column`, `PRICE`, `SIZE`, `TURNOVER`, `depth_bins`,
   `DepthBin`, `depth_bin_name`), `EVENT_DTYPES` and `TRADE_DTYPES`, the
-  validators (`validate_events_df`, `validate_trades_df`,
-  `validate_depth_df`), `cast_events`, `cast_columns`, `time_order_keys`
-  and the constants. The columns, dtypes and units they
+  required-column lists (`EVENT_COLUMNS`, `TRADE_COLUMNS`, `DEPTH_COLUMNS`),
+  the validators (`validate_events_df`, `validate_trades_df`,
+  `validate_depth_df`), `cast_events`, `cast_columns`, `empty_frame`,
+  `time_order_keys` and the constants, `SCHEMA_VERSION` among them. The columns, dtypes and units they
   describe are promised (see above).
 - **The classes of the built-in sources.** The source, settings, loader,
   trade reader and writer classes of `ob_analytics.bitstamp`, `lobster`,
   `databento` and `depth_csv` (`BitstampSource`, `LobsterLoader`,
-  `DatabentoSettings`, `DepthCsvWriter` and the rest), the functions those
-  modules export, and `ParquetWriter` and `OutputTables` in
+  `DatabentoSettings`, `DepthCsvWriter` and the rest), the functions and
+  constants those modules export (`LOBSTER_PRICE_DIVISOR` and
+  `DBN_PRICE_DIVISOR` among them), and `ParquetWriter` and `OutputTables` in
   `ob_analytics.data`. The source names are promised, so
   `Pipeline.from_source("lobster")` and `save_data(..., fmt="lobster")` keep
   working if a class changes.
@@ -137,8 +139,8 @@ documentation only.
   of `ob_analytics.datasets` (`toy_events`, `toy_trades` and the rest), and
   `sample_csv_path` and `sample_data_dir`.
 - **The gallery.** `generate_gallery`, `PipelineResult.gallery()`,
-  `build_gallery_model`, `PlotSpec`, `GalleryModel` and the `*_card`
-  functions.
+  `build_gallery_model`, `PlotSpec`, `GalleryModel`, the `*_card`
+  functions and `time_cuts_of`.
 - **The order-book engine** (`ob_analytics.engine`).
 - **Live capture** (`ob_analytics.live`): the source and settings classes and
   `run_capture`, and the modules that read and write a capture's files

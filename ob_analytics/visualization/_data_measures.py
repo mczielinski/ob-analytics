@@ -215,6 +215,9 @@ def prepare_transaction_costs_data(
         ``too_few`` says so and the face draws that message in place of the
         chart.  Default :data:`MIN_TRADES`.  The cost table names no taker
         orders, so this floor counts trades.
+    level : Level or str or None, optional
+        The level of the face.  The plot has no level, so leave it out or
+        pass ``None``; ``"L2"`` or ``"L3"`` raises ``ConfigError``.
     time_bins : int or None, optional
         The scatter keeps one trade per spot of the screen, in a plot
         *time_bins* columns wide (:func:`thin_points`).  ``None`` keeps every

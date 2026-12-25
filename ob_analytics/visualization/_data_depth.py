@@ -1085,6 +1085,9 @@ def prepare_depth_bands_data(
         would hide the bands.
     side_line : bool, optional
         Draw the zero line between the two sides.
+    level : Level or str or None, optional
+        The level of the face.  The depth bands are drawn at L2 only, so
+        leave it out or pass ``"L2"``; another level raises ``ConfigError``.
 
     Returns
     -------

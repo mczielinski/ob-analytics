@@ -422,10 +422,10 @@ def prepare_book_replay_data(
         ``trades`` (``timestamp``, ``price``, ``volume`` and ``direction``,
         from the first frame to the last), ``per_order`` (``True`` at L3),
         ``bar_thickness`` (one bar thickness for every frame, the smallest of
-        the frames' :func:`book_bar_thickness`), ``size_max`` (where the size axis every frame shares
-        ends: the longest bar of any frame, or
-        :data:`REPLAY_SIZE_TIMES_USUAL` times the longest bar of the median
-        frame when that is less) and
+        the frames' :func:`book_bar_thickness`), ``size_max`` (where the
+        size axis every frame shares ends: the longest bar of any frame, or
+        three times the longest bar of the median frame when that is less,
+        :data:`REPLAY_SIZE_TIMES_USUAL`) and
         ``view_range`` (``price_range`` widened by a bar thickness each side,
         so the bars at its edges are drawn whole; ``None`` with it).
 

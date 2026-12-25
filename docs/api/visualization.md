@@ -264,7 +264,9 @@ entry-point group), or a single renderer directly with
 `RENDERERS.register((concept, level, backend), fn)`; `plot()`, `plot_result()`
 and the gallery find such a renderer as they find the table's. To see how a
 concept is registered before adding to it, list its `(level, backend)` pairs
-with `RENDERERS.placements(concept)`.
+with `RENDERERS.placements(concept)`. Plotly and Bokeh register their
+renderers when they are first used, so before that the list holds
+Matplotlib's alone.
 
 ::: ob_analytics.visualization.register_plot_backend
 
