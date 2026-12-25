@@ -473,7 +473,8 @@ register_writer("duckdb", lambda config, ctx: DuckDBWriter())
 print(list_writers())  # [..., "duckdb", ...]
 ```
 
-Using it — `save_data` takes a **dict of DataFrames**, not a `PipelineResult`:
+Using it — pass `save_data` the result itself (it also takes a dict of
+DataFrames):
 
 <!-- docs-test: skip needs duckdb, which ob-analytics does not install -->
 
@@ -481,16 +482,7 @@ Using it — `save_data` takes a **dict of DataFrames**, not a `PipelineResult`:
 from ob_analytics import Pipeline, save_data
 
 result = Pipeline().run("orders.csv")
-save_data(
-    {
-        "events": result.events,
-        "trades": result.trades,
-        "depth": result.depth,
-        "depth_summary": result.depth_summary,
-    },
-    "out/analysis.duckdb",
-    fmt="duckdb",
-)
+save_data(result, "out/analysis.duckdb", fmt="duckdb")
 ```
 
 The built-in `"parquet"` format is a registered writer too, so it appears in

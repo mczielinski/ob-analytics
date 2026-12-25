@@ -53,7 +53,8 @@ Polymarket are L2.
 **L3 — market by order (MBO)**
 : Every individual order with its own identity and its rank in the queue —
 enough to replay arrivals, cancellations, and fills exactly. Bitstamp,
-LOBSTER and Databento are L3.
+LOBSTER, Databento and Kraken's `level3` channel are L3, and so is cryptofeed
+on a venue that publishes its orders.
 
 **Last trade**
 : The price of the most recent trade — the number headlines call "the
@@ -76,6 +77,12 @@ Named `price` on every table; see *Tick size* under
 : The instrument's smallest size increment, in the instrument's own units.
 Every stored size (`volume`) is a whole number of lots (`int64`); multiply
 by `lot_size` to get the size in the instrument's units.
+
+**Instrument grid**
+: The tick size and lot size a source's data is usually on. Typed
+`InstrumentGrid`, and declared by a source as `grid`. A run's config starts
+from it, and a field you set wins. The *tick grid* is the prices that are
+whole ticks.
 
 **Instrument units**
 : The units you give a setting in: BTC, shares or contracts for a size, the
@@ -136,6 +143,12 @@ side. Also called the top of book.
 Extracted from the depth summary via
 [`get_spread`](api/depth.md#ob_analytics.depth.get_spread).
 
+**Stub quote**
+: A quote more than 30 times as wide as the run's usual spread (the median
+spread of its readable quotes), such as the quote a stock has before the
+open. The trade tape and the depth heatmap take no mid-price from one. The
+measures, such as the effective spread, still read it.
+
 **Mid-price**
 : `(best_bid_price + best_ask_price) / 2`, in ticks — see *Tick size* below.
 The reference price for distances in basis points, such as order
@@ -182,7 +195,9 @@ and the number of bins is `depth_bins`.
 **Depth bands**
 : The size resting in each depth bin over time, one column per bin and side.
 Computed by `depth_bands`, and drawn by the `depth_bands` plot concept, which
-stacks one band per depth bin.
+stacks one band per depth bin. Where every depth bin is narrower than a tick,
+it draws one band per tick. Where a bin is a tick or more but under four ticks
+wide, it adds neighbouring bins up until a band is at least four ticks wide.
 
 **Book shape**
 : The size resting in each depth bin, averaged over the run and weighted by
@@ -272,6 +287,21 @@ points. Named `aggressiveness_bps`; a positive value improved the touch.
 : How an order's life ended: `filled`, `partial`, `cancelled` or `resting`.
 Named `outcome`.
 
+**Lifetime**
+: How long an order lived, from its placement to the end of its life, when it
+filled or was cancelled, in seconds. A resting order has no lifetime yet.
+
+**Event rate**
+: How many events arrived in a time window, divided by the window's length in
+seconds. At L2 an event is a price level gaining or losing size. Computed by
+[`event_rate`](api/analytics.md).
+
+**Time-of-day profile**
+: A measure (spread, volume, event rate) taken in each window of the day and
+compared across the days of a run: the median day, the middle half of the
+days and the range. Read on one clock, UTC unless you give a zone. Computed
+by [`time_of_day_profile`](api/analytics.md).
+
 ## Order classifications
 
 **Order type**
@@ -344,6 +374,13 @@ Named `rank`.
 
 **Age**
 : How long an order has rested, in seconds. Named `age_s`.
+
+**Starting rank**
+: An order's rank when it joined a queue. Named `start_rank`.
+
+**Wait**
+: How long an order stayed after it joined a queue, until it filled or was
+cancelled, in seconds. Named `wait_s`.
 
 ## Hidden liquidity
 
@@ -473,6 +510,20 @@ against. Five minutes is the equity convention; a fast tape needs less,
 because unrelated price moves are charged to the trade as impact. There is no
 neutral value, so the horizon is reported with the number.
 
+**Mid response**
+: The mean move of the mid-price one horizon after a trade, from the mid the
+trade arrived into, for buys and for sells apart. It is not signed by side,
+so it is usually up after buys and down after sells. Named `mid_move`, with
+`mid_move_bps` for the same in basis points. Also called a markout. Not the
+price impact above, which is signed and doubled.
+
+**Cost to trade**
+: What it would cost to buy or to sell a given size at once against the
+resting book: the average fill price from walking the book from the touch,
+measured from the mid-price, in basis points. Named `cost_to_trade`, with
+`buy_bps` and `sell_bps`. It is read from the book, not from trades, unlike
+the effective spread.
+
 **Amihud illiquidity**
 : Amihud (2002). The price move a unit of turnover buys, `|return| / turnover`
 over a window. High means thin: a small amount of trading swings the price.
@@ -573,9 +624,11 @@ the canonical trades frame with maker/taker attribution.
 
 **Declarations**
 : What a run's data is declared to show: feed type, trade attribution,
-sequence kind and clocks. They come from the source, and a capture record
-replaces any it holds. A result carries them (`FeedDeclarations`), and
-`audit` holds the run to them.
+sequence kind, clocks and trade order. They come from the source, and a
+capture record replaces any it holds. A result carries them
+(`FeedDeclarations`), and `audit` holds the run to them. `FeedDeclarations`
+also holds `sequence_restarts`, a count a capture records: how many times its
+venue sequence started again at a new opening book.
 
 **Credential**
 : A key a source needs to read a venue's data, such as an API key. Read from
@@ -646,9 +699,19 @@ one. Named `sequence`.
 **Sequence gap**
 : A skipped venue sequence number, which means a dropped message.
 
+**Set-aside order**
+: An order a loader left out of the book because its price is off the tick
+grid, with every later record of it. The Databento loader sets aside an order
+priced under a dollar in steps finer than a cent. `audit` reports the count
+as `set_aside_orders`.
+
 **Data quality summary**
-: The per-run health report on a feed, covering crossing, unmatched trades,
-duplicate ids, pre-existing orders and sequence faults.
+: The per-run health report on a feed, covering crossing (the depth table, the per-order book and the venue
+book), trades (unmatched trades, stale orders), order ids (duplicate ids,
+orphan orders, pre-existing orders), values no book can hold (a negative
+size, a price of zero or less, set-aside orders), sequence faults and the
+two clocks, among others.
+`audit` returns it as a `DataQualitySummary`.
 
 **Faithful**
 : Replayed exactly as the feed states it, crossed resting orders included.
@@ -677,7 +740,23 @@ See [Visualization](api/visualization.md) and [Gallery](api/gallery.md).
 resolution.
 
 **Face**
-: One rendered plot: a concept at one resolution on one backend.
+: A concept at one resolution, or at none for a level-less plot, with the
+backends that draw it. One face drawn by one backend is one rendered plot.
+
+**Payload**
+: The dict a prepare function returns and a renderer draws. It holds every
+value the plot shows, so every backend draws the same picture.
+
+**Scene**
+: What every gallery face of one run is drawn from: the run's tables in
+display units, with the windows and the price band the faces share. The
+gallery builds one per run.
+
+**Time cut**
+: A span of time a run has no data in, which a time axis leaves out. The cuts
+are the long gaps between the times of the run's events, or of its depth when
+it has no events, and not a table of trading hours. Named `time_cuts`, and
+read with `time_cuts_of`.
 
 **Comparable**
 : A concept with both an L2 and an L3 variant, so the two can sit side by
@@ -723,7 +802,8 @@ crossing (`audit`) and uncross it for display (`uncross=`).
 
 **Price levels**
 : An L2 feed: the venue's total size at each price, with no order identity
-(Binance, Coinbase, Kraken, Kalshi, Polymarket, and cryptofeed at L2). The
+(Binance, Coinbase, Kalshi, Polymarket, Kraken through CCXT, and cryptofeed
+at L2). The
 venue does not publish a crossed book, so a crossed one means the capture's copy
 is wrong: most often, the capture kept a price level the venue removed. See
 [What each feed shows](feeds.md).
@@ -736,15 +816,24 @@ default.
 : Which orders of a trade a feed's order events can name. Named
 `trade_attribution` and typed `TradeAttribution`. `BOTH` when the feed
 reports every order, takers included (Bitstamp). `MAKER_ONLY` when it shows
-resting orders only (LOBSTER, Databento, cryptofeed). `NONE` for L2, which
-has no order identity.
+resting orders only (LOBSTER, Databento, Kraken, cryptofeed at L3). `NONE`
+for L2, which has no order identity.
+
+**Trade order**
+: Which clock puts a feed's trades in order with its order events. Named
+`trade_order` and typed `TradeOrder`. `RECEIVE`, the default, when both come
+in one stream, so receive time orders them. `VENUE` when trades come on
+another connection (Kraken), so only exchange time orders them. The
+stale-order check reads it.
 
 **Bitstamp CSV**
-: One row per order event with columns `id, timestamp, exchange_timestamp,
-price, volume, action, direction`. The pipeline also expects a sibling
-`trades.csv` with live-trade columns (`trade_id`, `timestamp`, `price`,
-`amount`, `buy_order_id`, `sell_order_id`, `side`, …), as
-`ob-analytics capture bitstamp` writes it.
+: One row per order event in `orders.csv`, with columns `id, timestamp,
+exchange_timestamp, price, volume, action, direction, sequence, origin`. The
+pipeline also expects a sibling `trades.csv` with columns `trade_id,
+timestamp, exchange_timestamp, price, volume, buy_order_id, sell_order_id,
+direction`. This is format version 2, which `ob-analytics capture bitstamp`
+writes. A version 1 `trades.csv`, such as the bundled sample's, names the
+last two `amount` and `side`, and is still read.
 
 **LOBSTER**
 : Lim-Order-Book-System-The-Efficient-Reconstructor data set

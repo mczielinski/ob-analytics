@@ -162,10 +162,12 @@ __all__ = [
     "Column",
     "DepthBin",
     "Table",
+    "cast_columns",
     "cast_events",
     "depth_bin_name",
     "depth_bins",
     "group_by_instrument",
+    "time_order_keys",
     "validate_depth_df",
     "validate_events_df",
     "validate_trades_df",
@@ -609,8 +611,8 @@ def time_order_keys(df: pd.DataFrame) -> list[str]:
     """Return the canonical same-instant sort keys present in *df*.
 
     The deterministic total order is ``timestamp`` followed by whichever of the
-    tie-break keys (:data:`SEQUENCE_COLUMN`, ``event_id``,
-    :data:`INGEST_SEQ_COLUMN`) *df* carries, in that priority order.  Sorting a
+    tie-break keys (``sequence``, ``event_id``, ``ingest_seq``) *df* carries,
+    in that priority order.  Sorting a
     frame by these keys reproduces the same event order on every run and in
     every engine implementation, so the rebuilt book does not depend on
     incidental input order at a shared instant.
@@ -1076,8 +1078,25 @@ def cast_columns(
 
     Columns *df* does not have are skipped, and other columns are left as they
     are, so a frame built before a stage adds its column (``type``, say) still
-    casts.  A column cast to ``int64`` that has empty values raises
-    :class:`ConfigError` naming the column.
+    casts.
+
+    Parameters
+    ----------
+    df : pandas.DataFrame
+        The frame to cast.
+    dtypes : dict of str to str or pandas.CategoricalDtype
+        The dtype for each column, such as :data:`TRADE_DTYPES`.
+
+    Returns
+    -------
+    pandas.DataFrame
+        A new frame; *df* is not changed.
+
+    Raises
+    ------
+    ConfigError
+        If a column cast to ``int64`` has empty values.  The message names
+        the column.
     """
     present = {col: dtype for col, dtype in dtypes.items() if col in df}
     for col, dtype in present.items():

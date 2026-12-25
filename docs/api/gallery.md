@@ -39,7 +39,7 @@ To convert a result to display units yourself, use
 ## Extra cards
 
 The built-in [metrics](metrics.md) (the L1 quote, book signals, VPIN, Kyle's
-λ, trade imbalance, the trade imbalance horizon graph, transaction costs, Amihud
+λ, trade imbalance, trade imbalance by window, transaction costs, Amihud
 illiquidity and the Roll spread) already have cards, with their default
 settings. To add bars, LOBSTER trading halts, or a metric's plot from a frame
 you computed with other settings, build a card and append it to

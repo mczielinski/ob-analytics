@@ -62,6 +62,14 @@ symbol such as `BTC/USD` does say.
    passes `size_unit="shares"`. A wrong unit on an axis is worse than no
    unit.
 
+   *Note 2026-12-25: two later changes, both of 2026-12-11, read the unit
+   from more runs. A run with one `venue` of `kalshi` or `polymarket` has
+   the unit "contracts" or "shares"
+   ([0020](0020-a-prediction-market-names-its-price-and-a-stub-quote-has-no-mid.md),
+   decision 1). A Bitstamp run whose symbol is written the venue's way,
+   such as `btcusd`, has the unit `BTC` (`_BITSTAMP_PAIR` in
+   `visualization/gallery.py`).*
+
 4. **The zone and the unit reach the text through a context, not through
    each renderer.** `plot_words` in `_labels.py` sets them for the plots
    drawn inside it. `time_axis_label`, `instant_text` and `size_label` read
@@ -71,8 +79,10 @@ symbol such as `BTC/USD` does say.
    volume axis of the events histogram).
 
    The other option was a keyword on every renderer, as `theme` is. There
-   are about 150 renderers, and the label functions are called from helper
+   are about 110 renderers, and the label functions are called from helper
    functions several calls below them.
+   *Corrected 2026-12-25: this read "about 150". The three backend modules
+   registered 110 renderers when this record was written, and still do.*
 
 5. **The gallery says its times on the same clock.** A card's note of the
    window its faces show, and the time in the title of the book cards, are

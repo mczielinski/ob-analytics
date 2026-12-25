@@ -13,6 +13,8 @@ never re-derived with the comparison's own arithmetic.
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pandas as pd
@@ -708,3 +710,39 @@ class TestMachine:
         monkeypatch.setattr(bench_scale.platform, "machine", lambda: "x86_64")
 
         assert machine().startswith("Linux x86_64 ubuntu-24.04 python3.")
+
+
+class TestPeakMemory:
+    """A measured process reports its own peak, not the peak of its parent."""
+
+    def test_reads_the_high_water_mark_from_a_status_text(self) -> None:
+        status = "Name:\tpython\nVmPeak:\t  900000 kB\nVmHWM:\t  204800 kB\n"
+        assert bench_scale._status_peak_mib(status) == 200.0
+
+    def test_a_status_text_without_the_mark_gives_none(self) -> None:
+        assert bench_scale._status_peak_mib("Name:\tpython\n") is None
+
+    def test_falls_back_to_getrusage_where_there_is_no_status_file(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        monkeypatch.setattr(bench_scale, "PROCESS_STATUS", tmp_path / "absent")
+        assert bench_scale._peak_rss_mib() > 0
+
+    @pytest.mark.skipif(
+        not bench_scale.PROCESS_STATUS.exists(), reason="needs /proc/self/status"
+    )
+    def test_a_small_child_of_a_large_parent_reports_its_own_peak(self) -> None:
+        held = b"\x01" * 1024**3
+        child = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "from scripts import bench_scale; print(bench_scale._peak_rss_mib())",
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+            cwd=bench_scale.BASELINE.parent,
+        )
+        assert len(held) == 1024**3
+        assert float(child.stdout) < 1024.0

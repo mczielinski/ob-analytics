@@ -350,7 +350,7 @@ the same dtypes, so it can be concatenated with an L3 run's events.
 | Column | Arrow type | Unit | Null? | Meaning |
 |---|---|---|---|---|
 | `event_id` | `int64` | — | no | Unique id for this event (1-based). Join key for a trade's `maker_event_id` / `taker_event_id`. |
-| `id` | `int64` | — | no | Order id. Groups the events of one order over its life. |
+| `id` | `int64` | — | no | Order id. Groups the events of one order over its life. On a capture from a venue with text ids (UUIDs) the column holds text instead (`object` in pandas, `string` in Arrow). |
 | `timestamp` | `timestamp[ns, tz=UTC]` | ns, UTC | no | Local receive time. |
 | `exchange_timestamp` | `timestamp[ns, tz=UTC]` | ns, UTC | no | Venue matching-engine time (equals `timestamp` for LOBSTER). |
 | `price` | `int64` | ticks | no | Limit price as a whole number of ticks (× `tick_size` for the quote currency — see [Price policy](#price-policy)). |
@@ -625,10 +625,12 @@ Both return the same four keys — `events`, `trades`, `depth` and
 table rather than a missing key, so the keys do not change with the level of the
 data.
 
-The Arrow tables carry the same key-value metadata the Parquet files carry: the
-schema version under `ob_analytics_schema_version` and the tick size under
-`ob_analytics_tick_size`. A reader handed a table in memory is no worse off than
-one reading a file.
+The Arrow tables carry the key-value metadata the Parquet files carry, except
+the level: the schema version under `ob_analytics_schema_version`, the tick
+size under `ob_analytics_tick_size`, the lot size under
+`ob_analytics_lot_size`, the run's config under `ob_analytics_config` and the
+source's declarations under `ob_analytics_declarations`. `ob_analytics_level`
+is written only to the files; in memory, read `result.level`.
 
 `to_polars()` needs polars, which ob-analytics does not install. Without it the
 call raises `ImportError` telling you to `pip install polars`. Polars keeps no
@@ -721,8 +723,8 @@ implemented: sequence numbers (#146), instrument identity (#147), the time model
 
 - **Decision, built here.** Two optional columns: **`sequence`** (nullable
   `Int64`, the venue's per-event sequence number, populated where a source
-  provides one — the CCXT `nonce`, or an optional column in a Bitstamp / L2
-  capture CSV) and **`ingest_seq`** (`int64`, a local monotonic counter in arrival
+  provides one — the CCXT `nonce`, Kalshi's `seq`, the sequence number of a
+  Databento record, or an optional column in a Bitstamp / L2 capture CSV) and **`ingest_seq`** (`int64`, a local monotonic counter in arrival
   order, the stable replay key). `detect_sequence_gaps()` reports dropped and
   out-of-order messages, surfaced in `DataQualitySummary` and the `audit`
   command (which loads with `track_sequence` on for exactly this reason).
@@ -736,8 +738,9 @@ implemented: sequence numbers (#146), instrument identity (#147), the time model
 - **Non-breaking.** The loader-attached columns are gated behind a default-off
   `PipelineConfig.track_sequence` flag, so existing frames are byte-for-byte
   unchanged.
-- **Later.** Live re-sync on a detected gap (refetch a snapshot) is the
-  non-additive half and is not built yet.
+- **Live re-sync.** A live source that can take a new opening book does so
+  after a lost message, and `meta.json` counts it; see
+  [After a lost message](feeds.md#after-a-lost-message).
 
 ### 3. Integer-tick prices instead of floats — implemented (#155)
 

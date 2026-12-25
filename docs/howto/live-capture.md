@@ -63,7 +63,7 @@ complete capture on its own, so it replays alone:
 | `seg-NNNN/depth.csv` | L2 captures only, in place of `orders.csv`: one row per price-level change |
 | `seg-NNNN/trades.csv` | Venue-reported trades. The pipeline builds the trades table from this file: the Bitstamp reader matches each trade to its order rows, and the L2 reader takes each row as a print and does without the file when it is missing. The pipeline still infers each order's fills from the events |
 | `seg-NNNN/raw.jsonl` | The raw WebSocket frames, one per line (omit with `--no-raw`). A value or dict key that JSON cannot hold is written as text (`str(value)`). A frame that JSON cannot hold at all, such as one that refers to itself, is skipped. Neither stops the capture |
-| `seg-NNNN/meta.json` | Segment metadata, the capture record: start/end, counts, per-capturer diagnostics, the source and what it declares about its feed, and the instrument's `tick_size` and `lot_size`, the file format version (`capture_format`), and the instrument's `venue` and `symbol`. When the venue gives a step, the capture uses it and records it as stated (`tick_size_stated` or `lot_size_stated` is `true`). When the venue does not give a step, the capture starts from 0.01 and `1e-8` and makes each step finer until every price and size written fits, and records it as fitted (`false`). A stated step that a price or size does not fit is made finer too, and is then recorded as fitted. A fitted tick can be finer than the venue's real tick, which makes every count in ticks too large; `audit` says which the capture has. A capture made before captures recorded this reads as fitted. With `raw.jsonl` on, `raw_text_types` names the types written as text and `n_raw_frames_skipped` counts the skipped frames. `n_raw_frames` counts every frame, skipped ones included, so `raw.jsonl` has `n_raw_frames - n_raw_frames_skipped` lines. The capture logs a warning the first time each happens |
+| `seg-NNNN/meta.json` | Segment metadata, the capture record: start/end, counts, per-source diagnostics, the source and what it declares about its feed, and the instrument's `tick_size` and `lot_size`, the file format version (`capture_format`), and the instrument's `venue` and `symbol`. When the venue gives a step, the capture uses it and records it as stated (`tick_size_stated` or `lot_size_stated` is `true`). When the venue does not give a step, the capture starts from 0.01 and `1e-8` and makes each step finer until every price and size written fits, and records it as fitted (`false`). A stated step that a price or size does not fit is made finer too, and is then recorded as fitted. A fitted tick can be finer than the venue's real tick, which makes every count in ticks too large; `audit` says which the capture has. A capture made before captures recorded this reads as fitted. With `raw.jsonl` on, `raw_text_types` names the types written as text and `n_raw_frames_skipped` counts the skipped frames. `n_raw_frames` counts every frame, skipped ones included, so `raw.jsonl` has `n_raw_frames - n_raw_frames_skipped` lines. The capture logs a warning the first time each happens |
 
 ## The file format
 
@@ -119,7 +119,7 @@ record = read_record("/tmp/cap/seg-0001")
 record.tick_size, record.tick_size_stated, record.lot_size, record.feed_type
 ```
 
-The Bitstamp capturer also pulls a REST order-book snapshot at startup
+The Bitstamp source also pulls a REST order-book snapshot at startup
 (emitting synthetic `created` events for every resting order) and emits
 synthetic `deleted` events at shutdown so every order id in `orders.csv`
 has a complete `created -> ... -> deleted` lifecycle.
@@ -145,7 +145,7 @@ an order was first seen in the opening book or placed during the run.
 
 ## When the snapshot and the stream line up
 
-The Bitstamp capturer subscribes to the stream first, then fetches the REST
+The Bitstamp source subscribes to the stream first, then fetches the REST
 book while it holds the live messages in a buffer. That only works if the
 stream already covers the moment the REST book describes. Then every change
 after the snapshot arrives on the stream, and buffered messages the snapshot
@@ -161,7 +161,7 @@ its delete. The bundled sample has the same gap, and two of its asks are
 stale for this reason. A second fetch 2 seconds later no longer listed any of
 them.
 
-So the capturer checks for overlap: at least one buffered order message must
+So the source checks for overlap: at least one buffered order message must
 be at or before the snapshot's `microtimestamp`. If none is, it waits a second
 and fetches the book again, up to 10 times. `meta.json` records how many
 fetches it took (`snapshot_fetches`) and whether the snapshot it used overlaps
@@ -243,13 +243,15 @@ reboot.
 
 | Field | Meaning |
 |-------|---------|
+| `format` | Always `ob-analytics-capture`: what marks the file as a capture manifest |
 | `source`, `pair`, `level` | What was captured. A restart must match them |
 | `feed_type`, `trade_attribution`, `sequence_kind` | What the source declares about its feed |
 | `replay_source` | The offline source that reads the capture back. `process` and `audit` use it when `--source` is not given |
 | `version` | The layout version (currently `1`) |
+| `roll_minutes`, `roll_mb` | The `--roll-minutes` and `--roll-mb` the capture last ran with (`null` for never) |
 | `started`, `ended` | When the capture started, and when it last stopped |
 | `restarts` | How many times the capture was started again in this directory |
-| `segments` | Each segment: when it streamed from and to (until it was asked to stop; none for a segment asked to stop before its first live event), why it ended (`rolled_time`, `rolled_size`, `failed`, `ended_early`, `unfinished`, `stopped`, `finished`), its error, row counts, the messages its source dropped, its `diagnostics_error` when the source's counters were lost, its `book_resyncs`, and the frames `raw.jsonl` skipped |
+| `segments` | Each segment: when it streamed from and to (until it was asked to stop; none for a segment asked to stop before its first live event), its `heartbeat` (the last time the running capture said it was alive; after a crash, the latest time it is known to cover), why it ended (`rolled_time`, `rolled_size`, `failed`, `ended_early`, `unfinished`, `stopped`, `finished`), its error, row counts, the messages its source dropped, its `diagnostics_error` when the source's counters were lost, its `book_resyncs`, and the frames `raw.jsonl` skipped |
 | `gaps` | Each stretch with no segment streaming: start, end, length, and cause (`disconnect`, `restart`, `roll`, `stopped`, `finished`) |
 | `dropped`, `book_resyncs`, `raw_frames_skipped`, `gap_seconds` | Totals over the whole capture |
 

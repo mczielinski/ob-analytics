@@ -20,9 +20,12 @@ item that was checked and needed no change.
   sizes are contracts or shares.
 - **A stub quote drew a spike.** Before the open, AAPL had a quote with the
   bid near 350 and the ask at 356.36. Its mid is 3 dollars from any trade.
-  ADR 0018 blanked a mid outside the price axis, but a trade that arrived
-  into this quote took its mid into the axis range, so the line still went
-  to it.
+  The change that came with ADR 0018 blanked a mid outside the price axis,
+  but a trade that arrived into this quote took its mid into the axis range,
+  so the line still went to it.
+  *Corrected 2026-12-25: this read "ADR 0018 blanked". No record holds that
+  rule. It is `blank_off_axis` in `visualization/_data_common.py`, added on
+  2026-12-11 in the change that also added ADR 0018 and ADR 0019.*
 - **Kalshi trade sides looked wrong.** On a 15-minute bitcoin market 47% of
   the buys printed at or below the polled best bid, and the net signed
   volume was +250,000 while the price went to 0.

@@ -67,8 +67,8 @@ The capture holds the total size at each price (L2). It does not hold single
 orders, so the per-order stages of the pipeline (queue position, order types)
 do not run.
 
-Coinbase has a per-order feed, but it needs an API key. ob-analytics does not
-use API keys yet.
+Coinbase has a per-order feed, but it is not reachable with a normal account's
+key. The sources that do take a key are in [Use an API key](api-keys.md).
 
 ## Capture for 5 minutes or more
 

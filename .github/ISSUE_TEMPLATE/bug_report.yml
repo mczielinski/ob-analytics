@@ -51,4 +51,4 @@ body:
     id: extras
     attributes:
       label: Extras installed
-      description: For example `interactive`, `bokeh`, `databento`, `live`, `ccxt`, `cryptofeed`.
+      description: For example `interactive`, `bokeh`, `databento`, `live`, `kalshi`, `ccxt`, `cryptofeed`.

@@ -80,6 +80,11 @@ same = load_result("output/my_analysis")   # a PipelineResult, config included
 data = load_data("output/my_analysis")     # {"events": ..., "trades": ..., ...}
 ```
 
+`load_data` and `load_result` read a whole run into memory. To read one table
+of a saved run in parts, use `ob_analytics.scan` (`scan_table`, `read_table`,
+`aggregate_by_time`, `summarize_depth_file`): see
+[Reading a saved run in parts](../scale-and-chunking.md#reading-a-saved-run-in-parts).
+
 `load_result` also reads the folders `ob-analytics process` writes. A folder that
 records only the tick and lot size (from `run_windows`, or an older version)
 gets those two, with the display precision that shows one step of each.

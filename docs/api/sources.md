@@ -16,7 +16,9 @@ Per-source configuration is a typed `SourceSettings` (a frozen pydantic model),
 not an untyped dict — subclass it per source, e.g. `CcxtSettings`. A source
 that needs an API key marks the field with `Credential` (see
 [Use an API key](../howto/api-keys.md)). A field marked with `CliOption`
-names and describes its flag on `ob-analytics capture <source>`.
+names and describes its flag on `ob-analytics capture <source>` and, for a
+source that reads files, on `process` and `audit` with `--source <source>`
+(see the [CLI flag reference](cli-flags.md)).
 
 ::: ob_analytics.sources.register_source
 

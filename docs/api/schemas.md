@@ -52,6 +52,8 @@ describes the same tables.
 
 ::: ob_analytics.schemas.cast_events
 
+::: ob_analytics.schemas.cast_columns
+
 ::: ob_analytics.schemas.MAYBE_BAD_BOOK_ATTR
 
 ::: ob_analytics.schemas.SET_ASIDE_ORDERS_ATTR
@@ -61,6 +63,10 @@ describes the same tables.
 ::: ob_analytics.schemas.PRINTED_TRADE_VOLUME_ATTR
 
 ::: ob_analytics.schemas.HIDDEN_ORDER_ID
+
+## Event order
+
+::: ob_analytics.schemas.time_order_keys
 
 ## Instrument columns
 

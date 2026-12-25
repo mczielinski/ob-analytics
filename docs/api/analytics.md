@@ -4,8 +4,8 @@ title: Analytics
 
 # Analytics
 
-Format-agnostic analytics on a run's frames.  These functions work with the
-output of any format's pipeline run (Bitstamp, LOBSTER, or custom).  The book
+Source-agnostic analytics on a run's frames.  These functions work with the
+output of any source's pipeline run (Bitstamp, LOBSTER, or custom).  The book
 and lifecycle frames are on the [Order book](book.md) page, and the
 data-quality checks are on the [Data quality](quality.md) page.
 

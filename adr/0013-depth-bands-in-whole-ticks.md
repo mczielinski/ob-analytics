@@ -81,3 +81,5 @@ lasted 50 seconds counted the same as one that lasted a millisecond.
   book it was built from, so a change to one without the other fails.
 - The `book_shape` face still draws bins that are mostly empty on such a
   book. It can use `_tick_bands` in the same way.
+  *Note 2026-12-25: it does since 2026-12-11 (`_book_shape_in_ticks` in
+  `ob_analytics/visualization/_data_book.py`).*

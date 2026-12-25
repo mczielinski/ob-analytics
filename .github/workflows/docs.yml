@@ -32,9 +32,11 @@ on:
       - 'CHANGELOG.md'
       - 'ARCHITECTURE.md'
       - '.github/workflows/docs.yml'
-  # No path filter here. `build` is a required check, and a required check
-  # whose workflow a filter left out stays pending and blocks the merge. The
-  # `changes` job skips the build instead, and a skipped job counts as passed.
+  # No path filter here. main has no required checks today (see "CI checks" in
+  # CONTRIBUTING.md). If `build` is made one, a filter here would break it: a
+  # required check whose workflow a filter left out stays pending and blocks
+  # the merge. The `changes` job skips the build instead, and a skipped job
+  # counts as passed.
   pull_request:
   workflow_dispatch:
 

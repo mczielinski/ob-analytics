@@ -38,6 +38,11 @@ Sources        files and live feeds, one plug-in  (#137)
                the shared schema (#112) sits under every boundary
 ```
 
+*Note 2026-12-25: "takes pandas or Polars" and "Polars for big data" in this
+diagram went with decision 4, which [0002](0002-dataframe-library.md)
+superseded on 2026-08-31. The public API takes and returns pandas, and the
+analytics layer is pandas.*
+
 ## The decisions
 
 1. **One shared schema — #112.** Every layer reads and writes it. Versioned
@@ -75,6 +80,11 @@ Sources        files and live feeds, one plug-in  (#137)
   (#137) every venue re-invents configuration and capability handling.
 
 ## Consequences
+
+*Note 2026-12-25: [0002](0002-dataframe-library.md) superseded the parts of
+this section, and of the second rejected option above, that name Narwhals,
+Polars and DuckDB. None of the three is a dependency. The pandas API is kept
+by decision, not by Narwhals.*
 
 Do not:
 

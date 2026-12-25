@@ -26,7 +26,7 @@ Optional extras:
 
 ```bash
 pip install "ob-analytics[interactive]"   # Plotly figures
-pip install "ob-analytics[bokeh]"         # Bokeh figures (nine of the plots)
+pip install "ob-analytics[bokeh]"         # Bokeh figures (seventeen of the plots)
 pip install "ob-analytics[databento]"     # read Databento DBN files
 pip install "ob-analytics[live]"          # live Bitstamp and Kraken capture (websockets; Kraken needs a key)
 pip install "ob-analytics[kalshi]"        # live Kalshi capture from its WebSocket (needs a key)
@@ -51,11 +51,13 @@ what each can do.
 | `lobster` | L3 | LOBSTER message and orderbook files | none |
 | `databento` | L3 | Databento market-by-order (DBN) files | `databento` |
 | `depth_csv` | L2 | price-level `depth.csv` + `trades.csv` | none |
+| `kalshi` | L2 | live capture from Kalshi's WebSocket feed (needs a Kalshi API key) | `kalshi` |
+| `kraken` | L3 | live capture from Kraken's level 3 feed (needs a Kraken API key) | `live` |
 | `ccxt` | L2 | live capture from a venue that CCXT supports | `ccxt` |
 | `cryptofeed` | L2 or L3 | live capture from a cryptofeed venue | `cryptofeed` |
 
-A capture from `ccxt` or `cryptofeed` writes the same files that `depth_csv`
-or `bitstamp` reads, so `ob-analytics process` runs on it directly.
+A live capture writes the same files that `depth_csv` (for L2) or `bitstamp`
+(for L3) reads, so `ob-analytics process` runs on it directly.
 
 ## Run the pipeline
 
@@ -87,9 +89,11 @@ price-level depth, and a per-timestamp depth summary (best bid/ask, spread,
 liquidity bins).
 
 The first run in a new environment is slower. It compiles the two loops that
-rebuild the book with [numba](https://numba.pydata.org/): on the bundled sample
-that run took about 9.0 s, and later runs about 1.6 s. numba keeps the compiled
-loops in a cache on disk, so later processes do not compile them again.
+rebuild the book with [numba](https://numba.pydata.org/), which takes several
+seconds. numba keeps the compiled loops in a cache on disk, so later processes
+do not compile them again: a later run of the bundled sample takes about a
+second ([Where the time goes](architecture.md#where-the-time-goes) has the
+measured figures).
 Importing `ob_analytics` also imports numba, which takes about half a second of
 the import time.
 
@@ -155,7 +159,3 @@ See [Run from the command line](howto/cli.md) for all subcommands.
 | Run everything from a shell | [Run from the command line](howto/cli.md) |
 | See how the pipeline is designed, and its known limitations | [Architecture](architecture.md) |
 | Look up a term | [Glossary](glossary.md) |
-
-!!! info "Looking for the old quickstart?"
-    This page used to hold every recipe. The content now lives in the
-    how-to guides linked above — nothing was removed, only reorganized.

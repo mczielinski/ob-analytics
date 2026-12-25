@@ -6,7 +6,8 @@ title: Run from the command line
 
 Installing the package registers the `ob-analytics` command. Put
 `-v` / `--verbose` before the subcommand for debug-level logging. Every
-subcommand calls its input `path` and its output `-o` / `--output`. The
+subcommand that reads a file calls it `path`, and every one that writes calls
+its output `-o` / `--output`. The
 [CLI flag reference](../api/cli-flags.md) lists every flag of every
 subcommand.
 

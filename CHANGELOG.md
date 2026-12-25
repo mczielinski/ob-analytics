@@ -178,6 +178,15 @@ against an earlier commit of this release.
 
 ### Added
 
+- **`cast_columns` and `time_order_keys` are public names of
+  `ob_analytics.schemas`.** The guides already told a loader's author to build
+  the trades with `cast_columns(trades, TRADE_DTYPES)` and named
+  `time_order_keys` as the event order's key list, but neither was exported or
+  on the API page.
+- **Three how-to guides**: choosing a plot, building the plot gallery, and
+  following orders through the queue. The other guides, the architecture page
+  and the glossaries are brought up to date with the Kraken and Kalshi
+  sources, the seventeen Bokeh plots and the compiled engine's timings.
 - **Plots of the event rate and the order lifetime** (#607). `event_rate`
   draws how many times a second the book changed, stacked by kind: at L2 the
   times a price level gained or lost size, at L3 the orders created, changed
@@ -1772,6 +1781,26 @@ against an earlier commit of this release.
 
 ### Fixed
 
+- **Plot faults on all three backends are repaired** (#664).
+  - *Matplotlib.* The note on time left out of an axis is on a line of its
+    own under the label. A cut time axis ends where the data ends. The two
+    counts of a Queue Position rank are stacked. The legends of the spread
+    and signed-volume plots move off the line. Trade-tape stems fade faster
+    when one side has more than 60 trades.
+  - *Plotly and Bokeh.* A note longer than 130 characters is split into
+    lines. A short problem span in the data quality plot is drawn at least
+    one thousandth of the plot wide, and merged spans are paler only when
+    they cover a quarter of their lane.
+  - *Bokeh.* The fill under a depth curve follows the steps of the curve.
+    The Order Lifetime axis label reads "(log)", as on the other backends.
+  - *Book replay.* One huge order no longer sets the size axis: it ends at
+    the longest bar of any frame, or at three times the longest bar of the
+    median frame when that is less (`REPLAY_SIZE_TIMES_USUAL`).
+- **`scripts/bench_scale.py` reports each measured process's own peak
+  memory.** On Linux it read `ru_maxrss`, which for a child process is never
+  less than the memory of the script that started it, so `--out-of-core`
+  reported about 830 MiB for every file size. It now reads `VmHWM`. The
+  tables in `docs/scale-and-chunking.md` are measured again.
 - **The Plotly cancellations plot draws both panels on a log axis** (#605). The
   second panel's distance axis was linear. Both axes now also tick at 2 and 5
   between powers of ten.

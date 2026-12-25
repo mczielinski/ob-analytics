@@ -30,6 +30,10 @@ the rest was white.
    fits the time shown, and no tick falls inside a span.
 4. **The axis label says what was left out**: "no data from 20:00 to 04:00,
    left out", or the number of spans when there are several.
+   *Note 2026-12-25: Matplotlib writes this on a line of its own under the
+   label, where it cannot run into the date at the end of the axis. A cut
+   Matplotlib axis also ends where the data ends: its margin is a share of
+   the time shown, not of the whole span.*
 5. **The depth heatmap draws one image per stretch between two spans**
    on every backend, because an image is drawn straight between its two
    ends.

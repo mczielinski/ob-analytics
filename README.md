@@ -20,7 +20,7 @@ Kalshi API key), from Kraken's level 3 feed (with a Kraken API key), from any ve
 > [obAnalytics](https://cran.r-project.org/package=obAnalytics) CRAN package.
 > Now a standalone Python package with a pipeline API, pluggable sources,
 > flow-toxicity and cost metrics, and Matplotlib and Plotly backends. Bokeh
-> draws nine of the plots.
+> draws seventeen of the plots.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/mczielinski/ob-analytics/main/docs/assets/hero-depth-heatmap.png" alt="Price levels depth heatmap (Bitstamp sample)" width="700">
@@ -44,7 +44,7 @@ Optional extras:
 
 ```bash
 pip install "ob-analytics[interactive]"   # Plotly figures
-pip install "ob-analytics[bokeh]"         # Bokeh figures (nine of the plots)
+pip install "ob-analytics[bokeh]"         # Bokeh figures (seventeen of the plots)
 pip install "ob-analytics[databento]"     # read Databento DBN files
 pip install "ob-analytics[live]"          # live Bitstamp and Kraken capture (websockets; Kraken needs a key)
 pip install "ob-analytics[kalshi]"        # live Kalshi capture from its WebSocket (needs a key)
@@ -156,7 +156,8 @@ records every gap in `manifest.json`:
 ob-analytics capture bitstamp --pair btcusd -o ./capture --minutes 30
 ```
 
-`ob-analytics capture --list` shows live-capable sources: `bitstamp`, `kraken` (needs a key), `ccxt`
+`ob-analytics capture --list` shows live-capable sources: `bitstamp`, `kraken` (needs a key), `kalshi`
+(needs a key and the `[kalshi]` extra), `ccxt`
 (with `--venue`, for example `binance`, `coinbase`, `kalshi` or `polymarket`) and
 `cryptofeed`. `ob-analytics sources` lists every source, file or live. Add new ones by
 giving a `Source` the `LiveSource` capability and registering it with
@@ -164,7 +165,7 @@ giving a `Source` the `LiveSource` capability and registering it with
 
 See the [full quickstart](https://mczielinski.github.io/ob-analytics/quickstart/)
 for step-by-step usage, configuration, custom loaders, flow-toxicity metrics,
-CLI commands, and demo scripts.
+CLI commands, and the demo commands.
 
 ---
 
@@ -179,7 +180,7 @@ cd ob-analytics
 uv sync --group dev --extra interactive
 ```
 
-Pre-commit hooks (Ruff lint/format, `ty` type check) are configured in
+Pre-commit hooks (Ruff lint/format, `no-comments`, `ty` type check) are configured in
 `.pre-commit-config.yaml`:
 
 ```bash
@@ -189,7 +190,7 @@ uv run pre-commit install
 ### Testing & CI
 
 ```bash
-uv run pytest tests/ -v
+uv run pytest tests/ -v -m "not long_day"   # long_day: about 5 GB and two minutes
 uv run ruff check ob_analytics/ tests/ scripts/
 uv run ty check ob_analytics/ tests/ scripts/
 ```
@@ -234,7 +235,7 @@ uv run zensical build                     # static site in site/
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, code style,
-and conventions for adding new formats. To report a security problem, see
+and conventions for adding new sources. To report a security problem, see
 [SECURITY.md](SECURITY.md); do not open a public issue for it.
 
 ## License
