@@ -118,23 +118,29 @@ summary.loc[summary["timestamp"].dt.second.isin([45, 46]), cols]
 # in this tutorial comes from).
 #
 # The remaining forty-odd columns bin liquidity by **distance from the
-# mid in basis points** — recall a basis point is 1/100th of a percent.
-# With the mid at 100, level 99 sits 100 bps below; the toy's arithmetic
-# is mental again:
+# best price on each side, in basis points** — recall a basis point is
+# 1/100th of a percent. The first bin on a side holds the best price
+# itself, and each later bin holds the levels a step further away. No
+# row is stamped t=30, so we take the row in force then, the one from
+# t=20:
 
 # %%
-row = summary.loc[
-    summary["timestamp"].dt.second == 30,
-    ["timestamp", "bid_vol100bps", "bid_vol200bps", "ask_vol100bps", "ask_vol200bps"],
+in_force = summary[summary["timestamp"].dt.second <= 30]
+row = in_force.iloc[[-1]][
+    ["timestamp", "bid_vol25bps", "bid_vol100bps", "ask_vol25bps", "ask_vol75bps"]
 ]
 row
 
 # %% [markdown]
-# At t=30: within 100 bps of the mid stand 4 bid units (Alice + Ivy at
-# 99) and 2 ask units (Bob at 101); widen to 200 bps and the bins add
-# Chen + Dana's 4 at 98 and Erin's 2 at 102. Cumulative rings around the
-# mid — "how much could I trade within X bps of fair value?" — computed
-# at every moment. The ring width and count are configuration
+# At t=30 the first bid bin holds the 4 units at the best bid (Alice +
+# Ivy at 99), and a later bin holds Chen + Dana's 4 at 98. On the ask
+# side the first bin holds Bob's 2 at 101 and a later one Erin's 2 at
+# 102. Every other bin is empty. The bins are not cumulative: each unit
+# is counted in one bin, so "how much rests within X bps of the best
+# price?" is the sum of the bins up to X. The engine counts in whole
+# ticks and shares the ticks out among the bins, which is why 98 and 102,
+# each one tick from its best price, land in bins with different names.
+# The bin width and count are configuration
 # (`PipelineConfig.depth_bps`, `depth_bins`), which is how the same code
 # serves BTC at \$78,000 and a \$4 penny stock.
 #

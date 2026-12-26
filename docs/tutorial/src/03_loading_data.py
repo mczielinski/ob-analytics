@@ -104,8 +104,8 @@ print("both frames satisfy the contract")
 #
 # ## Real data: the pipeline
 #
-# For the two dialects the package ships, the translation is already
-# written. The bundled ~30-minute Bitstamp BTC/USD capture loads with
+# For the four file dialects the package ships (Bitstamp, LOBSTER,
+# Databento and depth CSV), the translation is already written. The bundled ~30-minute Bitstamp BTC/USD capture loads with
 # the exact call chapters 1 and 2 used:
 
 # %%
@@ -127,7 +127,7 @@ result.events.shape, result.trades.shape
 #
 # ## LOBSTER without leaving home
 #
-# The other shipped dialect is [LOBSTER](https://lobsterdata.com/) — the
+# Another shipped dialect is [LOBSTER](https://lobsterdata.com/) — the
 # academic standard for equity order-book data, the "premium L3 product"
 # from chapter 2's table. A LOBSTER session is a *pair* of headerless
 # CSVs: a **message file** (one row per order event) and an **orderbook

@@ -1,8 +1,8 @@
-"""Format-agnostic analytics on a run's frames.
+"""Source-agnostic analytics on a run's frames.
 
 Order aggressiveness, trade impacts, maker resting times, cancelled orders,
 event rates, time-of-day profiles and order type classification.  They work
-on the outputs of any pipeline run, whatever the source format.  The book and
+on the outputs of any pipeline run, whatever source it read.  The book and
 lifecycle frames are in :mod:`ob_analytics.book`; the data-quality checks are
 in :mod:`ob_analytics.quality`.
 """

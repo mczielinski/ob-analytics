@@ -142,8 +142,10 @@ identity. The unmatched-trades check counts only the orders the feed can name.
 Which clock puts a feed's trades in order with its order events. Named
 `trade_order` and typed `TradeOrder`; a property of the source. `RECEIVE`,
 the default, when both come in one stream, so receive time orders them.
-`VENUE` when trades come on another connection (Kraken), so only exchange
-time orders them. The stale-order check reads it.
+`VENUE` when trades come on another connection, so only exchange time
+orders them. No source in the package declares `VENUE`: Kraken sends trades
+on another connection and is still read at `RECEIVE`. The stale-order check
+reads it.
 _Avoid_: trade ordering, trade sequence
 
 **Faithful**:

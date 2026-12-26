@@ -139,7 +139,7 @@ fig = plot_queue_story(events, toy_trades(), at_s=[6, 45, 56, 57])
 #   two bites. **Frank, Iris, and Sam** never appear: they are market
 #   orders, which take liquidity and never rest, so they never join a
 #   queue.
-# - **Eve** (yellow ○) jumps straight to rank 1 at a brand-new best
+# - **Eve** (brown ○) jumps straight to rank 1 at a brand-new best
 #   price of 100 — front of a queue of one. The t=45 ladder catches
 #   her mid-flash; 800 ms later she cancels.
 # - **Dana and Chen never appear at all.** This figure tracks the queue
@@ -225,7 +225,7 @@ fig = plot("queue_position", level="L3", **prepare.queue_position(result.events)
 #     Know which kind of feed you're holding before you trust an
 #     uncrossed-book invariant. The
 #     [Data quality explainer](../data-quality.md) shows how to measure
-#     the crossing (`validate`) and, if you must, uncross it for display.
+#     the crossing (`ob-analytics audit`) and, if you must, uncross it for display.
 #
 # ## Exercises
 #

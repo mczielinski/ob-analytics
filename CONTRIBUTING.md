@@ -65,9 +65,10 @@ uv run ty check ob_analytics/ tests/ scripts/
 
 `-m "not long_day"` leaves out `tests/test_plot_budgets.py`, which draws every
 plot on a generated day of about 500,000 trades and needs about 5 GB and two
-minutes. CI runs it: there the command is `pytest tests/ -q -n auto --dist
-loadfile` with every extra installed, which spreads the tests over the
-runner's cores and keeps each module on one worker. Add `-n auto --dist
+minutes. CI runs it: there the command is `pytest tests/ -q --durations=15 -n
+auto --dist loadfile` with every extra installed, and with coverage on Python
+3.11. `-n auto --dist loadfile` spreads the tests over the runner's cores and
+keeps each module on one worker. Add `-n auto --dist
 loadfile` locally for the same.
 
 Coverage:
@@ -76,7 +77,8 @@ Coverage:
 uv run pytest tests/ --cov=ob_analytics --cov-report=term-missing
 ```
 
-Pre-commit (`ruff-check --fix`, `ruff-format`, `no-comments`, `ty check`) runs
+Pre-commit (`ruff-check --fix`, `ruff-format`, `no-comments`, `ty check`, and
+the standard file checks such as trailing whitespace and large files) runs
 automatically on `git commit` once `pre-commit install` has been run.
 
 ### Correctness gates

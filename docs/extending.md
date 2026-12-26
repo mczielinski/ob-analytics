@@ -514,9 +514,10 @@ class ArrowIpcWriter:
 ```
 
 Each table from `.arrow()` carries the schema version and, when the run declared
-a `tick_size`, the tick-size metadata — the same key-value metadata a canonical
-Parquet file carries. Calling `pyarrow.Table.from_pandas` yourself instead
-drops both, and a reader then treats the result as legacy data with prices left
+a `tick_size`, the tick-size metadata, with the rest of the key-value metadata a
+canonical Parquet file carries (see
+[the schema page](schema.md#the-runs-config)). Calling
+`pyarrow.Table.from_pandas` yourself instead drops it all, and a reader then treats the result as legacy data with prices left
 as raw integer ticks.
 
 The frame type is therefore not fixed in the protocol: the CSV writers want
@@ -1000,8 +1001,9 @@ register_feature(VpinFeature(n_bars=50))                # the paper's 50 buckets
 register_feature(VpinFeature(name="vpin_5", n_bars=5))  # and a fast one beside it
 ```
 
-The two one-column features name their column after themselves, so the second
-registration above writes `vpin_5` and leaves `vpin` alone. Elsewhere the
+`VpinFeature` and `KyleLambdaFeature` take a `name` and write one column of
+that name, so the second registration above writes `vpin_5` and leaves `vpin`
+alone. Elsewhere the
 columns are fixed, and two features that would write the same one are an
 error rather than a silent overwrite — so a second `ReturnsFeature` under a
 new name is refused, and the way to change that one is to register it under

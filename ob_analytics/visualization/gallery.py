@@ -75,6 +75,7 @@ __all__ = [
     "generate_gallery",
     "kyle_lambda_card",
     "plot_result",
+    "time_cuts_of",
     "trade_imbalance_by_window_card",
     "trading_halts_card",
 ]
@@ -1138,7 +1139,7 @@ def _project(
     """Project *model* into gallery cards for *view*.
 
     ``l2`` / ``l3`` / ``both`` lay each selected face across the *backend*
-    column axis (plus analytics for ``l2`` / ``both``); ``comparison`` pairs the
+    column axis, then the analytics, which have no level; ``comparison`` pairs the
     L2 and L3 faces of each :attr:`~PlotConcept.comparable` concept in a single
     card with an L2|L3 column axis on one backend.
     """
@@ -1252,11 +1253,12 @@ def generate_gallery(
         plotly is installed (plotly is the primary column), else
         ``["matplotlib"]``.  Pass ``"bokeh"`` explicitly to add a Bokeh
         column -- it is not auto-detected like plotly since it covers only
-        some concepts (``trade_tape``, ``depth_heatmap``, ``book_snapshot``,
-        ``depth_chart``, ``order_outcome``, ``trade_size``,
-        ``volume_profile``, ``cumulative_signed_volume``, ``spread``,
-        ``book_shape``, ``cost_to_trade``, ``event_rate``,
-        ``order_lifetime``, ``mid_response`` and ``time_of_day``);
+        seventeen concepts (``trade_tape``, ``depth_heatmap``,
+        ``book_snapshot``, ``depth_chart``, ``order_outcome``,
+        ``event_rate``, ``time_of_day``, ``order_lifetime``, ``book_shape``,
+        ``spread``, ``cost_to_trade``, ``trade_size``, ``volume_profile``,
+        ``cumulative_signed_volume``, ``mid_response``, ``data_quality`` and
+        ``book_signals``);
         other concepts render as "Not available" in that column.  In
         ``comparison`` view the backend axis collapses to a single backend
         (plotly if available) so the two columns carry L2 vs L3.

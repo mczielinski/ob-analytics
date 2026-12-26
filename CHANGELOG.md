@@ -30,7 +30,7 @@ listed here: the sections after this one describe it.
 | `PipelineConfig.price_multiplier`, `PipelineConfig.bps_labels` | removed |
 | `LobsterWriter(price_divisor=...)` | removed |
 | `ob_analytics.live.LiveCapturer` | `ob_analytics.live.LiveSource` |
-| `ob_analytics.live.register_capturer`, `get_capturer`, `list_capturers` | `register_source`, `get_source`, `list_sources` |
+| `ob_analytics.live.register_capturer`, `get_capturer`, `list_capturers` | `ob_analytics.sources.register_source`, `get_source`, `list_sources`, also at the package root. `ob_analytics.live` does not have them |
 
 **Measures**
 
@@ -162,7 +162,7 @@ against an earlier commit of this release.
   class VenueSource:
       settings_class: ClassVar[type[SourceSettings]] = VenueSettings
 
-      def __init__(self, settings: VenueSettings | None = None) -> None:
+      def __init__(self, *, settings: VenueSettings | None = None) -> None:
           self.settings = VenueSettings.resolve(settings, source=self.name)
   ```
 
@@ -183,6 +183,15 @@ against an earlier commit of this release.
   the trades with `cast_columns(trades, TRADE_DTYPES)` and named
   `time_order_keys` as the event order's key list, but neither was exported or
   on the API page.
+- **Eight more names the pages already used are public**, each with an entry
+  on its API page: `empty_frame`, `SCHEMA_VERSION`, `EVENT_COLUMNS`,
+  `TRADE_COLUMNS` and `DEPTH_COLUMNS` in `ob_analytics.schemas`,
+  `ob_analytics.lobster.LOBSTER_PRICE_DIVISOR`,
+  `ob_analytics.databento.DBN_PRICE_DIVISOR`, and
+  `ob_analytics.visualization.gallery.time_cuts_of`.
+- **`metrics.applicable_metrics(result)`** returns the registered metrics
+  that apply to a run, in order of name: those whose `needs` the run meets.
+  `result.metrics()`, the gallery and `available_concepts` use it.
 - **Three how-to guides**: choosing a plot, building the plot gallery, and
   following orders through the queue. The other guides, the architecture page
   and the glossaries are brought up to date with the Kraken and Kalshi
@@ -562,6 +571,8 @@ against an earlier commit of this release.
   card from plain numbers. Each built-in metric gets a gallery card.
   `ofi_by_horizon` is the multi-horizon order flow imbalance that the
   `ofi_horizon` face draws, now a function in `flow_toxicity`.
+  *(Later renamed: the function and the metric are both
+  `trade_imbalance_by_window`.)*
 - **Three measurements that only the plots made are now functions** (#493).
   Each returns a DataFrame in the instrument's units, and its plot data
   function calls it. `analytics.cancelled_orders(events)` gives the age and
@@ -802,7 +813,7 @@ against an earlier commit of this release.
 
   Bars draw as a `"bars"` plot face on both backends — candles over a strip of
   volume coloured by the net aggressor — and `bars_panel()` puts them in a
-  gallery. The demos show a clock cut and a volume cut side by side. See the
+  gallery *(later renamed `gallery.bars_card`)*. The demos show a clock cut and a volume cut side by side. See the
   ["Build bars from trades"
   how-to](https://mczielinski.github.io/ob-analytics/howto/bars/).
 
@@ -840,6 +851,8 @@ against an earlier commit of this release.
   The decomposition draws as a level-less `transaction_costs` face on both
   backends — two lines with the impact as the band between them — and
   `transaction_costs_panel()` puts it in a gallery. Both demos now include it.
+  *(Later removed: `transaction_costs` is a registered metric, so every
+  gallery has its card.)*
   See the ["Measure transaction costs"
   how-to](https://mczielinski.github.io/ob-analytics/howto/transaction-costs/).
 
@@ -900,6 +913,8 @@ against an earlier commit of this release.
   removed: `order_book()` still replays what the feed said. New public names:
   `detect_stale_orders`, `StaleOrder`, `DataQualitySummary.stale_orders`, and a
   `tick_size=` argument on `data_quality_summary`.
+  *(`StaleOrder` was later removed: `detect_stale_orders` returns a DataFrame
+  with one row per stale order.)*
 
 - **A metric registry, so a user metric runs and plots with no core edit**
   (#140). A metric is a plain object with a `name`, a `title`, the `levels` it
@@ -920,7 +935,10 @@ against an earlier commit of this release.
   dropped, so one broken metric cannot stop the gallery being built. New public
   names: `Metric`,
   `register_metric`, `list_metrics`, `get_metric`, `load_metric_plugins`,
-  `PipelineResult.metric` / `.metrics`. See the ["A new metric"
+  `PipelineResult.metric` / `.metrics`.
+  *(Later changes: a metric declares `needs`, a `Needs`, in place of
+  `levels`. `extra_panels=` is gone too: a card of your own is appended to
+  `model.analytics`.)* See the ["A new metric"
   how-to](https://mczielinski.github.io/ob-analytics/extending/#4-a-new-metric).
 
 - **`ob-analytics audit`, a data-quality gate** (#108). The old `validate` verb
@@ -997,7 +1015,9 @@ against an earlier commit of this release.
   skipped. `PipelineResult` gains a `resolution` field and, on an L2 run,
   returns an empty (schema-valid) `events` frame. Ships the `depth_csv` format
   (`L2DepthLoader`, `L2TradeReader`, `DepthCsvWriter`, `DepthCsvFormat`) for the
-  canonical L2 CSV schema, a `toy_l2_depth()` / `toy_l2_trades()` synthetic
+  canonical L2 CSV schema *(later renamed: the protocol `DepthSource` is
+  `DepthLoader`, and the classes are `DepthCsvLoader`, `DepthCsvTradeReader`
+  and `DepthCsvSource`)*, a `toy_l2_depth()` / `toy_l2_trades()` synthetic
   snapshot+delta fixture, and `data_quality_summary` + the gallery degrade
   gracefully (L3-only faces skipped, not errored). `ob-analytics
   process|validate --format depth_csv` works from the CLI. Unblocks the
@@ -1344,6 +1364,7 @@ against an earlier commit of this release.
   `OfflineSource.create_trade_source(config, ctx, loader)` and
   `compute_depth(events, config, source, ctx, loader)` are handed the loader
   that read the run's events. A plug-in source adds the parameter.
+  *(The factory was later renamed `create_trade_reader`.)*
 
 - **A price-level (L2) run's gallery has the book snapshot and depth chart**
   (#344). They were skipped as per-order faces. Their L2 faces now read the
@@ -1364,7 +1385,8 @@ against an earlier commit of this release.
   Both are now built on `bars(trades, "time", window)`, and
   `_utils.fixed_window` and `_utils.window_start` are the one place a window
   is read and cut. `amihud`, `roll_spread`, the transaction-cost plot data,
-  the clock bar rule and `ofi_by_horizon` use the same helpers. Windows that
+  the clock bar rule and `ofi_by_horizon` use the same helpers
+  *(`ofi_by_horizon` was later renamed `trade_imbalance_by_window`)*. Windows that
   divide a day (`"30s"`, `"1min"`, `"5min"`) give the same values as before.
   At `"7s"` on the bundled sample, OFI has 94 rows and Kyle's λ moves from
   1.0007e-05 to 1.0746e-05. Also:
@@ -1395,7 +1417,8 @@ against an earlier commit of this release.
   or lot size you set still wins, and a pipeline given its own loader or trade
   source does not use the record.
 - **The `recorded_*` readers in `ob_analytics.depth_l2` are gone** (#346).
-  This can break code that imports them. Use
+  This can break code that imports them. *(The module was later renamed
+  `ob_analytics.depth_csv`.)* Use
   `ob_analytics.capture_record.read_record(path)` and its fields instead:
   `recorded_tick_size(p)` is `read_record(p).tick_size`,
   `recorded_sequence_kind(p)` is `read_record(p).sequence_kind`, and so on for
@@ -1518,7 +1541,8 @@ against an earlier commit of this release.
   rests. Deletes and rows that report an execution are still taken off where
   the order rests, whatever price they carry, so the fix for Bitstamp's
   deletes at the wrong price is kept. The price-level rebuild now agrees with
-  the per-order rebuild (`book_state`) on these orders. This matters for
+  the per-order rebuild (`book_state`, later renamed `engine.order_book`) on
+  these orders. This matters for
   Databento, whose modify can move an order or make it bigger. The Bitstamp and
   LOBSTER outputs are unchanged: neither feed moves or grows an order this way.
 
@@ -1533,7 +1557,8 @@ against an earlier commit of this release.
 
 - `depth.bin_volume_columns()` is public. It returns the per-bps depth-bin
   volume columns a depth summary carries, ordered from the touch outward, and
-  it was already the answer `book_imbalance` and `depth_signals` needed. The
+  it was already the answer `book_imbalance` and `depth_signals` (later
+  renamed `book_signals`) needed. The
   feature table needs the same answer, and so does anyone writing a depth
   feature of their own, so it is no longer private. Behaviour is unchanged.
 
@@ -1801,6 +1826,19 @@ against an earlier commit of this release.
   less than the memory of the script that started it, so `--out-of-core`
   reported about 830 MiB for every file size. It now reads `VmHWM`. The
   tables in `docs/scale-and-chunking.md` are measured again.
+- **The docs are corrected a second time.** The prose of tutorial chapters 2
+  to 5 matches what their cells print, the protocol table on the API page
+  lists every member the package checks for, and the glossaries no longer say
+  Kraken declares `TradeOrder.VENUE`.
+- **The speed job installs its packages without the uv cache.** A job that
+  restored the cache measured a peak about 70 MiB lower than one that
+  downloaded the same packages, so every change to `uv.lock` failed the check.
+  `bench-baseline.json` is recorded again on the CI runner.
+- **The `ccxt` extra and the `backtest-engines` group are locked apart.**
+  ccxt and Nautilus Trader each pin uvloop to one exact version, and the two
+  pins differ, so one environment cannot hold both. `uv sync` refuses the two
+  together. Nautilus Trader stays on 1.231.0. `pip install
+  "ob-analytics[ccxt]"` is not affected.
 - **The Plotly cancellations plot draws both panels on a log axis** (#605). The
   second panel's distance axis was linear. Both axes now also tick at 2 and 5
   between powers of ten.
@@ -2124,7 +2162,8 @@ against an earlier commit of this release.
   `available_concepts` listed VPIN, Kyle's λ, order flow imbalance and the
   cost metrics, which cannot be drawn, and `result.metrics()` raised.
   `result.metrics()`, the gallery and `plot_result` now use one test of
-  whether a metric applies (`ob_analytics.metrics.skip_reason`), and
+  whether a metric applies (`ob_analytics.metrics.skip_reason`; later
+  replaced by `Needs.unmet` and `metrics.applicable_metrics`), and
   `result.plot("vpin")` on such a run says that it needs trades.
 - **The Bitstamp-format loader numbers events in time order** (#456). It
   numbered them by order id, so rows of two orders at one instant came in the
@@ -2306,7 +2345,8 @@ against an earlier commit of this release.
   `depth.readable_quotes` decides when a quote can be read: both sides are
   above zero and the bid is not above the ask. Some readers still used their
   own test or none. `micro_price`, and so the `micro_price` column of
-  `depth_signals`, gave `0` for a quote with an empty side, and the
+  `depth_signals` (later renamed `book_signals`), gave `0` for a quote with an
+  empty side, and the
   `mid_price` column gave a mid halfway to zero. The price view and the book
   signals face drew those mids, and the trade tape hung its stems off them.
   Now each of these is `NaN` (no line is drawn) for a quote with an empty
@@ -2643,7 +2683,8 @@ against an earlier commit of this release.
   it rests. cryptofeed 3.0 fixes this too, but needs Python 3.13.
 - **`audit` no longer stops on UUID order ids** (#311). A stale resting order
   from an Independent Reserve capture made `audit` raise `ValueError`.
-  `StaleOrder.id` now holds the id as the feed writes it (`int | str`), and the
+  `StaleOrder.id` (later the `id` column of the `detect_stale_orders` frame)
+  now holds the id as the feed writes it (`int | str`), and the
   text and JSON reports print it.
 - **cryptofeed's Independent Reserve trades are linked to their orders**
   (#311). The trades now carry both order ids (`BidGuid` and `OfferGuid`) in
@@ -2883,7 +2924,8 @@ against an earlier commit of this release.
   frame with no columns (or, with `sign_method="bvc"`, columns of object
   dtype).
 - **A price-level file no longer has its prices rounded to the tick size.**
-  `L2DepthLoader` and `L2TradeReader` converted each price to the nearest
+  `L2DepthLoader` and `L2TradeReader` (later renamed `DepthCsvLoader` and
+  `DepthCsvTradeReader`) converted each price to the nearest
   whole number of ticks, so a price finer than `tick_size` moved without a
   warning: a Kalshi price of 0.036 loaded as 0.04 at the default 0.01 tick,
   and the most traded Kalshi markets quote in tenths of a cent. Both now raise
@@ -2936,7 +2978,8 @@ against an earlier commit of this release.
   — best bid $78,495.00 against a real best bid of $78,350.00, and best ask
   $78,324.00 against a real best ask of $78,333.00 — so `best_bid_price` moves
   on 35.7% of `depth_summary` rows and `best_ask_vol` on 68.9%. The per-order
-  rebuild (`engine.book_state`) tracks orders by id and never had this problem;
+  rebuild (`engine.book_state`, later renamed `engine.order_book`) tracks
+  orders by id and never had this problem;
   the two rebuilds now agree on how long that book is crossed.
 
 - **`aggressiveness_bps` is NaN, not an infinity, against a zero touch.** The

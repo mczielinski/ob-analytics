@@ -180,8 +180,8 @@ cd ob-analytics
 uv sync --group dev --extra interactive
 ```
 
-Pre-commit hooks (Ruff lint/format, `no-comments`, `ty` type check) are configured in
-`.pre-commit-config.yaml`:
+Pre-commit hooks (Ruff lint/format, `no-comments`, `ty` type check, and the
+standard file checks) are configured in `.pre-commit-config.yaml`:
 
 ```bash
 uv run pre-commit install

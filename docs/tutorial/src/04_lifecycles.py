@@ -243,9 +243,9 @@ order_lifecycles(result.events)["outcome"].value_counts()
 # creations happened before the recording started — the window's leading
 # edge (it would be thousands, but this capture's collector opens with a
 # book snapshot, emitting synthetic `created` rows for every order
-# already standing). Second, only **one** order out of ~157,000 is still
-# `resting` at the end. After thirty minutes, a real book holds
-# thousands of standing orders — where did they go?
+# already standing). Second, 6,518 orders are still `resting` at the
+# end, which is what a real book holds after thirty minutes. Yet every
+# one of them has a `deleted` row in the file:
 
 # %%
 end = result.events["timestamp"].max()
@@ -253,25 +253,25 @@ deletes = result.events[result.events["action"] == "deleted"]
 deletes[deletes["timestamp"] > end - pd.Timedelta(seconds=2)]["id"].nunique()
 
 # %% [markdown]
-# They were closed *by the recorder*. This capture was made with the
-# package's own live collector, which — by its documented convention —
-# closes every lifecycle at shutdown, emitting a synthetic `deleted`
-# for each order still standing so that no id is left dangling. The
-# receipts ship with the sample: its `meta.json` records
+# Those rows were written *by the recorder*. This capture was made with
+# the package's own live collector, which — by its documented
+# convention — closes every lifecycle at shutdown, emitting a synthetic
+# `deleted` for each order still standing so that no id is left
+# dangling. The receipts ship with the sample: its `meta.json` records
 # `synthetic_deleted: 6518`, and that is the ~6,600-deletion burst we
 # just measured in the final two seconds, against a baseline of one or
 # two hundred per second.
 #
-# **This is a property of the collector, not of order books.** A
-# capture made by a recorder without that convention would end with
-# thousands of orders whose fate is `resting` — and a correspondingly
-# smaller cancelled-limit count, since each synthetically closed order
-# now carries a created-then-cancelled-unfilled shape that the
-# classifier — correctly, on the evidence it has — calls
-# `cancelled-limit`. (In this capture that accounts for about 6,500 of
-# the 156,000 cancelled-limit orders — the repricing churn above, not the
-# shutdown, dominates.) The recorder's conventions are part of the
-# window. We return to this in the pitfall at the end of the chapter.
+# **This is a property of the collector, not of order books.**
+# `order_lifecycles` knows the convention: a shutdown row does not end
+# an order, so those 6,518 orders stay `resting`. The `type` column
+# does not. Each synthetically closed order carries a
+# created-then-cancelled-unfilled shape that the classifier — correctly,
+# on the evidence it has — calls `cancelled-limit`. (In this capture
+# that accounts for about 6,500 of the 156,000 cancelled-limit orders —
+# the repricing churn above, not the shutdown, dominates.) The
+# recorder's conventions are part of the window. We return to this in
+# the pitfall at the end of the chapter.
 #
 # One picture of all those endings at once — each order plotted at the
 # size it was placed and *where* it was placed relative to the best

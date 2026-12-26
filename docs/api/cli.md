@@ -5,8 +5,10 @@ title: CLI
 # Command-Line Interface
 
 The `ob-analytics` command is registered as a console entry point when the
-package is installed. It provides subcommands for processing data, generating
-galleries, and running demo pipelines.
+package is installed. Its subcommands process a file (`process`), check a run's
+data quality (`audit`), build a gallery (`gallery`), run the two demos
+(`bitstamp-demo`, `lobster-demo`), record a live feed (`capture`) and list the
+registered sources (`sources`).
 
 ```bash
 ob-analytics process orders.csv -o results/

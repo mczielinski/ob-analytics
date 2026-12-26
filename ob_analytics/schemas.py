@@ -37,7 +37,7 @@ them):
   executions sharing the native ``id=0``) have no submission to anchor the
   outstanding size; loaders keep the venue's raw per-event quantity for
   those rows, and depth/lifecycle consumers exclude them (no ``created``
-  row).  Format loaders may carry the venue's raw per-event quantity in a
+  row).  A source's loader may carry the venue's raw per-event quantity in a
   ``raw_size`` column for round-trip writers.  The classifier labels these
   orders ``pre-existing`` — structurally unclassifiable, not failures.
 
@@ -146,16 +146,20 @@ if TYPE_CHECKING:
     from pandas.api.typing import DataFrameGroupBy
 
 __all__ = [
+    "DEPTH_COLUMNS",
+    "EVENT_COLUMNS",
     "EVENT_DTYPES",
     "FILLED_TRADE_VOLUME_ATTR",
     "HIDDEN_ORDER_ID",
     "MAYBE_BAD_BOOK_ATTR",
     "PRICE",
     "PRINTED_TRADE_VOLUME_ATTR",
+    "SCHEMA_VERSION",
     "SET_ASIDE_ORDERS_ATTR",
     "SIZE",
     "SYMBOL_COLUMN",
     "TABLES",
+    "TRADE_COLUMNS",
     "TRADE_DTYPES",
     "TURNOVER",
     "VENUE_COLUMN",
@@ -166,6 +170,7 @@ __all__ = [
     "cast_events",
     "depth_bin_name",
     "depth_bins",
+    "empty_frame",
     "group_by_instrument",
     "time_order_keys",
     "validate_depth_df",
@@ -1132,7 +1137,22 @@ def _is_text(col: pd.Series) -> bool:
 
 
 def empty_frame(dtypes: dict[str, str | pd.CategoricalDtype]) -> pd.DataFrame:
-    """Return a zero-row frame with one column of each dtype in *dtypes*."""
+    """Return a zero-row frame with one column of each dtype in *dtypes*.
+
+    A loader or trade reader with nothing to return gives this, so that the
+    empty frame still has the columns and dtypes the pipeline checks.
+
+    Parameters
+    ----------
+    dtypes : dict
+        Column name to dtype, such as :data:`EVENT_DTYPES` or
+        :data:`TRADE_DTYPES`.
+
+    Returns
+    -------
+    pandas.DataFrame
+        A frame with no rows and the columns of *dtypes*, in their order.
+    """
     return pd.DataFrame(
         {col: pd.Series([], dtype=dtype) for col, dtype in dtypes.items()}
     )

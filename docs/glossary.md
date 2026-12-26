@@ -823,8 +823,9 @@ for L2, which has no order identity.
 : Which clock puts a feed's trades in order with its order events. Named
 `trade_order` and typed `TradeOrder`. `RECEIVE`, the default, when both come
 in one stream, so receive time orders them. `VENUE` when trades come on
-another connection (Kraken), so only exchange time orders them. The
-stale-order check reads it.
+another connection, so only exchange time orders them. No source in the
+package declares `VENUE`: Kraken sends trades on another connection and is
+still read at `RECEIVE`. The stale-order check reads it.
 
 **Bitstamp CSV**
 : One row per order event in `orders.csv`, with columns `id, timestamp,
@@ -832,8 +833,8 @@ exchange_timestamp, price, volume, action, direction, sequence, origin`. The
 pipeline also expects a sibling `trades.csv` with columns `trade_id,
 timestamp, exchange_timestamp, price, volume, buy_order_id, sell_order_id,
 direction`. This is format version 2, which `ob-analytics capture bitstamp`
-writes. A version 1 `trades.csv`, such as the bundled sample's, names the
-last two `amount` and `side`, and is still read.
+writes. A version 1 `trades.csv`, such as the bundled sample's, names
+`volume` as `amount` and `direction` as `side`, and is still read.
 
 **LOBSTER**
 : Lim-Order-Book-System-The-Efficient-Reconstructor data set

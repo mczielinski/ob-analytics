@@ -86,7 +86,9 @@ class RendererRegistry(Registry[RendererKey, RendererFn]):
     def placements(self, concept: str) -> tuple[tuple[Level | None, str], ...]:
         """Return each ``(level, backend)`` *concept* is registered at, in order.
 
-        A snapshot, so a caller can register while looping over it.
+        A snapshot, so a caller can register while looping over it.  Plotly
+        and Bokeh register their renderers when they are first used, so
+        before that this lists Matplotlib's alone.
         """
         return tuple(self._placements(concept))
 

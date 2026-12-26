@@ -16,7 +16,7 @@ package:
 | Feature | Columns | Reads |
 |---|---|---|
 | `price` | `open`, `high`, `low`, `close`, `vwap` | the bar's trades |
-| `returns` | `log_return`, `realized_vol` | the bar's trades |
+| `returns` | `log_return`, `realized_vol` | the closes of this bar and the one before; the last 20 bars |
 | `flow` | `volume`, `turnover`, `n_trades`, `signed_volume`, `trade_imbalance` | the bar's trades |
 | `spread` | `spread`, `spread_bps` | the book at the close |
 | `mid_price` | `mid_price` | the book at the close |

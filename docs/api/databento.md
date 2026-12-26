@@ -24,8 +24,9 @@ Key differences from LOBSTER:
 - **Fills are separate records** — an execution is an `F` record that does not
   change the book, followed by the `C` or `M` that takes the size off it. The
   loader pairs the two, so `fill` tells an execution apart from a cancel.
-- **No date to supply** — DBN carries absolute UTC timestamps, so
-  `required_context()` is empty.
+- **No date to supply** — DBN carries absolute UTC timestamps, so the source
+  asks for no run context: `DatabentoSource` defines no `required_context`,
+  where `LobsterSource` asks for the trading date.
 
 `databento` is an optional dependency:
 
@@ -44,3 +45,5 @@ pip install "ob-analytics[databento]"
 ::: ob_analytics.databento.DatabentoSettings
 
 ::: ob_analytics.databento.read_mbo_frame
+
+::: ob_analytics.databento.DBN_PRICE_DIVISOR

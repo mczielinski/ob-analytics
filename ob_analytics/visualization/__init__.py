@@ -15,11 +15,12 @@ coordinates the table gives it.
 Other packages add plots and backends through :data:`RENDERERS` and
 :func:`register_plot_backend`.  ``backend="matplotlib"`` (default) returns a
 Matplotlib figure; ``backend="plotly"`` returns an interactive Plotly
-figure; ``backend="bokeh"`` returns a Bokeh figure for some concepts
+figure; ``backend="bokeh"`` returns a Bokeh figure for seventeen concepts
 (``trade_tape``, ``depth_heatmap``, ``book_snapshot``, ``depth_chart``,
-``order_outcome``, ``trade_size``, ``volume_profile``,
-``cumulative_signed_volume``, ``spread``, ``book_shape``, ``cost_to_trade``,
-``event_rate``, ``order_lifetime``, ``mid_response`` and ``time_of_day``).
+``order_outcome``, ``event_rate``, ``time_of_day``, ``order_lifetime``,
+``book_shape``, ``spread``, ``cost_to_trade``, ``trade_size``,
+``volume_profile``, ``cumulative_signed_volume``, ``mid_response``,
+``data_quality`` and ``book_signals``).
 Every figure is drawn once: none updates as new data arrives.
 Asking a backend for a plot it does not draw raises and names the backends
 that do: the book replay, for one, is drawn by Plotly only.
@@ -28,8 +29,10 @@ A concept drawn at one level resolves it, so callers pass only the concept
 name; a concept drawn at both L2 and L3 needs ``level=``.  The same rule holds
 for :func:`plot_result` and ``PipelineResult.plot``.
 
-Plot types: depth heatmaps, event maps, volume maps, order book snapshots,
-trade price charts, depth bands, and event histograms.
+Plot types: the trade tape, depth heatmaps, order activity maps, order book
+snapshots and replays, depth bands, event histograms, and the plots of the
+metrics.  :func:`~ob_analytics.visualization.gallery.available_concepts`
+lists the ones a run can draw.
 """
 
 from __future__ import annotations
@@ -149,7 +152,10 @@ def plot(
 
     Returns
     -------
-    matplotlib.figure.Figure or plotly.graph_objects.Figure or bokeh.plotting.figure
+    matplotlib.figure.Figure or plotly.graph_objects.Figure or a Bokeh object
+        The backend's figure.  On Bokeh that is a ``bokeh.plotting.figure``
+        for a plot of one panel and a Bokeh layout for a plot of several
+        (``time_of_day`` and ``book_signals``).
 
     Raises
     ------

@@ -88,9 +88,9 @@ the `uncross=` option that cleans the book up *for display* without touching
 the data you analyse. On a `matched_book` or `price_levels`, a non-zero figure
 is a red flag.
 
-Read it together with **stale resting orders**. On the bundled sample one
-stale order holds the ask touch for 27 minutes, and it causes almost all of the
-91.61%. When the run has stale orders, the crossing note says so instead of
+Read it together with **stale resting orders**. The bundled sample has two stale
+orders. One of them holds the ask touch for 27 minutes, and it causes almost
+all of the 91.61%. When the run has stale orders, the crossing note says so instead of
 calling the crossing normal.
 
 The stale check puts trades and order events in order by the time the capture
@@ -137,7 +137,7 @@ Two of these are judgement calls worth stating plainly:
   always a defect in a matched book or a price-level book, but can be a
   faithful replay of a diff feed. Only the source's declared [`FeedType`](../api/protocols.md) can tell
   them apart. Size alone says little: on the bundled sample, almost all of the
-  92% comes from two stale orders, which `stale_orders` reports. A saved
+  92% comes from one of the two stale orders that `stale_orders` reports. A saved
   output records the feed type of the run that made it. One written by an
   older version does not: with `--from-parquet` and no `--source`, its feed
   type is undeclared and crossing drops to a warning rather than being

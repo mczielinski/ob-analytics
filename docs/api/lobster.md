@@ -31,3 +31,5 @@ Key differences from Bitstamp:
 ::: ob_analytics.lobster.lobster_depth_from_orderbook
 
 ::: ob_analytics.lobster.lobster_venue_book
+
+::: ob_analytics.lobster.LOBSTER_PRICE_DIVISOR

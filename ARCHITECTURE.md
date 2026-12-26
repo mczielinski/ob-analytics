@@ -439,7 +439,7 @@ ob_analytics/
 ├── _windows.py           # windowed runs: window bounds, the carry of resting orders, ParquetAppender
 ├── sources.py            # SOURCES registry: register_source, list_sources, get_source, entry-point discovery
 ├── _registry.py          # Registry and load_plugins: the one lookup and plug-in loader every registry uses
-├── config.py             # PipelineConfig, InstrumentGrid, SourceSettings, Credential (frozen Pydantic models)
+├── config.py             # PipelineConfig and SourceSettings (frozen Pydantic models), InstrumentGrid and Credential (frozen dataclasses)
 ├── protocols.py          # EventLoader, DepthLoader, TradeReader, DataWriter, Source, OfflineSource, RunContext, WindowedLoader
 ├── schemas.py            # TABLES (one contract per table: columns, dtypes, price/size tags), unit metadata, validators
 ├── display.py            # display_result: ticks and lots to display units, read from the contracts

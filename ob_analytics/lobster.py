@@ -1,6 +1,6 @@
 """LOBSTER data format support.
 
-Provides loader, trade reader, writer, and format descriptor
+Provides loader, trade reader, writer, and source descriptor
 for the LOBSTER limit-order-book data set
 (https://lobsterdata.com).
 
@@ -76,6 +76,7 @@ from ob_analytics.schemas import (
 )
 
 __all__ = [
+    "LOBSTER_PRICE_DIVISOR",
     "LobsterLoader",
     "LobsterSource",
     "LobsterTradeReader",
@@ -113,9 +114,9 @@ _DIRECTION_REVERSE: dict[str, int] = {"bid": 1, "ask": -1}
 _DUMMY_BID_PRICE = -9999999999
 _DUMMY_ASK_PRICE = 9999999999
 
-#: LOBSTER's price encoding: a price in its files is a whole number of
-#: ten-thousandths of a dollar, so it divides by this to reach dollars.
 LOBSTER_PRICE_DIVISOR = 10_000
+"""LOBSTER's price encoding: a price in its files is a whole number of
+ten-thousandths of a dollar, so it divides by this to reach dollars."""
 
 #: The grid of LOBSTER's own data: a cent tick and whole shares.  One lot is
 #: one share, so the canonical integer size is the venue's own count.
