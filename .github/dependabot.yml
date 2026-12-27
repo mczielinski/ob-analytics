@@ -22,8 +22,9 @@ updates:
       include: "scope"
 
   # Python dependencies managed by uv (pyproject.toml + uv.lock).
-  # Dependabot updates uv.lock, and it also raises the floors (>=) in
-  # pyproject.toml, so expect both files in its pull requests.
+  # The pins in pyproject.toml are loose ranges (>=, <), so a Dependabot pull
+  # request usually changes uv.lock alone. It has also raised a floor in
+  # pyproject.toml at times, so check for both files.
   - package-ecosystem: "uv"
     directory: "/"
     schedule:

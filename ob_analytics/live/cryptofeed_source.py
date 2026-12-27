@@ -435,7 +435,14 @@ def _fixed_feed(feed: Any) -> Any:
 
 
 class CryptofeedSource:
-    """Live-capture a cryptofeed venue as an L3 order stream or L2 depth stream."""
+    """Live-capture a cryptofeed venue as an L3 order stream or L2 depth stream.
+
+    Parameters
+    ----------
+    settings : CryptofeedSettings, optional
+        The venue and the options of the capture.  The default is a
+        :class:`CryptofeedSettings` with every default, which names no venue.
+    """
 
     name = "cryptofeed"
     # The venue numbers skip on every venue that sends them, though no message
@@ -1330,7 +1337,7 @@ class CryptofeedSource:
         every later one -- an L3 opening book has no delta, so it diffs to one
         ``created`` per resting order, and an L2 opening book emits every level
         at its absolute size.  Synthesising a second opening book here would
-        duplicate it.
+        duplicate it.  Only the pair of *config* is read.
         """
         self._resolve_symbol(config)
         for _ in ():
@@ -1344,6 +1351,9 @@ class CryptofeedSource:
         self, config: CaptureConfig
     ) -> AsyncIterator[tuple[str, EventDict, Any]]:
         """Bridge cryptofeed's callbacks into the runner's async iterator.
+
+        The feed is the pair of *config*, and the stream stops
+        ``config.minutes`` after it starts.
 
         cryptofeed pushes data by invoking async callbacks from its own tasks,
         while the runner pulls from an iterator.  A **bounded** queue joins the

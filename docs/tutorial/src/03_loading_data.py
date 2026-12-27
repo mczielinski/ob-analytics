@@ -131,7 +131,7 @@ result.events.shape, result.trades.shape
 # academic standard for equity order-book data, the "premium L3 product"
 # from chapter 2's table. A LOBSTER session is a *pair* of headerless
 # CSVs: a **message file** (one row per order event) and an **orderbook
-# file** (the top of the book after every message). There is no separate
+# file** (the best few price levels of each side after every message). There is no separate
 # trades file — executions are message rows like everything else.
 #
 # You may not have a session on disk. The package's writers are its
@@ -226,8 +226,8 @@ print((outdir / "TOY_2026-01-05_2_orderbook.csv").read_text().splitlines()[5])
 # Read it interleaved, best levels first: ask₁ 101 × 3, bid₁ 99 × 4,
 # ask₂ 102 × 2, bid₂ 98 × 4 — the ladder you learned to draw in chapter
 # 1, flattened to one row per event. When a real LOBSTER session loads,
-# this file is used as ground-truth depth instead of replaying it from
-# the messages.
+# this file is used as the depth, the venue's own book, instead of
+# replaying it from the messages.
 #
 # Now the trip home. `LobsterSource` bundles the matching loader and trade
 # reader, whose loader reads the ten-thousandths of a dollar back, and

@@ -59,8 +59,19 @@ writes the result and reads it back to check the round trip.
 `process --gallery`, `gallery` and the two demos take the same gallery
 options: `--view`, `--backend` and `--title`.
 
-A missing input file or a bad setting ends the command with one line on
-stderr, starting `ob-analytics: error:`, and exit code 1.
+A command that fails says why on stderr and exits non-zero:
+
+- **A flag with a value it cannot take**, such as `--tick-size -1`, an unknown
+  `--source` or a `--session-tz` that names no time zone: the usage block,
+  then a line starting `ob-analytics process: error:` (or the subcommand you
+  ran), and exit code 2.
+- **Flags that do not go together**, such as a pipeline setting with
+  `audit --from-parquet`: one log line marked `ERROR`, and exit code 2.
+- **A missing input file**: a line starting `ob-analytics: error:`, after the
+  log lines of the run so far, and exit code 1.
+- **A folder that is not a saved run**, or a source without something it
+  needs, such as `--source lobster` without `--trading-date`: one log line
+  marked `ERROR`, and exit code 1.
 
 ## Set how the pipeline runs
 

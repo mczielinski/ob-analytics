@@ -78,7 +78,7 @@ the local receive time and ``exchange_timestamp`` the venue's matching-engine
 time (identical for LOBSTER, where only exchange time exists).  Because every
 frame sits on one UTC clock, frames from different venues **are** comparable:
 they can be joined or concatenated directly.  A source in a venue-local clock
-(LOBSTER, US/Eastern) is converted to UTC on load; a source already in epoch-UTC
+(LOBSTER, ``America/New_York``) is converted to UTC on load; a source already in epoch-UTC
 (Bitstamp) keeps its wall-clock instants and only gains the zone and the
 nanosecond unit.
 
@@ -232,7 +232,8 @@ DECLARATIONS_KEY: bytes = b"ob_analytics_declarations"
 
 The value is a JSON object of the run's
 :class:`~ob_analytics.protocols.FeedDeclarations` (feed type, trade
-attribution, sequence kind, clocks and the capture's sequence restarts), so
+attribution, sequence kind, clocks, trade order and the capture's sequence
+restarts), so
 :func:`ob_analytics.data.load_result` gives back a result that
 :meth:`~ob_analytics.pipeline.PipelineResult.audit` holds to the same
 declarations as the run.  Bytes, as for :data:`CONFIG_KEY`."""

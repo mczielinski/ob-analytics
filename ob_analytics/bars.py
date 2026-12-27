@@ -153,7 +153,7 @@ class TimeRule:
     name = "time"
 
     def default_threshold(self, frame: pd.DataFrame, target_bars: int) -> pd.Timedelta:
-        """Return the capture's span divided by *target_bars* (at least 1 ms)."""
+        """Return the span of the trades in *frame* divided by *target_bars* (at least 1 ms)."""
         span = frame["timestamp"].iloc[-1] - frame["timestamp"].iloc[0]
         return max(span / target_bars, pd.Timedelta("1ms"))
 
@@ -162,7 +162,11 @@ class TimeRule:
         return fixed_window(threshold, "bars: the 'time' rule")
 
     def assign(self, frame: pd.DataFrame, threshold: pd.Timedelta) -> np.ndarray:
-        """Return the bar index of each trade: the window its timestamp falls in."""
+        """Return the bar index of each trade in *frame*.
+
+        A trade's bar is the window of length *threshold* its timestamp falls
+        in.
+        """
         floored = window_start(frame["timestamp"], threshold)
         # `frame` is in trade order, so factorising the floored timestamps
         # numbers the occupied spans 0, 1, 2, ... and drops the empty ones.
@@ -179,7 +183,7 @@ class TickRule:
     name = "tick"
 
     def default_threshold(self, frame: pd.DataFrame, target_bars: int) -> int:
-        """Return the trade count divided by *target_bars* (at least 1)."""
+        """Return the number of trades in *frame* divided by *target_bars* (at least 1)."""
         return max(1, -(-len(frame) // target_bars))
 
     def normalize(self, threshold: Any) -> int:
@@ -198,7 +202,7 @@ class TickRule:
         return count
 
     def assign(self, frame: pd.DataFrame, threshold: int) -> np.ndarray:
-        """Return the bar index of each trade: its position divided by *threshold*."""
+        """Return the bar index of each trade in *frame*: its position divided by *threshold*."""
         return np.arange(len(frame), dtype=np.int64) // threshold
 
 
@@ -273,7 +277,7 @@ class AccumulationRule:
         return size
 
     def assign(self, frame: pd.DataFrame, threshold: float) -> np.ndarray:
-        """Return the bar index of each trade by accumulating up to *threshold*."""
+        """Return the bar index of each trade in *frame* by accumulating up to *threshold*."""
         amount = self.quantity(frame)
         return (
             _signed_bar_index(amount, threshold)

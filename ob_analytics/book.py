@@ -373,9 +373,12 @@ def order_book(
         The point in time at which to evaluate the order book.
         If None, uses the latest event timestamp in the data.
     max_levels : int, optional
-        The maximum number of price levels to include for bids and asks.
+        The most rows to keep on each side, nearest the touch first.  A row
+        is one resting order, so several rows can share a price: this caps
+        orders, not price levels.
     bps_range : int, optional
-        Basis points range to filter the bids and asks. Default is 0.
+        Keep only the orders within this many basis points of the best price
+        on their own side.  The default, 0, keeps every order.
     uncross : bool, optional
         When ``True``, evict crossed resting orders so the snapshot satisfies
         ``best_bid < best_ask`` — a *display* convenience, by the rule the

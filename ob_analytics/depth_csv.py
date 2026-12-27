@@ -527,6 +527,27 @@ class DepthCsvTradeReader:
         self._settings = _csv_settings(settings, "DepthCsvTradeReader")
 
     def load(self, events: pd.DataFrame, path: Any) -> pd.DataFrame:
+        """Return the trades of the ``trades.csv`` that goes with *path*.
+
+        Parameters
+        ----------
+        events : pandas.DataFrame
+            The run's events.  Not used: a price-level feed names no order
+            to match a trade to.
+        path : str or pathlib.Path
+            The depth file, or the folder that holds it.
+
+        Returns
+        -------
+        pandas.DataFrame
+            The trades in the canonical schema; no rows when there is no
+            ``trades.csv`` or it is empty.
+
+        Raises
+        ------
+        ConfigError
+            If the file lacks a timestamp, price or size column.
+        """
         file = self._resolve_trades_file(path)
         if file is None:
             logger.info(
@@ -656,6 +677,10 @@ class DepthCsvWriter:
             optional ``"trades"`` key triggers a companion ``trades.csv``.
         dest : str or Path
             Output **directory**.
+        **kwargs
+            Accepted so the call matches
+            :meth:`DataWriter.write <ob_analytics.protocols.DataWriter.write>`;
+            not used.
 
         Returns
         -------
@@ -748,6 +773,12 @@ class DepthCsvSource:
 
     Conforms structurally to :class:`~ob_analytics.protocols.OfflineSource` —
     no inheritance required.
+
+    Parameters
+    ----------
+    settings : DepthCsvSettings, optional
+        The source's settings.  The default is a :class:`DepthCsvSettings`
+        with every default.
     """
 
     name: str = field(default="depth_csv", init=False, repr=False)
@@ -766,6 +797,10 @@ class DepthCsvSource:
         self.settings = DepthCsvSettings.resolve(settings, source=self.name)
 
     def create_loader(self, config: PipelineConfig, ctx: RunContext) -> DepthLoader:
+        """Return a :class:`DepthCsvLoader` for *config* and the source's settings.
+
+        The loader labels its rows with the venue and symbol of *ctx*.
+        """
         return DepthCsvLoader(
             config,
             settings=self.settings,
@@ -776,11 +811,19 @@ class DepthCsvSource:
     def create_trade_reader(
         self, config: PipelineConfig, ctx: RunContext, loader: Any
     ) -> TradeReader:
+        """Return a :class:`DepthCsvTradeReader` for *config* and the source's settings.
+
+        *ctx* and *loader* are not used.
+        """
         return DepthCsvTradeReader(config, settings=self.settings)
 
     def create_writer(
         self, config: PipelineConfig | None, ctx: RunContext
     ) -> DataWriter:
+        """Return a :class:`DepthCsvWriter` for *config* and the source's settings.
+
+        *ctx* is not used.
+        """
         return DepthCsvWriter(config, settings=self.settings)
 
 

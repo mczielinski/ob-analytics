@@ -417,13 +417,15 @@ def book_crossing(
     return best, 100.0 * share, episodes
 
 
-# How long a venue may take to report an order after a trade shows it is gone.
-# A diff feed lags: a filled or cancelled order keeps resting until its own
-# report arrives.  On the bundled Bitstamp sample that report comes a median
-# 23 ms and a 95th percentile 234 ms after the trade, and the two orders it never
-# arrives for outlive the trade by more than 25 minutes.  One second sits well
-# clear of both, so the threshold does not need tuning per feed.
 STALE_GRACE: pd.Timedelta = pd.Timedelta(seconds=1)
+"""How long a venue may take to report an order after a trade shows it is gone.
+
+A diff feed lags: a filled or cancelled order keeps resting until its own
+report arrives.  On the bundled Bitstamp sample that report comes tens of
+milliseconds after the trade at the median and a few hundred at the 95th
+percentile, and the two orders it never arrives for outlive the trade by
+more than 25 minutes.  One second sits well clear of both, so the threshold
+does not need tuning per feed."""
 
 
 def _empty_stale_orders() -> pd.DataFrame:

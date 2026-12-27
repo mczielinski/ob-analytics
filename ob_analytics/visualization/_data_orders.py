@@ -107,6 +107,24 @@ def prepare_order_activity_l2_data(
     one price level, as tall as the step between levels.  Rows cut finer
     than the levels would leave most rows empty and draw each level as a
     thin line.
+
+    Parameters
+    ----------
+    depth : pandas.DataFrame
+        The depth table, whose changes are counted.
+    start_time, end_time : pandas.Timestamp, optional
+        The window to draw, both ends included.  ``None`` (the default) is the
+        first and the last time of the changes.
+    price_from, price_to : float, optional
+        The price range of the map.  ``None`` (the default) is the 1st and the
+        99th percentile of the changed prices.
+    volume_from, volume_to : float, optional
+        Leave out the changes whose size is below *volume_from* or above
+        *volume_to*.  ``None`` (the default) sets no bound.
+    time_bins : int, optional
+        The columns the window is cut into, 240 by default.
+    price_bins : int, optional
+        The most rows the price range is cut into, 80 by default.
     """
     events = price_level_changes(depth)
     start_time, end_time = _default_start_end(events, start_time, end_time)
@@ -251,6 +269,28 @@ def prepare_order_activity_l3_data(
 
     *lifecycles* is ``order_lifecycles(events)`` when the caller already has
     it; ``None`` (the default) builds it here.
+
+    Parameters
+    ----------
+    events : pandas.DataFrame
+        The per-order events.
+    start_time, end_time : pandas.Timestamp, optional
+        The window to draw, both ends included.  ``None`` (the default) is the
+        first and the last time of *events*.
+    price_from, price_to : float, optional
+        The price range to draw.  ``None`` (the default) is the 1st and the
+        99th percentile of the prices of the spans.
+    marker_threshold : int, optional
+        The most spans for which the end markers are drawn, 300 by default.
+    iceberg_lines, iceberg_refills, hidden_trades : pandas.DataFrame, optional
+        The hidden-liquidity overlay (see above).  ``None`` (the default) draws
+        none.
+    time_bins : int or None, optional
+        The time steps a dense book is thinned to, 1000 by default.
+        ``None`` keeps every span.
+    lifecycles : pandas.DataFrame, optional
+        ``order_lifecycles(events)``, when the caller already has it.  ``None``
+        (the default) builds it here.
     """
     start_time, end_time = _default_start_end(events, start_time, end_time)
 
@@ -397,6 +437,31 @@ def prepare_queue_position_data(
     *queue* is ``queue_positions(events, levels="touch")`` and *lifecycles*
     is ``order_lifecycles(events)``, when the caller already has them;
     ``None`` (the default) builds each here.
+
+    Parameters
+    ----------
+    events : pandas.DataFrame
+        The per-order events, classified (see above).
+    start_time, end_time : pandas.Timestamp, optional
+        Keep the orders that joined the queue from *start_time* to *end_time*.
+        ``None`` (the default) is the first and the last time an order joined.
+    ranks : int, optional
+        The rank from which every rank shares one group, 10 by default.  Below
+        2 it raises ``ConfigError``.
+    min_box_orders : int, optional
+        The fewest orders a group needs for a box, 5 by default.
+    wait_floor_s : float, optional
+        The shortest wait drawn, in seconds (see above).  ``None`` (the
+        default) is the step of the data's clock.
+    level : Level or str, optional
+        This plot is drawn at L3 only: leave it out, or pass ``"L3"``.  ``None``
+        or ``"L2"`` raises ``ConfigError``.
+    queue : pandas.DataFrame, optional
+        ``queue_positions(events, levels="touch")``, when the caller already
+        has it.  ``None`` (the default) builds it here.
+    lifecycles : pandas.DataFrame, optional
+        ``order_lifecycles(events)``, when the caller already has it.  ``None``
+        (the default) builds it here.
     """
     resolve_level("queue_position", level)
     from ob_analytics.queue import queue_positions, queue_waits
@@ -530,6 +595,19 @@ def prepare_order_lifetime_data(
 
     *lifecycles* is ``order_lifecycles(events)`` when the caller already has
     it; ``None`` (the default) builds it here.
+
+    Parameters
+    ----------
+    events : pandas.DataFrame
+        The per-order events.
+    lifetime_bins : int, optional
+        The number of lifetime bins, 30 by default.
+    level : Level or str, optional
+        This plot is drawn at L3 only: leave it out, or pass ``"L3"``.  ``None``
+        or ``"L2"`` raises ``ConfigError``.
+    lifecycles : pandas.DataFrame, optional
+        ``order_lifecycles(events)``, when the caller already has it.  ``None``
+        (the default) builds it here.
     """
     from ob_analytics.book import outcomes_by_lifetime
 
@@ -727,6 +805,25 @@ def prepare_order_outcome_data(
 
     *lifecycles* is ``order_lifecycles(events)`` when the caller already has
     it; ``None`` (the default) builds it here.
+
+    Parameters
+    ----------
+    events : pandas.DataFrame
+        The per-order events.
+    start_time, end_time : pandas.Timestamp, optional
+        Keep the orders placed from *start_time* to *end_time*.  ``None`` (the
+        default) is the first and the last time of *events*.
+    level : Level or str, optional
+        This plot is drawn at L3 only: leave it out, or pass ``"L3"``.  ``None``
+        or ``"L2"`` raises ``ConfigError``.
+    distance_bins : int or sequence of float, optional
+        The most bins to draw, 10 by default, or the bin edges (see above).
+    min_bin_orders : int, optional
+        The fewest orders a bin holds without being drawn faded, and the fewest
+        the face needs in all, 30 by default.
+    lifecycles : pandas.DataFrame, optional
+        ``order_lifecycles(events)``, when the caller already has it.  ``None``
+        (the default) builds it here.
     """
     from ob_analytics.book import fill_rate_by_distance
 
@@ -850,6 +947,28 @@ def prepare_cancellations_l3_data(
 
     *lifecycles* is ``order_lifecycles(events)`` when the caller already has
     it; ``None`` (the default) builds it here.
+
+    Parameters
+    ----------
+    events : pandas.DataFrame
+        The per-order events.
+    start_time, end_time : pandas.Timestamp, optional
+        Keep the orders cancelled from *start_time* to *end_time*.  ``None``
+        (the default) is the first and the last time of *events*.
+    age_floor_s : float, optional
+        The step of the data's clock, in seconds (see above).  ``None`` (the
+        default) reads it from the timestamps.
+    tick_size : float, optional
+        The price tick (see above).  ``None`` (the default) reads it from the
+        data.
+    distance_cap_bps : float, optional
+        Leave out the orders placed further than this from the touch, 1,000
+        basis points by default.
+    bins : int, optional
+        About how many cells lie along each axis, 30 by default.
+    lifecycles : pandas.DataFrame, optional
+        ``order_lifecycles(events)``, when the caller already has it.  ``None``
+        (the default) builds it here.
     """
     from ob_analytics.analytics import cancelled_orders
 

@@ -104,13 +104,14 @@ result = Pipeline().run(sample_csv_path())
 result.events         # enriched events with order types and aggressiveness
 result.trades         # trades from the live feed, with maker/taker attribution
 result.depth          # price-level volume time series
-result.depth_summary  # best bid/ask, BPS bins, spread
+result.depth_summary  # best bid/ask and the depth bins
 ```
 
 ### LOBSTER
 
 `trading_date` lives on `RunContext`, not on `LobsterSource`:
 
+<!-- docs-test: skip needs LOBSTER files -->
 ```python
 from ob_analytics import Pipeline, LobsterSource, RunContext
 

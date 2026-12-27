@@ -58,8 +58,10 @@ available_concepts(result)
 
 # %% [markdown]
 # Each concept maps to the levels this particular result can render.
-# A Bitstamp capture carries per-order identity, so most concepts offer
-# both `L2` and `L3`; some are inherently one resolution —
+# A Bitstamp capture carries per-order identity, so it has the `L3`
+# faces as well as the `L2` ones. Of its 24 concepts with a level, 8
+# offer both `L2` and `L3`, 12 are `L2` only and 4 are `L3` only: most
+# are inherently one resolution —
 # `depth_heatmap` aggregates by construction (`L2` only), while
 # `queue_position` and `order_outcome` need per-order identity (`L3`
 # only). Run this on a feed that lost identity and the L3 rows would

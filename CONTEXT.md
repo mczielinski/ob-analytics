@@ -52,8 +52,9 @@ say how to convert.
 _Avoid_: lots or ticks for a setting; base units
 
 **Basis point (BPS)**:
-One hundredth of a percent, the unit for distances from the mid-price. Named
-`bps` in identifiers.
+One hundredth of a percent, the unit for a distance between two prices.
+Aggressiveness and the depth bins measure it from the best price on a side,
+and the effective spread from the mid-price. Named `bps` in identifiers.
 
 **Session**:
 The venue's own trading period, in the venue's local time zone. Named
@@ -211,8 +212,9 @@ from one (`without_stub_quotes`, `adr/0020`). The measures still read it.
 _Avoid_: placeholder quote, bad quote
 
 **Mid-price**:
-The average of the best bid and the best ask, and the reference point distances
-in basis points are measured from.
+The average of the best bid and the best ask, and the reference price of the
+spread measures. Aggressiveness and the depth bins are measured from the best
+price on a side, not from the mid-price.
 _Avoid_: mid market, fair value
 
 **Crossed book**:

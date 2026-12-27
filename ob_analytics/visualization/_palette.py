@@ -123,6 +123,9 @@ class Palette:
 
 
 DEFAULT_PALETTE: Palette = Palette()
+"""The palette every built-in theme starts from: a :class:`Palette` with
+each role at its default colour.  Pass a changed copy as the ``palette`` of a
+:class:`~ob_analytics.visualization.PlotTheme` to recolour a plot."""
 
 
 #: How opaque a suspected iceberg's chain is drawn, by the detector's

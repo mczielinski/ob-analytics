@@ -29,8 +29,9 @@
 # Everything we can say about an order answers one of two questions
 # about that arc — and the two are easy to conflate:
 #
-# - **Outcome: how did it end?** `filled`, `cancelled`, or still
-#   `resting` when the data ran out.
+# - **Outcome: how did it end?** `filled`, `partial` (filled in part,
+#   then cancelled), `cancelled`, or still `resting` when the data ran
+#   out.
 # - **Type: how did it meet the spread along the way?** Wait passively,
 #   cross immediately, cross and then rest, or vanish untouched. This is
 #   what `set_order_types` classifies.
@@ -259,15 +260,16 @@ deletes[deletes["timestamp"] > end - pd.Timedelta(seconds=2)]["id"].nunique()
 # `deleted` for each order still standing so that no id is left
 # dangling. The receipts ship with the sample: its `meta.json` records
 # `synthetic_deleted: 6518`, and that is the ~6,600-deletion burst we
-# just measured in the final two seconds, against a baseline of one or
-# two hundred per second.
+# just measured in the final two seconds, against a baseline of about
+# 80 per second.
 #
 # **This is a property of the collector, not of order books.**
 # `order_lifecycles` knows the convention: a shutdown row does not end
 # an order, so those 6,518 orders stay `resting`. The `type` column
-# does not. Each synthetically closed order carries a
+# does not. A synthetically closed order carries a
 # created-then-cancelled-unfilled shape that the classifier — correctly,
-# on the evidence it has — calls `cancelled-limit`. (In this capture
+# on the evidence it has — calls `cancelled-limit`: 6,517 of the 6,518
+# have that type, and one is a `resting-limit`. (In this capture
 # that accounts for about 6,500 of the 156,000 cancelled-limit orders —
 # the repricing churn above, not the shutdown, dominates.) The
 # recorder's conventions are part of the window. We return to this in
@@ -315,8 +317,8 @@ placed[["price", "type", "aggressiveness_bps"]].round(1)
 #   (−99) and Gus (−198)**: one and two levels back on the ask side.
 # - **Alice and Bob get no number**: each was the first order on their
 #   side of the book, so there was no prevailing quote to measure
-#   against — Alice's `NaN`, and Bob's degenerate `-inf` (the empty ask
-#   side as reference), which the plotting faces drop before drawing.
+#   against. Both are `NaN`, which the plotting faces drop before
+#   drawing.
 # - **Frank, Hana, Iris and Sam get no number by design**: the measure
 #   is computed for the passive classes only. Crossing orders already
 #   answered the question categorically — they were maximally
@@ -449,5 +451,5 @@ assert eve_lc.loc["Ivy", "filled_vol"] == 0
 # cancelled-limit](../glossary.md#order-classifications),
 # [maker / taker](../glossary.md#order-book-mechanics),
 # [basis point](../glossary.md#order-book-mechanics), order lifecycle,
-# outcome (filled / cancelled / resting), pre-existing, unknown, placement
+# outcome (filled / partial / cancelled / resting), pre-existing, unknown, placement
 # aggressiveness — lives in the [Glossary](../glossary.md).*

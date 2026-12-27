@@ -2019,6 +2019,10 @@ class DatabentoWriter:
             Output file, such as ``events.dbn``.
         symbol : str
             The raw symbol to record in the file's metadata.
+        **kwargs
+            Accepted so the call matches
+            :meth:`DataWriter.write <ob_analytics.protocols.DataWriter.write>`;
+            not used.
 
         Returns
         -------
@@ -2317,6 +2321,11 @@ class DatabentoSource:
         self.settings = DatabentoSettings.resolve(settings, source=self.name)
 
     def create_loader(self, config: PipelineConfig, ctx: RunContext) -> EventLoader:
+        """Return a :class:`DatabentoLoader` for *config* and the source's settings.
+
+        The loader labels its rows with the venue of *ctx*, and with its symbol or,
+        when *ctx* names none, the settings' ``raw_symbol``.
+        """
         return DatabentoLoader(
             config,
             settings=self.settings,
@@ -2327,8 +2336,14 @@ class DatabentoSource:
     def create_trade_reader(
         self, config: PipelineConfig, ctx: RunContext, loader: Any
     ) -> TradeReader:
-        # The trades come off the same read as the events, so the reader takes
-        # the run's loader rather than re-reading the file.
+        """Return a :class:`DatabentoTradeReader` that reads from the run's *loader*.
+
+        The trades come off the same read as the events, so the reader takes
+        the loader and does not read the file again.  The reader also takes
+        *config* and the source's settings.  *ctx* is not used.
+        Raises :class:`~ob_analytics.exceptions.ConfigError` when *loader* is
+        not a :class:`DatabentoLoader`.
+        """
         if not isinstance(loader, DatabentoLoader):
             raise ConfigError(
                 "DatabentoSource: the trades come from the DatabentoLoader that "
@@ -2341,6 +2356,10 @@ class DatabentoSource:
     def create_writer(
         self, config: PipelineConfig | None, ctx: RunContext
     ) -> DataWriter:
+        """Return a :class:`DatabentoWriter` for *config* and the source's settings.
+
+        *ctx* is not used.
+        """
         return DatabentoWriter(config, settings=self.settings)
 
 

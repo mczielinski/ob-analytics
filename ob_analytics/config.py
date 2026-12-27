@@ -270,6 +270,49 @@ class PipelineConfig(_Settings):
     How a feed encodes its prices and timestamps is not set here: each loader
     reads its own format.  An unknown field is refused, so a setting this
     version no longer has is not dropped silently.
+
+    Attributes
+    ----------
+    tick_size : float
+        The instrument's minimum price increment, in the quote currency.
+        Greater than 0; the default is 0.01, a cent grid (USD equities,
+        BTC-USD).  Prices are stored as a whole number of ticks (``int64``),
+        and the quote-currency price is ``ticks * tick_size``.  Use the
+        venue's real tick for small-tick crypto or 0-1 prediction markets.
+        The default matches ``price_decimals`` (``10 ** -price_decimals``).
+    price_decimals : int
+        Display precision: the decimal places shown when a tick price is
+        rendered back to the quote currency for a plot or CSV.  From 0 to 18;
+        the default is 2.  Use 8 for satoshi-denominated pairs and 4 or 5 for
+        FX.  The stored price grid is ``tick_size``, not this.
+    lot_size : float
+        The instrument's minimum size increment, in the base asset.  Greater
+        than 0; the default is 1e-8, a satoshi grid, the finest any supported
+        venue quotes.  Sizes are stored as a whole number of lots (``int64``),
+        and the base-asset size is ``lots * lot_size``.  Use 1 for whole
+        shares (LOBSTER).  A float size does not sum back to exactly zero when
+        a price level empties, so the level would linger and be reported as
+        the best bid or ask.  The default matches ``volume_decimals``
+        (``10 ** -volume_decimals``).  A ``lot_size`` finer than
+        ``volume_decimals`` shows raises
+        :class:`~ob_analytics.exceptions.ConfigError`.
+    volume_decimals : int
+        Display precision: the decimal places shown when a lot size is
+        rendered back to the base asset for a plot or CSV.  From 0 to 18; the
+        default is 8.  The stored size grid is ``lot_size``, not this.
+    track_sequence : bool
+        Attach the ordering-key columns to loaded frames (see
+        :mod:`ob_analytics.schemas`): the local ``ingest_seq`` counter, and
+        the venue ``sequence`` number when the source carries one.  The
+        default is ``False``, which leaves the standard output unchanged.
+        Turn it on to find dropped or reordered messages with
+        :func:`~ob_analytics.quality.detect_sequence_gaps`.
+    depth_bps : int
+        Width of each depth bin, in basis points.  Greater than 0; the
+        default is 25.
+    depth_bins : int
+        Number of depth bins on each side of the book.  Greater than 0; the
+        default is 20.
     """
 
     model_config = {"frozen": True, "extra": "forbid"}

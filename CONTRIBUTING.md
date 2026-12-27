@@ -66,8 +66,8 @@ uv run ty check ob_analytics/ tests/ scripts/
 `-m "not long_day"` leaves out `tests/test_plot_budgets.py`, which draws every
 plot on a generated day of about 500,000 trades and needs about 5 GB and two
 minutes. CI runs it: there the command is `pytest tests/ -q --durations=15 -n
-auto --dist loadfile` with every extra installed, and with coverage on Python
-3.11. `-n auto --dist loadfile` spreads the tests over the runner's cores and
+auto --dist loadfile` with every extra but `bokeh` installed (Bokeh comes with
+the `dev` group), and with coverage on Python 3.11. `-n auto --dist loadfile` spreads the tests over the runner's cores and
 keeps each module on one worker. Add `-n auto --dist
 loadfile` locally for the same.
 
@@ -159,9 +159,11 @@ merging. The names are the check names GitHub shows.
 
 A pull request does not run all of them:
 
-- The CI workflow is skipped for a pull request that changes only prose (the
-  root Markdown files, `adr/`, and `docs/` other than `docs/notebooks/` and
-  `docs/extending.md`) or only another workflow.
+- The CI workflow is skipped for a pull request that changes only prose or
+  only another workflow. Prose is the root Markdown files, `adr/` and `docs/`,
+  except the files the tests read: `ARCHITECTURE.md`, `docs/notebooks/`,
+  `docs/extending.md`, `docs/schema.md` and `docs/api/`. A change to one of
+  those runs CI.
 - The `scope` job then decides how much of CI runs. The **full** set runs on a
   push to `main`, on a Dependabot pull request, and on a pull request that
   changes `pyproject.toml`, `uv.lock` or `.github/workflows/ci.yml`. Any other
@@ -177,8 +179,8 @@ A pull request does not run all of them:
 |---|---|---|---|
 | `scope` | CI | every CI run | decides whether this run is full |
 | `lint` | CI | every CI run | `ruff check`, `ruff format --check` and `scripts/check_comments.py` |
-| `typecheck` | CI | every CI run | `ty check` with every extra installed |
-| `test (3.11)`, `test (3.14)` | CI | every CI run | the test suite with every extra, from `uv.lock` |
+| `typecheck` | CI | every CI run | `ty check` with every extra but `bokeh` installed; Bokeh comes with the `dev` group |
+| `test (3.11)`, `test (3.14)` | CI | every CI run | the test suite with the same extras, from `uv.lock` |
 | `test (3.12)`, `test (3.13)` | CI | full only | the same, on the two middle Pythons |
 | `macos-smoke` | CI | full only | the test suite on macOS, Python 3.12, with the `interactive` and `live` extras only |
 | `windows` | CI | full only | the core and offline tests on Windows; live capture is Linux and macOS only |
@@ -189,7 +191,7 @@ A pull request does not run all of them:
 | `changes` | Docs | every pull request | finds whether the pull request changes anything the site is built from |
 | `build` | Docs | when `changes` says so; every push to `main` that changes a site input | builds the tutorial, the gallery and the site, and checks the site's links with `scripts/check_links.py` |
 | `examples` | Docs | the same as `build` | runs the Python code blocks of the docs pages with `scripts/check_doc_examples.py` |
-| `speed` | bench | every pull request and push to `main` | the speed check; reports only |
+| `speed` | bench | every pull request and push to `main` | the speed check; fails on a slow-down or a rise in peak memory, and is not needed for a merge |
 
 A release runs the same smoke script on the wheel it publishes, and refuses a
 commit whose CI run did not pass (see [Releasing](#releasing)).

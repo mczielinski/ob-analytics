@@ -80,15 +80,15 @@ __all__ = [
     "summarize_depth_file",
 ]
 
-#: The default number of rows in one batch.  A ``depth_summary`` batch of this
-#: size takes about 50 MB as a pandas frame.
 BATCH_ROWS = 131_072
+"""The default number of rows in one batch.  A ``depth_summary`` batch of this
+size takes about 50 MB as a pandas frame."""
 
-#: The reductions :func:`aggregate_by_time` can apply to a column.  Each one
-#: gives the same number whether it runs over a whole bucket at once or over
-#: the parts of a bucket that different batches hold.  Like pandas, every one
-#: but ``count`` skips empty values.
 AGGREGATIONS = ("first", "last", "min", "max", "sum", "count", "mean")
+"""The reductions :func:`aggregate_by_time` can apply to a column.  Each one
+gives the same number whether it runs over a whole bucket at once or over
+the parts of a bucket that different batches hold.  Like pandas, every one
+but ``count`` skips empty values."""
 
 # The partial results each reduction keeps per batch, and how two partial
 # results of one bucket combine.  A mean keeps a sum and a count.

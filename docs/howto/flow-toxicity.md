@@ -74,7 +74,7 @@ so, `significant` is `False`, and `vpin` raises a `UserWarning`. An empty
 The default `bucket_volume` (average daily volume ÷ 50) assumes a capture
 that runs close to a full day. The bundled sample covers about 30 minutes, so
 the default rule scales that up to a day and picks a bucket almost as large
-as the whole capture (96% of its volume) — `vpin` fills one bucket and
+as the whole capture (97% of its volume) — `vpin` fills one bucket and
 stops:
 
 ```python
@@ -122,7 +122,7 @@ save_figure(fig, "kyle_lambda.png")
 ```
 
 λ is in dollars per BTC here: the price move, in the quote currency, per
-unit of net order flow. `significant` is `False` when there are fewer than 30 windows
+unit of signed volume. `significant` is `False` when there are fewer than 30 windows
 (`KYLE_MIN_WINDOWS`), when `|t|` is below 2 (`KYLE_MIN_T_STAT`), or when the
 fit is undefined; `diagnostics` lists which. The interval `ci_low` / `ci_high`
 comes from a block bootstrap over the regression windows: 1000 resamples by

@@ -124,7 +124,7 @@ All timestamps are `timestamp[ns, tz=UTC]` — **tz-aware UTC nanoseconds** (int
 nanoseconds since the Unix epoch, with the UTC zone attached). Both clocks use
 this one type, so frames from different venues sit on the same clock and **are**
 comparable: you can join or concatenate them directly. A source in a
-venue-local clock (LOBSTER, US/Eastern) is converted to UTC on load, using the
+venue-local clock (LOBSTER, `America/New_York`) is converted to UTC on load, using the
 session date and the venue time zone; a source already in epoch-UTC (Bitstamp,
 CCXT) keeps its wall-clock instants and only gains the zone and the nanosecond
 unit.
@@ -717,7 +717,7 @@ implemented: sequence numbers (#146), instrument identity (#147), the time model
   `exchange_timestamp` (matching engine) — are `timestamp[ns, tz=UTC]`: int64
   nanoseconds since the Unix epoch, with the UTC zone attached (see
   [Timestamp policy](#timestamp-policy)). A venue-local source (LOBSTER,
-  US/Eastern) is converted to UTC on load from the session date and venue time
+  `America/New_York`) is converted to UTC on load from the session date and venue time
   zone; an epoch-UTC source (Bitstamp, CCXT) keeps its wall-clock instants and
   only gains the zone and the nanosecond unit. The same-instant total order is
   `timestamp`, then the venue `sequence`, then `event_id`, then `ingest_seq`

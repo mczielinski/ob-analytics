@@ -50,13 +50,13 @@ __all__ = [
     "iceberg_slices",
 ]
 
-#: Default longest wait between a peak being filled and the next slice
-#: appearing.  On Nasdaq (LOBSTER AAPL, 2012-06-21) refills cluster between
-#: 0.2 and 0.3 ms, and a new order at the same price follows only about 1% of
-#: cancellations within 0.4 ms, so one millisecond keeps nearly every refill
-#: while letting few unrelated orders in.  A venue with a slower refill, or
-#: timestamps taken on receipt far from the venue, needs a longer wait.
 ICEBERG_MAX_DELAY = pd.Timedelta("1ms")
+"""Default longest wait between a peak being filled and the next slice
+appearing.  On Nasdaq (LOBSTER AAPL, 2012-06-21) refills cluster between
+0.2 and 0.3 ms, and a new order at the same price follows only about 1% of
+cancellations within 0.4 ms, so one millisecond keeps nearly every refill
+while letting few unrelated orders in.  A venue with a slower refill, or
+timestamps taken on receipt far from the venue, needs a longer wait."""
 
 _ICEBERG_COLUMNS = [
     "iceberg",

@@ -97,6 +97,16 @@ class KalshiSettings(SourceSettings):
     ``KALSHI_PRIVATE_KEY_PATH`` names.  Kalshi issues both on the profile
     page of a Kalshi account; the private key is shown once, when the key is
     made.  An Ed25519 or an RSA key works.
+
+    Attributes
+    ----------
+    api_key_id : pydantic.SecretStr or None
+        The Key ID.  ``None``, the default, reads ``KALSHI_API_KEY_ID``.
+    private_key : pydantic.SecretStr or None
+        The private key, in PEM text.  ``None``, the default, reads the file
+        ``KALSHI_PRIVATE_KEY_PATH`` names.  From Python, pass a
+        :class:`~pathlib.Path` to read a file, or a ``str`` that is the key
+        itself.
     """
 
     api_key_id: Annotated[
@@ -217,6 +227,12 @@ class KalshiSource:
     replays offline through :class:`~ob_analytics.depth_csv.DepthCsvSource`.
     Instances are not reusable across runs: construct a fresh one for each
     capture, as :func:`~ob_analytics.live.run_capture` does for each segment.
+
+    Parameters
+    ----------
+    settings : KalshiSettings, optional
+        The API key.  The default reads it from the environment (see
+        :class:`KalshiSettings`).
     """
 
     name = "kalshi"
@@ -280,7 +296,7 @@ class KalshiSource:
     async def snapshot(self, config: CaptureConfig) -> AsyncIterator[EventDict]:
         """Subscribe and yield the opening book as absolute-size depth rows.
 
-        Reads the market's tick size from Kalshi's public market data first,
+        The market is ``config.pair``, a Kalshi market ticker.  Reads the market's tick size from Kalshi's public market data first,
         so an unknown ticker stops the capture before it connects.
         """
         self._ticker = config.pair
@@ -360,6 +376,8 @@ class KalshiSource:
     ) -> AsyncIterator[tuple[str, EventDict, Any]]:
         """Read frames until the deadline; yield depth rows and trades.
 
+        The deadline is ``config.minutes`` after the stream starts.
+
         A closed connection before the deadline raises
         :class:`~websockets.exceptions.ConnectionClosed`, so
         :func:`~ob_analytics.live.run_capture` starts a new segment.
@@ -405,7 +423,7 @@ class KalshiSource:
             await self._close()
 
     def parse(self, msg: dict[str, Any]) -> tuple[str, EventDict, Any]:
-        """Turn one frame after the opening book into ``(kind, event, raw)``.
+        """Turn one frame *msg* after the opening book into ``(kind, event, raw)``.
 
         ``kind`` is ``"depth"`` for a book change, ``"trade"`` for a trade,
         and ``"raw"`` (with an empty event) for anything else, which is only

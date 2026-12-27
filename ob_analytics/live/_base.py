@@ -55,26 +55,85 @@ class CaptureConfig:
     here; they are typed :class:`~ob_analytics.config.SourceSettings` carried by
     the source itself (``CcxtSource(settings=CcxtSettings(...))``), which is
     what replaced the former untyped ``extras`` dict.
+
+    Attributes
+    ----------
+    pair : str
+        The instrument to capture, as the venue names it.
+    out_dir : pathlib.Path
+        The folder the capture writes its files in.
+    minutes : float
+        How long the capture runs, in minutes of wall-clock time.  The
+        default is 10.
+    keep_raw : bool
+        Write each raw frame the source hands over to ``raw.jsonl``.  The
+        default is ``True``.
+    roll_minutes : float or None
+        Start a new segment after the current one has been current for this
+        many minutes.  ``None``, the default, never starts one on time.  Must
+        be above 0.  Used by :func:`~ob_analytics.live.run_capture` only.
+    roll_mb : float or None
+        Start a new segment once the current one has written this many
+        megabytes since its first live event, so the opening snapshot does
+        not count.  ``None``, the default, never starts one on size.  Must be
+        above 0.  Used by :func:`~ob_analytics.live.run_capture` only.
     """
 
     pair: str
     out_dir: Path
     minutes: float = 10.0
     keep_raw: bool = True
-    #: Start a new segment after the current one has been current for this
-    #: many minutes (``None``: never on time).
-    #: Used by :func:`~ob_analytics.live.run_capture` only.
     roll_minutes: float | None = None
-    #: Start a new segment once the current one has written this many
-    #: megabytes since its first live event, so the opening snapshot does not
-    #: count (``None``: never on size).  Both limits must be above 0.  Used by
-    #: :func:`~ob_analytics.live.run_capture` only.
     roll_mb: float | None = None
 
 
 @dataclass(frozen=True)
 class CaptureResult:
-    """Summary returned to the caller once the run finishes."""
+    """Summary returned to the caller once the run finishes.
+
+    Attributes
+    ----------
+    out_dir : pathlib.Path
+        The folder the run wrote its files in.
+    n_order_events : int
+        The order events written to ``orders.csv`` (an L3 run).
+    n_trade_events : int
+        The trades written to ``trades.csv``.
+    n_raw_frames : int
+        The raw frames written to ``raw.jsonl``.
+    started : pandas.Timestamp
+        When the run started.
+    ended : pandas.Timestamp
+        When the run ended.
+    extras : dict
+        Further facts about the run, by name: what the source declares
+        about its feed, and the source's own counters.  They go into
+        ``meta.json``.
+    n_depth_events : int
+        The depth rows written to ``depth.csv`` (an L2 run).
+    n_snapshot_unconfirmed : int or None
+        L3 only: orders in the opening book that no later order event or
+        trade mentioned.  Most are far from the touch and simply never
+        traded; one at the touch is an order the venue's snapshot listed
+        after it had gone.  ``None`` on an L2 run, where a price level has no
+        id to confirm.
+    capture_error : str or None
+        ``repr`` of the first exception raised once output existed, or
+        ``None`` for a run that ended normally or was stopped by one signal
+        (a second one, which stops the run at once, is recorded here too).
+        The rows written before the error stay on disk, so a failed run is
+        still readable.
+    capture_error_phase : str or None
+        Where ``capture_error`` was raised: ``"snapshot"``, ``"stream"``,
+        ``"shutdown"``, or ``"close"`` for a file that failed to close;
+        ``None`` when there was no error.
+    stream_started : pandas.Timestamp or None
+        When the first live event arrived.  ``None`` when the stream
+        delivered nothing.
+    stream_ended : pandas.Timestamp or None
+        When the stream stopped.  With ``stream_started`` it is the stretch
+        of time the run covers.
+    """
 
     out_dir: Path
     n_order_events: int
@@ -84,23 +143,9 @@ class CaptureResult:
     ended: pd.Timestamp
     extras: dict[str, Any] = field(default_factory=dict)
     n_depth_events: int = 0
-    #: L3 only: orders in the opening book that no later order event or trade
-    #: mentioned. Most are far from the touch and simply never traded; one at
-    #: the touch is an order the venue's snapshot listed after it had gone.
-    #: ``None`` on an L2 run, where a price level has no id to confirm.
     n_snapshot_unconfirmed: int | None = None
-    #: ``repr`` of the first exception raised once output existed, or ``None``
-    #: for a run that ended normally or was stopped by one signal (a second
-    #: one, which stops the run at once, is recorded here too). The rows
-    #: written before the error stay on disk, so a failed run is still readable.
     capture_error: str | None = None
-    #: Where :attr:`capture_error` was raised: ``"snapshot"``, ``"stream"``,
-    #: ``"shutdown"``, or ``"close"`` for a file that failed to close; ``None``
-    #: when there was no error.
     capture_error_phase: str | None = None
-    #: When the first live event arrived, and when the stream stopped: the
-    #: stretch of time the run covers.  ``stream_started`` is ``None`` when the
-    #: stream delivered nothing.
     stream_started: pd.Timestamp | None = None
     stream_ended: pd.Timestamp | None = None
 
@@ -375,11 +420,29 @@ class CaptureSink(Protocol):
     ``raw.jsonl`` and ``meta.json``.
     """
 
-    def write_order(self, event: EventDict) -> None: ...
-    def write_depth(self, event: EventDict) -> None: ...
-    def write_trade(self, event: EventDict) -> None: ...
-    def write_raw(self, frame: Any) -> None: ...
-    def finalize(self, result: CaptureResult) -> None: ...
+    def write_order(self, event: EventDict) -> None:
+        """Write one order event *event* of an L3 source."""
+        ...
+
+    def write_depth(self, event: EventDict) -> None:
+        """Write one depth row *event* of an L2 source."""
+        ...
+
+    def write_trade(self, event: EventDict) -> None:
+        """Write one trade *event*."""
+        ...
+
+    def write_raw(self, frame: Any) -> None:
+        """Write one raw *frame* as the source received it."""
+        ...
+
+    def finalize(self, result: CaptureResult) -> None:
+        """Close the output and record *result*, the summary of the run.
+
+        Called once, after the last event, whether the run ended normally or
+        with an error.
+        """
+        ...
 
 
 @runtime_checkable
@@ -429,7 +492,8 @@ class LiveSource(Source, Protocol):
     def snapshot(self, config: CaptureConfig) -> AsyncIterator[EventDict]:
         """Yield the opening book: one event per resting order (L3) or level (L2).
 
-        Called once at startup before :meth:`stream`. **L3:** each event MUST
+        Called once at startup before :meth:`stream`, with the run's
+        *config* (the pair to capture, among others). **L3:** each event MUST
         have ``action="created"``; the runner writes them to ``orders.csv`` so
         later ``changed`` / ``deleted`` events have matching creates. **L2:**
         each event is an absolute-size depth row (``direction`` / ``price`` /

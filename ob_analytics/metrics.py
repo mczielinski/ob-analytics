@@ -246,6 +246,7 @@ class L1TickerMetric:
     def compute(self, result: Any) -> pd.DataFrame:
         """Return ``timestamp``, the touch prices and sizes, and the last trade.
 
+        They are read from the depth summary and the trades of *result*.
         Columns: ``timestamp``, ``best_bid_price``, ``best_bid_vol``,
         ``best_ask_price``, ``best_ask_vol``, ``last_price``, ``last_volume``,
         prices in the quote currency and sizes in the instrument's units.
@@ -291,7 +292,10 @@ class L1TickerMetric:
         return frame.reset_index(drop=True)
 
     def prepare(self, frame: pd.DataFrame, **options: Any) -> dict[str, Any]:
-        """Payload for the face; *options* are those of ``prepare_l1_ticker_data``."""
+        """Payload for the face, from *frame*, the table :meth:`compute` returned.
+
+        *options* are those of ``prepare_l1_ticker_data``.
+        """
         from ob_analytics.visualization._data import prepare_l1_ticker_data
 
         return prepare_l1_ticker_data(frame, **options)
@@ -321,6 +325,7 @@ class VpinMetric:
 
         *bucket_volume* is in the instrument's own units, as
         ``vpin`` takes it, or ``"fit"`` to size it to the capture.
+        *n_buckets* and *sign_method* are passed on as they are.
         """
         return vpin(
             result.trades,
@@ -337,7 +342,7 @@ class VpinMetric:
         threshold: float = 0.7,
         min_trades: int | None = None,
     ) -> dict[str, Any]:
-        """Payload for the face; *threshold* is the alert line.
+        """Payload for the face, from *fit*; *threshold* is the alert line.
 
         *min_trades* is the fewest trades the median bucket must hold for
         the face to draw, counted as taker orders when the table has
@@ -373,7 +378,11 @@ class KyleLambdaMetric:
         ci_level: float = 0.95,
         seed: int | None = 0,
     ) -> KyleLambdaResult:
-        """Return ``kyle_lambda``'s result; the settings are ``kyle_lambda``'s."""
+        """Return ``kyle_lambda``'s result for *result*.
+
+        *window*, *sign_method*, *n_boot*, *ci_level* and *seed* are
+        ``kyle_lambda``'s settings, passed on as they are.
+        """
         return kyle_lambda(
             result.trades,
             window=window,
@@ -385,7 +394,7 @@ class KyleLambdaMetric:
         )
 
     def prepare(self, fit: KyleLambdaResult) -> dict[str, Any]:
-        """Payload for the regression scatter."""
+        """Payload for the regression scatter, from *fit*."""
         from ob_analytics.visualization._data import prepare_kyle_lambda_data
 
         return prepare_kyle_lambda_data(fit)
@@ -409,7 +418,10 @@ class TradeImbalanceMetric:
         window: str = "1min",
         sign_method: str | None = None,
     ) -> pd.DataFrame:
-        """Return the per-window table; the settings are ``trade_imbalance``'s."""
+        """Return the per-window table for *result*.
+
+        *window* and *sign_method* are ``trade_imbalance``'s settings.
+        """
         # The same time bars that cut the windows give each one's last price;
         # the bars keep the trades' units, so the price is converted here.
         trades = result.trades
@@ -422,7 +434,7 @@ class TradeImbalanceMetric:
     def prepare(
         self, frame: pd.DataFrame, *, min_trades: int | None = None
     ) -> dict[str, Any]:
-        """Payload for the bars, with the window prices as the price line.
+        """Payload for the bars of *frame*, with the window prices as the price line.
 
         *min_trades* is the fewest trades a window must hold to be drawn,
         counted as taker orders when the table has ``n_takers``; ``None``
@@ -454,7 +466,10 @@ class TradeImbalanceByWindowMetric:
         sign_method: str | None = None,
         min_trades: int | None = None,
     ) -> pd.DataFrame:
-        """Return the grid table; the settings are ``trade_imbalance_by_window``'s.
+        """Return the grid table for *result*.
+
+        *windows*, *grid* and *sign_method* are
+        ``trade_imbalance_by_window``'s settings.
 
         *min_trades* is the fewest trades (taker orders when the trades name
         them) a window must hold to have a value; ``None`` uses the floor of
@@ -480,7 +495,7 @@ class TradeImbalanceByWindowMetric:
         start_time: pd.Timestamp | None = None,
         end_time: pd.Timestamp | None = None,
     ) -> dict[str, Any]:
-        """Payload for the horizon graph, for the steps from *start_time* to *end_time*."""
+        """Payload for the horizon graph of *frame*, for the steps from *start_time* to *end_time*."""
         from ob_analytics.visualization._data import (
             prepare_trade_imbalance_by_window_grid_data,
         )
@@ -505,6 +520,8 @@ class BookSignalsMetric:
     def compute(self, result: Any, *, levels: int = 5) -> pd.DataFrame:
         """Return the summary with ``mid_price``, ``micro_price``, ``obi`` and ``obi_depth``.
 
+        The summary is the ``depth_summary`` of *result*.
+
         *levels* is ``book_signals``'s: the depth of ``obi_depth``.  The
         level count used, after clamping to the bins present, is in
         ``attrs["levels"]``.
@@ -528,7 +545,7 @@ class BookSignalsMetric:
         start_time: pd.Timestamp | None = None,
         end_time: pd.Timestamp | None = None,
     ) -> dict[str, Any]:
-        """Payload for the face, for the rows from *start_time* to *end_time*."""
+        """Payload for the face, for the rows of *frame* from *start_time* to *end_time*."""
         from ob_analytics.visualization._data import prepare_book_signals_data
 
         return prepare_book_signals_data(
@@ -557,7 +574,10 @@ class TransactionCostsMetric:
         horizon: str = "1min",
         sign_method: str | None = None,
     ) -> pd.DataFrame:
-        """Return the per-trade cost table; the settings are ``transaction_costs``'s."""
+        """Return the per-trade cost table for *result*.
+
+        *horizon* and *sign_method* are ``transaction_costs``'s settings.
+        """
         return transaction_costs(
             result.trades,
             result.depth_summary,
@@ -566,7 +586,7 @@ class TransactionCostsMetric:
         )
 
     def prepare(self, frame: pd.DataFrame, *, window: str = "1min") -> dict[str, Any]:
-        """Payload for the face; *window* is the span the lines average over."""
+        """Payload for the face, from *frame*; *window* is the span the lines average over."""
         from ob_analytics.visualization._data import prepare_transaction_costs_data
 
         return prepare_transaction_costs_data(frame, window=window)
@@ -580,11 +600,11 @@ class AmihudMetric:
     needs = Needs(("trades",))
 
     def compute(self, result: Any, *, window: str | None = None) -> pd.DataFrame:
-        """Return the per-window table; the setting is ``amihud``'s."""
+        """Return the per-window table for *result*; *window* is ``amihud``'s."""
         return amihud(result.trades, window=window)
 
     def prepare(self, frame: pd.DataFrame) -> dict[str, Any]:
-        """Payload for the face: one point per window."""
+        """Payload for the face, from *frame*: one point per window."""
         from ob_analytics.visualization._data import prepare_amihud_data
 
         return prepare_amihud_data(frame)
@@ -598,11 +618,11 @@ class RollSpreadMetric:
     needs = Needs(("trades",))
 
     def compute(self, result: Any, *, window: str | None = None) -> pd.DataFrame:
-        """Return the per-window table; the setting is ``roll_spread``'s."""
+        """Return the per-window table for *result*; *window* is ``roll_spread``'s."""
         return roll_spread(result.trades, window=window)
 
     def prepare(self, frame: pd.DataFrame) -> dict[str, Any]:
-        """Payload for the face: one point per window."""
+        """Payload for the face, from *frame*: one point per window."""
         from ob_analytics.visualization._data import prepare_roll_spread_data
 
         return prepare_roll_spread_data(frame)

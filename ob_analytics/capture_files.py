@@ -205,6 +205,19 @@ class FileCaptureSink:
     frame or an error message carries it.  The keys are registered before the
     sink is built (:func:`~ob_analytics.live._runner.check_credentials`); with
     none, the files are plain.
+
+    Parameters
+    ----------
+    out_dir : pathlib.Path
+        The folder to write in.  It is made when it does not exist.
+    keep_raw : bool
+        Open ``raw.jsonl`` and write the raw frames to it.
+    level : Level, default Level.L3
+        The source's level, which picks the book file.
+    raw_warned : set of str, optional
+        The ``raw.jsonl`` warnings already logged.  A capture of several
+        segments passes one set to every sink, so each warning is logged
+        once.
     """
 
     def __init__(
@@ -272,11 +285,17 @@ class FileCaptureSink:
         self.close_error: str | None = None
 
     def write_order(self, event: EventDict) -> None:
+        """Write *event* as one row of ``orders.csv``; nothing on an L2 sink."""
         if self._orders is None:
             return
         self._orders.writerow(self._row(event))
 
     def write_depth(self, event: EventDict) -> None:
+        """Write *event* as one row of ``depth.csv``; nothing on an L3 sink.
+
+        Raises :class:`~ob_analytics.exceptions.ConfigError` when the first
+        row names its side ``side``, the version 1 name.
+        """
         if self._depth is None:
             return
         # Only the DEPTH_CSV_COLUMNS are persisted (extras ignored).
@@ -285,6 +304,12 @@ class FileCaptureSink:
         self._depth.writerow(self._row(event))
 
     def write_trade(self, event: EventDict) -> None:
+        """Write *event* as one row of ``trades.csv``.
+
+        Raises :class:`~ob_analytics.exceptions.ConfigError` when the first
+        row names its side ``side`` or its size ``amount``, the version 1
+        names.
+        """
         if "trade" not in self._checked:
             self._check_keys("trade", event)
         self._trades.writerow(self._row(event))
@@ -336,6 +361,13 @@ class FileCaptureSink:
         return fields
 
     def write_raw(self, frame: Any) -> None:
+        """Write *frame* as one JSON line of ``raw.jsonl``.
+
+        Nothing is written without ``keep_raw``, or for a *frame* of
+        ``None``.  A value JSON cannot hold is written as its text, and a
+        frame that cannot be written at all is skipped and counted; neither
+        stops the capture.
+        """
         if self._raw_fp is None or frame is None:
             return
         self._frame_text_types.clear()
@@ -465,7 +497,7 @@ class FileCaptureSink:
         )
 
     def finalize(self, result: CaptureResult) -> None:
-        """Close every file, then write ``meta.json`` last.
+        """Close every file, then write ``meta.json`` last, from *result*.
 
         Each file is closed on its own, so one that fails to flush (a full
         disk, say) leaves no other open.  The first failure is logged and

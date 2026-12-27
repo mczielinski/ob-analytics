@@ -327,6 +327,20 @@ def prepare_trade_tape_l2_data(
     (:func:`thin_points`), and the mid line keeps its lowest and highest
     value in each step (:func:`thin_positions`).  ``None`` keeps every trade.
     The payload's ``thinned`` says how many trades were kept.
+
+    Parameters
+    ----------
+    trades : pandas.DataFrame
+        The trades: ``timestamp``, ``price``, ``volume`` and ``direction``.
+    spread : pandas.DataFrame, optional
+        Quotes, for the mid line (see above).  ``None`` (the default) draws a
+        rolling median of the trade prices.
+    start_time, end_time : pandas.Timestamp, optional
+        The window to draw, both ends included.  ``None`` (the default) is the
+        first and the last time of *trades*.
+    time_bins : int or None, optional
+        The most time steps a long series keeps, 1000 by default.
+        ``None`` keeps every trade.
     """
     start_time, end_time = _default_start_end(trades, start_time, end_time)
     filtered = trades[
@@ -449,6 +463,23 @@ def prepare_mid_response_data(
     :data:`MIN_TRADES`; taker orders when the trades name them),
     ``too_few`` says so and the face draws that message in place of the
     chart.
+
+    Parameters
+    ----------
+    trades : pandas.DataFrame
+        The trades.
+    depth_summary : pandas.DataFrame
+        The depth summary, for the mid before and after each trade.
+    level : Level or str, optional
+        This plot is drawn at L2 only: leave it out, or pass ``"L2"``.  ``None``
+        or ``"L3"`` raises ``ConfigError``.
+    horizons : str, pandas.Timedelta or sequence of them, optional
+        The waits after a trade at which the mid is read.  ``None`` (the
+        default) takes the waits
+        :func:`~ob_analytics.analytics.mid_response` uses when given none.
+    min_trades : int, optional
+        The fewest trades the face needs.  ``None`` (the default) is
+        :data:`MIN_TRADES`.
     """
     from ob_analytics.analytics import mid_response
 
@@ -584,6 +615,22 @@ def prepare_trade_size_data(
     frame), ``notice`` and ``too_few``.
     With fewer than *min_trades* trades (default :data:`MIN_TRADES`),
     ``too_few`` says so and the face draws that message in place of the bars.
+
+    Parameters
+    ----------
+    trades : pandas.DataFrame
+        The trades.
+    start_time, end_time : pandas.Timestamp, optional
+        The window to draw, both ends included.  ``None`` (the default) is the
+        first and the last time of *trades*.
+    level : Level or str, optional
+        This plot is drawn at L2 only: leave it out, or pass ``"L2"``.  ``None``
+        or ``"L3"`` raises ``ConfigError``.
+    size_bins : int, optional
+        The number of size bins, 30 by default.
+    min_trades : int, optional
+        The fewest trades the face needs.  ``None`` (the default) is
+        :data:`MIN_TRADES`.
     """
     resolve_level("trade_size", level)
     start_time, end_time = _default_start_end(trades, start_time, end_time)
@@ -674,6 +721,24 @@ def prepare_volume_profile_data(
     two bars do not fill the panel, and does not go below zero.  With fewer
     than *min_trades* trades (by default, none), ``too_few`` says so and the
     face draws that message in place of the bars.
+
+    Parameters
+    ----------
+    trades : pandas.DataFrame
+        The trades.
+    start_time, end_time : pandas.Timestamp, optional
+        The window to draw, both ends included.  ``None`` (the default) is the
+        first and the last time of *trades*.
+    level : Level or str, optional
+        This plot is drawn at L2 only: leave it out, or pass ``"L2"``.  ``None``
+        or ``"L3"`` raises ``ConfigError``.
+    price_bins : int, optional
+        The most price bins, 50 by default.
+    min_trades : int, optional
+        The fewest trades the face needs, 1 by default.
+    by : str, optional
+        What a bar measures: ``"size"`` (the default) or ``"value"``.  Another
+        value raises ``ConfigError``.
     """
     from ob_analytics._utils import price_scale
     from ob_analytics.bars import _price_step, volume_profile
@@ -752,6 +817,25 @@ def prepare_trade_tape_l3_data(
     is true when the tape was thinned, so the spans are drawn fainter.
     The mid line breaks where the gap between two trades is much longer than
     usual, as while a market is closed (:func:`break_at_gaps`).
+
+    Parameters
+    ----------
+    events : pandas.DataFrame
+        The per-order events, for the life of each maker order.
+    trades : pandas.DataFrame
+        The trades.
+    spread : pandas.DataFrame, optional
+        Quotes, for the mid line.  ``None`` (the default) draws a rolling
+        median of the trade prices; a stub quote is not read.
+    start_time, end_time : pandas.Timestamp, optional
+        The window to draw, both ends included.  ``None`` (the default) is the
+        first and the last time of *trades*.
+    price_from, price_to : float, optional
+        Keep only the trades priced from *price_from* to *price_to*.  ``None``
+        (the default) sets no bound.
+    time_bins : int or None, optional
+        The most time steps a long series keeps, 1000 by default.
+        ``None`` keeps every trade.
     """
     from ob_analytics.analytics import maker_resting_times
 
@@ -859,6 +943,22 @@ def prepare_cumulative_signed_volume_data(
     instrument's own units), ``thinned``, ``y_range`` and ``too_few``.  With
     fewer than *min_trades* trades (by default, none), ``too_few`` says so and
     the face draws that message in place of the line.
+
+    Parameters
+    ----------
+    trades : pandas.DataFrame
+        The trades.
+    start_time, end_time : pandas.Timestamp, optional
+        The window to sum over (see above).  ``None`` (the default) is the
+        first and the last trade.
+    level : Level or str, optional
+        This plot is drawn at L2 only: leave it out, or pass ``"L2"``.  ``None``
+        or ``"L3"`` raises ``ConfigError``.
+    min_trades : int, optional
+        The fewest trades the face needs, 1 by default.
+    time_bins : int or None, optional
+        The most time steps a long series keeps, 1000 by default.
+        ``None`` keeps every trade.
     """
     from ob_analytics.flow_toxicity import cumulative_signed_volume
 
@@ -962,6 +1062,26 @@ def prepare_hidden_executions_data(
     :func:`normalized_marker_areas`, since hidden volumes are heavy-tailed.
     ``direction`` is the side of the resting hidden order, so a renderer
     colours by side and does not encode volume twice.
+
+    Parameters
+    ----------
+    events : pandas.DataFrame
+        The per-order events.  Read only without *hidden_trades*, for the
+        executions the feed marks as hidden.
+    trades : pandas.DataFrame
+        The trades, for the price line.
+    start_time, end_time : pandas.Timestamp, optional
+        The window to draw, both ends included.  ``None`` (the default) is the
+        first and the last time of *trades*.
+    hidden_trades : pandas.DataFrame, optional
+        The trades that printed inside the spread (see above).  ``None`` (the
+        default) reads the feed's own marks from *events*.
+    level : Level or str, optional
+        This plot is drawn at L3 only: leave it out, or pass ``"L3"``.  ``None``
+        or ``"L2"`` raises ``ConfigError``.
+    time_bins : int or None, optional
+        The most time steps a long series keeps, 1000 by default.
+        ``None`` keeps every row.
     """
     resolve_level("hidden_executions", level)
     if hidden_trades is not None:
@@ -1139,6 +1259,17 @@ def prepare_bars_data(
     plot being drawn, and ``x_label`` names that zone.
     ``volume_top`` is the top of the volume axis: four times the tallest
     volume bar, so the volume strip stays a footer under the candles.
+
+    Parameters
+    ----------
+    bars : pandas.DataFrame
+        A table from :func:`ob_analytics.bars.bars`.
+    label : str, optional
+        The rule and threshold the bars were cut with.  Empty (the default)
+        reads them off the frame.
+    level : None, optional
+        This plot is level-less: leave it out, or pass ``None``.  ``"L2"`` or
+        ``"L3"`` raises ``ConfigError``.
     """
     resolve_level("bars", level)
     label = label or bars_label(bars)

@@ -80,6 +80,19 @@ def prepare_vpin_data(
     of the chart.  Otherwise ``too_few`` is empty.  When the table has an
     ``n_takers`` column, the floor counts taker orders instead of trades,
     and the message says so.
+
+    Parameters
+    ----------
+    vpin_result : VpinResult
+        What :func:`~ob_analytics.flow_toxicity.vpin` returns.
+    threshold : float, optional
+        Where the alert line is drawn, 0.7 by default.
+    min_trades : int, optional
+        The fewest trades the median bucket must hold for the chart to be
+        drawn, 10 by default.
+    level : None, optional
+        This plot is level-less: leave it out, or pass ``None``.  ``"L2"`` or
+        ``"L3"`` raises ``ConfigError``.
     """
     resolve_level("vpin", level)
     vpin_df = vpin_result.table
@@ -374,6 +387,18 @@ def prepare_cost_to_trade_data(
     run, or none at which either side could fill the size, ``too_few`` says
     so and the face draws that message in place of the lines.
 
+    Parameters
+    ----------
+    depth : pandas.DataFrame
+        The depth table, as :func:`~ob_analytics.cost.cost_to_trade` takes it.
+    size : float, optional
+        The size to trade, in the instrument's units.  ``None`` (the default)
+        chooses one from *trades*.
+    trades : pandas.DataFrame, optional
+        The trades a size is chosen from.  Needed only when *size* is ``None``.
+    samples : int, optional
+        About the most sample times, 500 by default.
+
     Raises
     ------
     ConfigError
@@ -467,6 +492,15 @@ def prepare_amihud_data(
     ``notice``, a note for the title (the number of windows, and how many
     have no value), and ``headline``, the single value as text (empty when
     there are several windows).
+
+    Parameters
+    ----------
+    amihud_df : pandas.DataFrame
+        A table from :func:`~ob_analytics.cost.amihud`: ``timestamp`` and
+        ``amihud``.
+    level : None, optional
+        This plot is level-less: leave it out, or pass ``None``.  ``"L2"`` or
+        ``"L3"`` raises ``ConfigError``.
     """
     resolve_level("amihud", level)
     validate_columns(amihud_df, {"timestamp", "amihud"}, "prepare_amihud_data")
@@ -488,6 +522,15 @@ def prepare_roll_spread_data(
     note says how many windows the model could not measure, and
     the median lag-1 autocorrelation of the price changes, which Roll's
     model puts at ``-0.5``.
+
+    Parameters
+    ----------
+    roll_df : pandas.DataFrame
+        A table from :func:`~ob_analytics.cost.roll_spread`: ``timestamp``,
+        ``roll_spread`` and ``autocorrelation``.
+    level : None, optional
+        This plot is level-less: leave it out, or pass ``None``.  ``"L2"`` or
+        ``"L3"`` raises ``ConfigError``.
     """
     resolve_level("roll_spread", level)
     validate_columns(
@@ -593,6 +636,19 @@ def prepare_trade_imbalance_data(
     ``buy_label`` and ``sell_label`` name the two bar colours in the legend.
     ``trades`` holds the ``timestamp`` and ``price`` of *trades* for the
     price line, with a break at each long gap (:func:`_trade_price_line`).
+
+    Parameters
+    ----------
+    imbalance_df : pandas.DataFrame
+        A table from :func:`~ob_analytics.flow_toxicity.trade_imbalance`.
+    trades : pandas.DataFrame, optional
+        The trades, for the price line.  ``None`` (the default) draws no price
+        line.
+    min_trades : int, optional
+        The fewest trades a window must hold to be drawn, 10 by default.
+    level : None, optional
+        This plot is level-less: leave it out, or pass ``None``.  ``"L2"`` or
+        ``"L3"`` raises ``ConfigError``.
     """
     resolve_level("trade_imbalance", level)
     bar_gap = (
@@ -660,6 +716,29 @@ def prepare_trade_imbalance_by_window_data(
     the trades name them) has no value and is left blank; ``notice`` says
     so.  When no window has a value, ``too_few`` says so and the face draws
     that message in place of the chart.
+
+    Parameters
+    ----------
+    trades : pandas.DataFrame
+        The trades.
+    windows : tuple of str, optional
+        The lengths of the trailing windows, one row of the chart each.  Left
+        out, they are
+        :data:`~ob_analytics.flow_toxicity.TRADE_IMBALANCE_WINDOWS`.
+    grid : str, optional
+        The time between two values of a row, ``"5s"`` by default.
+    start_time, end_time : pandas.Timestamp, optional
+        The window to draw, both ends included.  ``None`` (the default) is the
+        first and the last time of *trades*.
+    min_trades : int, optional
+        The fewest trades a trailing window must hold to have a value, 10 by
+        default.
+    level : None, optional
+        This plot is level-less: leave it out, or pass ``None``.  ``"L2"`` or
+        ``"L3"`` raises ``ConfigError``.
+    time_bins : int or None, optional
+        The most grid steps drawn, 1000 by default.  ``None`` keeps
+        every step.
     """
     resolve_level("trade_imbalance_by_window", level)
     start_time, end_time = _default_start_end(trades, start_time, end_time)
@@ -705,6 +784,18 @@ def prepare_trade_imbalance_by_window_grid_data(
     above one), ``notice`` says that a blank stretch is a window with too
     few trades, and ``too_few`` says so when every value is blank; the face
     then draws that message in place of the chart.
+
+    Parameters
+    ----------
+    grid : pandas.DataFrame
+        A table from
+        :func:`~ob_analytics.flow_toxicity.trade_imbalance_by_window`.
+    start_time, end_time : pandas.Timestamp, optional
+        The window to draw, both ends included.  ``None`` (the default) is the
+        first and the last time of *grid*.
+    time_bins : int or None, optional
+        The most grid steps drawn, 1000 by default.  ``None`` keeps
+        every step.
     """
     start_time, end_time = _default_start_end(grid, start_time, end_time)
     rows = grid[(grid["timestamp"] >= start_time) & (grid["timestamp"] <= end_time)]
@@ -832,6 +923,20 @@ def prepare_kyle_lambda_data(
     the screen, in a plot *time_bins* columns wide: the one with the largest
     order flow either way (:func:`thin_points`).  ``None`` keeps every
     window.  The payload's ``thinned`` says how many windows were kept.
+
+    Parameters
+    ----------
+    kyle_result : KyleLambdaResult
+        What :func:`~ob_analytics.flow_toxicity.kyle_lambda` returns.
+    min_windows : int, optional
+        The fewest windows a fit must have for its line to be drawn (see
+        above).
+    level : None, optional
+        This plot is level-less: leave it out, or pass ``None``.  ``"L2"`` or
+        ``"L3"`` raises ``ConfigError``.
+    time_bins : int or None, optional
+        The width, in columns, of the screen the scatter is thinned for, 1000
+        by default.  ``None`` keeps every window.
     """
     resolve_level("kyle_lambda", level)
     reg_df = kyle_result.table

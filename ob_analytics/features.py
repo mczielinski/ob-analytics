@@ -205,7 +205,7 @@ class PriceFeature:
     requires = frozenset(columns)
 
     def compute(self, frame: pd.DataFrame) -> dict[str, npt.ArrayLike]:
-        """Return the bar's price columns unchanged."""
+        """Return the price columns of *frame* unchanged."""
         return {column: frame[column] for column in self.columns}
 
 
@@ -240,7 +240,7 @@ class ReturnsFeature:
         _check_n_bars(self.name, self.n_bars, 2)
 
     def compute(self, frame: pd.DataFrame) -> dict[str, npt.ArrayLike]:
-        """Return the log return per bar and its trailing standard deviation."""
+        """Return the log return per bar of *frame* and its trailing standard deviation."""
         close = frame["close"].to_numpy(dtype=float)
         previous = np.roll(close, 1)
         with np.errstate(invalid="ignore", divide="ignore"):
@@ -277,7 +277,7 @@ class FlowFeature:
     requires = frozenset({"volume", "turnover", "n_trades", "signed_volume"})
 
     def compute(self, frame: pd.DataFrame) -> dict[str, npt.ArrayLike]:
-        """Return the bar's flow columns and the imbalance they imply."""
+        """Return the flow columns of *frame* and the imbalance they imply."""
         volume = frame["volume"].to_numpy(dtype=float)
         signed = frame["signed_volume"].to_numpy(dtype=float)
         with np.errstate(invalid="ignore", divide="ignore"):
@@ -309,7 +309,7 @@ class SpreadFeature:
     requires = frozenset({"best_bid_price", "best_ask_price"})
 
     def compute(self, frame: pd.DataFrame) -> dict[str, npt.ArrayLike]:
-        """Return the spread in price units and in basis points."""
+        """Return the spread per bar of *frame*, in price units and in basis points."""
         bid = frame["best_bid_price"].to_numpy(dtype=float)
         ask = frame["best_ask_price"].to_numpy(dtype=float)
         spread = ask - bid
@@ -327,7 +327,7 @@ class MidPriceFeature:
     requires = frozenset({"best_bid_price", "best_ask_price"})
 
     def compute(self, frame: pd.DataFrame) -> dict[str, npt.ArrayLike]:
-        """Return the plain mid-price per bar."""
+        """Return the plain mid-price per bar of *frame*."""
         return {
             "mid_price": _mid_price(frame["best_bid_price"], frame["best_ask_price"])
         }
@@ -353,7 +353,7 @@ class MicroPriceFeature:
     )
 
     def compute(self, frame: pd.DataFrame) -> dict[str, npt.ArrayLike]:
-        """Return the micro-price and its distance from the mid."""
+        """Return the micro-price per bar of *frame* and its distance from the mid."""
         micro = micro_price(frame).to_numpy(dtype=float)
         mid = _mid_price(frame["best_bid_price"], frame["best_ask_price"])
         return {"micro_price": micro, "micro_price_offset": micro - mid}
@@ -388,7 +388,7 @@ class ImbalanceFeature:
     requires = frozenset({"best_bid_vol", "best_ask_vol"})
 
     def compute(self, frame: pd.DataFrame) -> dict[str, npt.ArrayLike]:
-        """Return the touch imbalance and the deeper one."""
+        """Return the touch imbalance per bar of *frame* and the deeper one."""
         levels = imbalance_levels(frame, self.levels)
         return {
             "obi": book_imbalance(frame, levels=1),
@@ -417,7 +417,7 @@ class DepthFeature:
     requires = frozenset({"best_bid_vol", "best_ask_vol"})
 
     def compute(self, frame: pd.DataFrame) -> dict[str, npt.ArrayLike]:
-        """Return the touch size and the measured depth on each side."""
+        """Return the touch size and the measured depth on each side, per bar of *frame*."""
         return {
             "best_bid_vol": frame["best_bid_vol"],
             "best_ask_vol": frame["best_ask_vol"],
@@ -492,7 +492,7 @@ class VpinFeature:
         self.columns = (self.name,)
 
     def compute(self, frame: pd.DataFrame) -> dict[str, npt.ArrayLike]:
-        """Return the trailing mean absolute trade imbalance."""
+        """Return the trailing mean absolute trade imbalance per bar of *frame*."""
         volume = frame["volume"].to_numpy(dtype=float)
         signed = frame["signed_volume"].to_numpy(dtype=float)
         with np.errstate(invalid="ignore", divide="ignore"):
@@ -545,7 +545,7 @@ class KyleLambdaFeature:
         self.columns = (self.name,)
 
     def compute(self, frame: pd.DataFrame) -> dict[str, npt.ArrayLike]:
-        """Return the trailing regression slope per bar."""
+        """Return the trailing regression slope per bar of *frame*."""
         flow = pd.Series(frame["signed_volume"].to_numpy(dtype=float))
         move = pd.Series(
             frame["close"].to_numpy(dtype=float) - frame["open"].to_numpy(dtype=float)

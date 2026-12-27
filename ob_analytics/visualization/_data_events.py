@@ -108,6 +108,27 @@ def prepare_time_series_data(
     A long series is thinned to *time_bins* time steps by
     :func:`thin_positions`; ``None`` keeps every row.  The payload's
     ``thinned`` says how many rows were kept.
+
+    Parameters
+    ----------
+    timestamp : pandas.Series
+        The time of each value.
+    series : pandas.Series
+        The values, as many as *timestamp* holds; another length raises
+        ``ConfigError``.
+    start_time, end_time : pandas.Timestamp, optional
+        The window to draw, both ends included.  ``None`` (the default) is the
+        first and the last time of *timestamp*.
+    title : str, optional
+        The plot title.
+    y_label : str, optional
+        The label of the value axis.
+    level : None, optional
+        This plot is level-less: leave it out, or pass ``None``.  ``"L2"`` or
+        ``"L3"`` raises ``ConfigError``.
+    time_bins : int or None, optional
+        The most time steps a long series keeps, 1000 by default.
+        ``None`` keeps every row.
     """
     resolve_level("time_series", level)
     if len(timestamp) != len(series):
@@ -275,6 +296,21 @@ def prepare_event_rate_l2_data(
     point of ``times``), ``window``, ``y_range`` and ``notice``.  With no
     change in the window, ``too_few`` says so and the face draws that
     message in place of the chart.
+
+    Parameters
+    ----------
+    depth : pandas.DataFrame
+        The depth table, whose changes are counted.
+    start_time, end_time : pandas.Timestamp, optional
+        Count only the changes from *start_time* to *end_time*.  ``None`` (the
+        default) is the first and the last change.
+    time_bins : int, optional
+        About how many windows the time from the first change to the last is
+        cut into, 300 by default.
+    events : pandas.DataFrame, optional
+        The per-order events the depth table was built from.  With them, the
+        changes at the capture's opening and closing instants are left out (see
+        above).  ``None`` (the default) leaves out only the opening book.
     """
     from ob_analytics._capture_edges import closing_rows, opening_rows
 
@@ -318,6 +354,17 @@ def prepare_event_rate_l3_data(
     data starts) and the ``deleted`` rows a capture writes for the orders
     still open when it stops.  Both arrive at one instant, thousands at a
     time.  The notice says how many rows of each kind were left out.
+
+    Parameters
+    ----------
+    events : pandas.DataFrame
+        The per-order events: ``timestamp`` and ``action``.
+    start_time, end_time : pandas.Timestamp, optional
+        Count only the events from *start_time* to *end_time*.  ``None`` (the
+        default) is the first and the last event counted.
+    time_bins : int, optional
+        About how many windows the time from the first event to the last is cut
+        into, 300 by default.
     """
     from ob_analytics._capture_edges import closing_rows, opening_rows
 
@@ -406,6 +453,22 @@ def prepare_time_of_day_data(
     text such as ``"09:30"``) and ``notice``.  With fewer than
     :data:`TIME_OF_DAY_MIN_DAYS` days, ``too_few`` says so and the face draws
     that message in place of the chart.
+
+    Parameters
+    ----------
+    depth_summary : pandas.DataFrame
+        The depth summary, for the spread panel.
+    trades : pandas.DataFrame, optional
+        The trades, for the volume panel.  ``None`` (the default) leaves the
+        panel out.
+    depth : pandas.DataFrame, optional
+        The depth table, for the event-rate panel.  ``None`` (the default)
+        leaves the panel out.
+    window : str or pandas.Timedelta, optional
+        The length of each time-of-day window, ``"30min"`` by default.
+    tz : str, optional
+        The time zone whose clock the time of day is read on, ``"UTC"`` by
+        default.
     """
     from ob_analytics.analytics import time_of_day_profile
 
@@ -513,6 +576,29 @@ def prepare_events_histogram_data(
     ``x_range`` is the range of the value axis: the bins with a little room
     on each side, widened to at least ten bin widths so that a single bin is
     drawn as a bar with room around it, and never below zero.
+
+    Parameters
+    ----------
+    events : pandas.DataFrame
+        The events to count: ``timestamp``, ``direction`` and the *val* column.
+    start_time, end_time : pandas.Timestamp, optional
+        The window to draw, both ends included.  ``None`` (the default) is the
+        first and the last time of *events*.
+    val : str, optional
+        The column to bin: ``"volume"`` (the default) or ``"price"``.  Another
+        value raises ``ConfigError``.
+    bw : float, optional
+        The bin width (see above).  ``None`` (the default) chooses one from the
+        data.
+    price_from, price_to : float, optional
+        Keep only the events priced from *price_from* to *price_to*.  ``None``
+        (the default) sets no bound.
+    tick_size : float, optional
+        The price tick, for price bins (see above).  ``None`` (the default)
+        reads it from the data.
+    level : Level or str, optional
+        This plot is drawn at L2 only: leave it out, or pass ``"L2"``.  ``None``
+        or ``"L3"`` raises ``ConfigError``.
     """
     resolve_level("events_histogram", level)
     if val not in ("volume", "price"):
@@ -671,6 +757,25 @@ def prepare_trading_halts_data(
     A long price line is thinned to *time_bins* time steps by
     :func:`thin_frame`; ``None`` keeps every trade.  The payload's
     ``thinned`` says how many trades were kept.
+
+    Parameters
+    ----------
+    trades : pandas.DataFrame
+        The trades, for the price line: ``timestamp`` and ``price``.
+    halts : pandas.DataFrame, optional
+        The halts to shade.  ``None`` (the default) reads them from *events*.
+    events : pandas.DataFrame, optional
+        Events whose rows with ``raw_event_type == 7`` are the halts, read only
+        when *halts* is ``None``.
+    start_time, end_time : pandas.Timestamp, optional
+        The window to draw, both ends included.  ``None`` (the default) is the
+        first and the last time of *trades*.
+    level : None, optional
+        This plot is level-less: leave it out, or pass ``None``.  ``"L2"`` or
+        ``"L3"`` raises ``ConfigError``.
+    time_bins : int or None, optional
+        The most time steps a long series keeps, 1000 by default.
+        ``None`` keeps every trade.
     """
     resolve_level("trading_halts", level)
     if (
@@ -817,6 +922,14 @@ def prepare_data_quality_data(
     ``x_range`` and ``notice``.  When neither a lane nor the arguments give
     a time, ``too_few`` says there is nothing to place, and the face draws
     that message in place of the chart.
+
+    Parameters
+    ----------
+    summary : DataQualitySummary
+        The audit to draw.
+    start_time, end_time : pandas.Timestamp, optional
+        The ends of the time axis.  ``None`` (the default) is the first and the
+        last time any lane holds.
     """
     crossed = summary.crossed_intervals
     stale = summary.stale_orders

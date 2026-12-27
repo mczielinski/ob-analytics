@@ -87,12 +87,12 @@ def _unlabelled_trades(trades: pd.DataFrame) -> np.ndarray:
     return ~trades["direction"].isin(TRADE_SIDE_DTYPE.categories).to_numpy()
 
 
-#: Most volume buckets :func:`bulk_volume_classification` and
-#: :func:`~ob_analytics.flow_toxicity.vpin` build.  Both hold every
-#: bucket in memory, so a ``bucket_volume`` far too small for the instrument
-#: would otherwise ask for hundreds of millions of buckets and run out of
-#: memory.  Fifty buckets a day for fifty years is under a million.
 MAX_VOLUME_BUCKETS = 1_000_000
+"""Most volume buckets :func:`bulk_volume_classification` and
+:func:`~ob_analytics.flow_toxicity.vpin` build.  Both hold every
+bucket in memory, so a ``bucket_volume`` far too small for the instrument
+would otherwise ask for hundreds of millions of buckets and run out of
+memory.  Fifty buckets a day for fifty years is under a million."""
 
 # Accepted mid-column spellings for the Lee–Ready midpoint, most specific
 # first.  A mid column is used as-is; otherwise a bid/ask pair (in one of the

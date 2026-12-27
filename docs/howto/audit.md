@@ -89,16 +89,17 @@ the data you analyse. On a `matched_book` or `price_levels`, a non-zero figure
 is a red flag.
 
 Read it together with **stale resting orders**. The bundled sample has two stale
-orders. One of them holds the ask touch for 27 minutes, and it causes almost
-all of the 91.61%. When the run has stale orders, the crossing note says so instead of
-calling the crossing normal.
+orders, both asks. The lower one holds the ask touch for 27 minutes. The book
+stays crossed while either rests: with only the lower one taken out it is
+still crossed 53% of the time, and with both out, 1.3%. When the run has stale
+orders, the crossing note says so instead of calling the crossing normal.
 
 The stale check puts trades and order events in order by the time the capture
 received them. That is right when both come on one connection. Some venues send
 trades on a different connection, so a trade can arrive after an order that the
 venue made after it. A source like this declares `TradeOrder.VENUE`, and the
 capture records it in `meta.json`. The check then orders trades and events by
-the venue's time (`exchange_timestamp`), and the check's message says so.
+exchange time (`exchange_timestamp`), and the check's message says so.
 
 ## What fails a run
 
@@ -117,7 +118,8 @@ why, its severity is info, and in `--json` it has `"skipped": true` and
 with one clock, `venue_book` with no venue book to compare (any source but
 LOBSTER, and a saved run), and `maybe_bad_book` and `set_aside_orders` on
 events with no count of flagged records or set-aside orders (any source but
-Databento) are skipped.
+Databento) are skipped. So is `tick_size_stated` when no capture record says
+whether the venue stated the tick size, as on the bundled sample.
 
 Errors: `duplicate_event_ids`, `duplicate_created_ids`, `sequence_gaps`,
 `sequence_out_of_order`, `negative_volume`, `exchange_time_after_receive`, and
@@ -137,7 +139,7 @@ Two of these are judgement calls worth stating plainly:
   always a defect in a matched book or a price-level book, but can be a
   faithful replay of a diff feed. Only the source's declared [`FeedType`](../api/protocols.md) can tell
   them apart. Size alone says little: on the bundled sample, almost all of the
-  92% comes from one of the two stale orders that `stale_orders` reports. A saved
+  92% comes from the two stale orders that `stale_orders` reports. A saved
   output records the feed type of the run that made it. One written by an
   older version does not: with `--from-parquet` and no `--source`, its feed
   type is undeclared and crossing drops to a warning rather than being
@@ -155,16 +157,16 @@ Two of these are judgement calls worth stating plainly:
   each such step back as `sequence_restarts`, and `audit` leaves those out of
   `sequence_out_of_order`.
 
-  Most sources carry no sequence that can prove a message was lost;
-  `cryptofeed`, on venues that publish one, and `kalshi` do. On the others,
-  `audit` prints `0 row(s) numbered` for the venue sequence, and a dropped
-  message shows only indirectly, as orphan or stale orders:
+  Most sources carry no sequence that can prove a message was lost; only
+  `kalshi` does. Where a source has no sequence at all, `audit` prints
+  `0 row(s) numbered` for the venue sequence. Either way a dropped message
+  shows only indirectly, as orphan or stale orders:
 
   | Source | Venue sequence | What `audit` can check |
   |---|---|---|
   | `bitstamp` (files and live capture) | none: the feed has a timestamp only | nothing |
   | `lobster` | none | nothing |
-  | `cryptofeed` | one number per message, on venues that publish one | gaps and order |
+  | `cryptofeed` | rises, on venues that publish one, but skips on its own | order only |
   | `ccxt`, including Binance | rises, but skips on its own | order only |
   | `ccxt` for Kalshi and Polymarket | none | nothing |
   | `kalshi` | one number per book message | gaps and order |
@@ -202,16 +204,16 @@ Two of these are judgement calls worth stating plainly:
   the resting order of an execution, and the reader picks the most recent new
   order on the other side that could have traded. So the check does not count
   it.
-- **The clock checks need two clocks.** They compare the venue's time,
+- **The clock checks need two clocks.** They compare exchange time,
   `exchange_timestamp`, with the receive time, `timestamp`. Some data has only
-  one, and the schema copies it into both columns: LOBSTER has the venue's
+  one, and the schema copies it into both columns: LOBSTER has exchange
   time only, and some live venues send no time with their book. Each source
   declares its [`Clocks`](../api/protocols.md), and a live capture records
   what the venue sent in `meta.json`. With one clock, `audit` prints
   `clock order : not checked` and the reason, and the two checks do not run.
   With two clocks, the checks still leave out a capture's opening book (rows
   whose `origin` is `snapshot`): a REST book's receive time is when the
-  capture asked for it, and some venues send it with no venue time. See
+  capture asked for it, and some venues send it with no exchange time. See
   [Clocks](../feeds.md#clocks) for which feeds have which.
 - **A capture is checked against the source that made it.** A live capture
   records its source and that source's declarations in `meta.json`, and
@@ -349,8 +351,9 @@ For tables that are not a run's, call `data_quality_summary(events, trades,
 
 !!! note "Pass `depth`, not `depth_summary`"
     Crossing is measured from the *faithful* resting book. `depth_summary` is
-    already uncrossed by the depth engine, so passing it would always report
-    ~0%. Omit `depth` and it is recomputed from `events`.
+    already uncrossed by the depth engine and has no rows per price level, so
+    passing it raises `ConfigError`. Omit `depth` and it is recomputed from
+    `events`.
 
 ## Related
 

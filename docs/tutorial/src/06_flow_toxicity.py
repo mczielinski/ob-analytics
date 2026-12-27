@@ -183,8 +183,8 @@ fit.table[["bucket", "buy_volume", "sell_volume", "vpin", "vpin_avg"]].round(3)
 # Bucket 0 gathers the calm open — 4 buys, 4 sells, imbalance
 # `|4−4|/8 = 0`. The accumulation buckets are 8 units of pure buying:
 # `|8−0|/8 = 1`. The headline number is `vpin_avg`, the trailing mean —
-# it climbs from 0 through the accumulation and decays afterward, a
-# smoothed toxicity measure. The face plots that climb, with a threshold
+# it climbs from 0 through the accumulation, to 0.833 in the last
+# bucket: a smoothed toxicity measure. The face plots that climb, with a threshold
 # line above which flow is "toxic":
 
 # %%
@@ -194,7 +194,7 @@ fig = plot("vpin", **prepare.vpin(fit, threshold=0.7))
 # ## Kyle's λ: the price of a unit of flow
 #
 # Trade imbalance and VPIN measure *imbalance*. Kyle's λ measures its *consequence*:
-# how far the price moves per unit of net order flow. Over each window,
+# how far the price moves per unit of signed volume. Over each window,
 # take the price change and the signed volume, then fit a line across
 # all windows:
 #

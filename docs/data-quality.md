@@ -63,18 +63,21 @@ Captures made before this value existed record `matched_book` in `meta.json`.
 ## A crossed book is faithful, not a bug
 
 A diff feed does carry real crossings. An aggressive order can rest for a few
-events until the venue reports its execution, and on the bundled Bitstamp
-sample there are about 100,000 such crossings, each shorter than a
-millisecond. That is a property of the public feed, not a defect in the
-reconstruction.
+events until the venue reports its execution. With the two stale orders
+described below taken out, the bundled Bitstamp sample still has about 55,000
+such crossings. Four in five begin and end on the same time stamp, the longest
+lasts 8.9 seconds, and together they are 1.3% of the session. That is a
+property of the public feed, not a defect in the reconstruction.
 
 A crossing that lasts is a different matter. On the same sample, almost all of
-the crossed time comes from one order: an ask at $78,333.00 that the opening
-snapshot reported and the venue never reported again. Trades print above it
-for 27 minutes while it holds the ask touch. It is a
-[stale resting order](#stale-resting-orders), and `audit` names it.
+the crossed time comes from two asks that the opening snapshot reported and
+the venue never reported again, at $78,333.00 and $78,374.00. Trades print
+above the lower one for 27 minutes while it holds the ask touch. The book
+stays crossed while either rests: with only the lower one taken out, it is
+still crossed 53% of the session. They are
+[stale resting orders](#stale-resting-orders), and `audit` names them.
 
-[`order_book()`](api/book.md) therefore replays a diff feed **as-is**: a
+[`order_book()`](api/book.md) therefore replays a diff feed **faithfully**: a
 crossed book in the output is a property of the feed, not a reconstruction
 error. The tutorial meets this pitfall twice — once in
 [Chapter 2 · L1 → L2 → L3](tutorial/02_three_resolutions.md) and again in
@@ -142,8 +145,10 @@ diff feed, read it together with the stale-order line below it.
 
 A matching engine fills the better price first. So a trade above a resting
 ask, or below a resting bid, shows that the order has already left the book.
-The venue normally reports it a few milliseconds later: on the bundled sample,
-a median of 23 ms after the trade and 234 ms at the 95th percentile.
+The venue normally reports it a few milliseconds later. On the bundled sample
+a trade prints through 67 resting orders. The venue reports 65 of them again
+within a second, a median of 28 ms after the trade and 197 ms at the 95th
+percentile, measured from the trade to the order's next row.
 
 An order the venue does not report again within one second is **stale**. The
 rebuilt book goes on holding it, and it distorts the spread, the depth and the
@@ -188,7 +193,7 @@ The headline metrics:
 
 | Metric | What it measures | Matched book | Diff feed |
 |---|---|---|---|
-| **crossed resting book %** | Share of session *time* the faithful book has `best_bid > best_ask` | ~0% | often high (~92% here, almost all of it from one stale order) |
+| **crossed resting book %** | Share of session *time* the faithful book has `best_bid > best_ask` | ~0% | often high (~92% here, almost all of it from two stale orders) |
 | **stale resting orders** | Resting orders a trade printed through that the venue did not report again within 1 s | 0 | 0 (else a feed defect) |
 | **unmatched trades %** | Trades with no resolvable maker/taker resting order | low | low–moderate |
 | **duplicate ids** | `event_id`s seen twice, or order ids created twice | 0 | 0 (else a feed defect) |
@@ -196,7 +201,7 @@ The headline metrics:
 
 The crossing figure is measured from the **faithful** resting book (via
 [`price_level_volume`](api/depth.md)), *not* from `depth_summary` — the depth
-summary leaves crossed levels out of its touch, so it would always report ~0%. It is
+summary leaves crossed levels out of its touch, so it cannot show a crossing. It is
 duration-weighted, so "crossed for 90 seconds out of a 10-minute capture"
 reads as ~15%, matching intuition.
 
@@ -319,7 +324,7 @@ For a file of several million records, add `--cut TIME` once or more. The book
 is then rebuilt one window at a time with `run_windows`, which carries the book
 across each cut. `--csv PATH` writes every mismatched record to a file.
 `tests/test_databento_bbo_check.py` runs the check on a short hand-built MBO
-stream and its known top of book. It needs no key.
+stream and its known best bid and offer. It needs no key.
 
 The same test file also runs the check on a real file pair, but only when you
 point it at one. Set `OB_DATABENTO_MBO` and `OB_DATABENTO_BBO` to the two
@@ -347,7 +352,7 @@ There was no mismatch to explain. In 486,844 instants both sides of the book
 held orders. In the other six, one side or both sides were empty, and the
 rebuilt book was empty on the same side.
 
-The check covers the resting book, which is what the top of book shows. It
+The check covers the resting book, which is what the BBO shows. It
 does not cover trades: on the same day, fills explain 3,058,846 of the
 10,639,554 shares printed in the MBO file's trade records. The rest are trades
 with no displayed order behind them, such as auctions and non-displayed

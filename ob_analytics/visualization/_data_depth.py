@@ -575,6 +575,55 @@ def prepare_depth_heatmap_data(
     same spot of the screen the largest is kept (:func:`thin_points`).
     ``None`` keeps every row.  The payload's ``thinned`` says how many rows
     and trades were kept.
+
+    Parameters
+    ----------
+    depth : pandas.DataFrame
+        The depth table: ``timestamp``, ``price`` and ``volume``, one row per
+        change of a price level.
+    spread : pandas.DataFrame, optional
+        Quotes to draw over the heatmap: ``timestamp``, ``best_bid_price`` and
+        ``best_ask_price``, for example the depth summary.  ``None`` (the
+        default) draws none.  A quote that cannot be read as a price, and a stub
+        quote, are left out.
+    trades : pandas.DataFrame, optional
+        Trades to mark: ``timestamp``, ``price``, ``volume`` and ``direction``.
+        ``None`` (the default) marks none.
+    show_mp : bool, optional
+        Add a ``midprice`` column to the quotes, for the mid line.  On by
+        default; it has no effect without *spread*.
+    show_all_depth : bool, optional
+        Keep the price levels that do not change in the window (see above).
+        Off by default.
+    col_bias : float, optional
+        How volume maps onto the colours (see above).  The default ``0.0`` is a
+        log scale.
+    start_time, end_time : pandas.Timestamp, optional
+        The window to draw.  ``None`` (the default) is the first and the last
+        row of *depth*.
+    price_from, price_to : float, optional
+        The price range to draw.  ``None`` (the default) is 0.5% below the
+        lowest best bid and 0.5% above the highest best ask of *spread* in the
+        window; without *spread*, the same margins around the prices of
+        *trades*; with neither, every price.
+    volume_from, volume_to : float, optional
+        Leave out the rows of a level whose size is below *volume_from* or
+        above *volume_to*.  A row of size zero, which ends a level, is kept by
+        *volume_from*.  ``None`` (the default) sets no bound.
+    price_by : float, optional
+        The distance between two price axis ticks.  ``None`` (the default)
+        leaves the ticks to the renderer.
+    iceberg_lines, iceberg_refills, hidden_trades : pandas.DataFrame, optional
+        The hidden-liquidity overlay (see above).  ``None`` (the default) draws
+        none.
+    level : Level or str, optional
+        This plot is drawn at L2 only: leave it out, or pass ``"L2"``.  ``None``
+        or ``"L3"`` raises ``ConfigError``.
+    time_bins : int or None, optional
+        The most time steps the quote lines and the trades keep, 1000 by default.  ``None`` keeps every row.
+    tick_size : float, optional
+        The price step, which is how tall a level is drawn.  ``None`` (the
+        default) takes the smallest gap between two price levels of *depth*.
     """
     resolve_level("depth_heatmap", level)
     depth_local = depth.copy()
@@ -1085,9 +1134,9 @@ def prepare_depth_bands_data(
         would hide the bands.
     side_line : bool, optional
         Draw the zero line between the two sides.
-    level : Level or str or None, optional
-        The level of the face.  The depth bands are drawn at L2 only, so
-        leave it out or pass ``"L2"``; another level raises ``ConfigError``.
+    level : Level or str, optional
+        This plot is drawn at L2 only: leave it out, or pass ``"L2"``.
+        ``None`` or ``"L3"`` raises ``ConfigError``.
 
     Returns
     -------

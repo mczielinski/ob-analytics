@@ -193,8 +193,9 @@ does not settle that test.
 
 `bench-baseline.json`, which CI compares against on every pull request, was
 recorded on the ubuntu-24.04 GitHub runner. Read it for CI's own numbers. A
-fresh runner has no numba cache, so every CI run compiles the loops, and its
-peak memory is 155 to 270 MiB above a run without numba. Compiling both loops
+fresh runner has no numba cache, so every CI run compiles the loops. The
+baseline of 2026-11-23, with both loops compiled, had peaks 155 to 270 MiB
+above the baseline of 2026-11-17, recorded before numba. Compiling both loops
 in one process costs about 30 MiB more at its peak than compiling one.
 
 **Comfortable ceiling ≈ 5M events (about 4–5 GiB)** on a typical 16 GB machine — i.e.
@@ -512,10 +513,10 @@ ob_analytics/
     ├── _data_depth.py    # plot data: depth heatmap and its colour scale, hidden-liquidity overlay, depth bands
     ├── _data_book.py     # plot data: book snapshot, depth chart, book replay, book shape
     ├── _data_quotes.py   # plot data: liquidity at the touch, spread, L1 ticker, book signals, price view
-    ├── _data_trades.py   # plot data: trade tape, trade sizes, volume profile, mid response, hidden executions, bars
-    ├── _data_measures.py # plot data: VPIN, trade imbalance, Kyle's lambda, transaction costs, Amihud, Roll
+    ├── _data_trades.py   # plot data: trade tape, trade sizes, volume profile, cumulative signed volume, mid response, hidden executions, bars
+    ├── _data_measures.py # plot data: VPIN, trade imbalance, Kyle's lambda, transaction costs, cost to trade, Amihud, Roll
     ├── _data_orders.py   # plot data: order activity, queue position, order lifetime, order outcome, cancellations
-    ├── _data_events.py   # plot data: event rate, events histogram, time of day, data quality, trading halts
+    ├── _data_events.py   # plot data: time series, event rate, events histogram, time of day, data quality, trading halts
     ├── _thinning.py      # keeps only the rows a plot needs to draw a long series; breaks a line at a long gap
     ├── _theme.py         # PlotTheme
     ├── _labels.py        # the words and numbers every backend writes: time axis label, size unit, number format

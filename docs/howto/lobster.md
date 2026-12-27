@@ -7,7 +7,7 @@ title: Process LOBSTER files
 [LOBSTER](https://lobsterdata.com/) message and orderbook files are
 supported out of the box via `LobsterLoader`, `LobsterTradeReader`,
 `LobsterWriter`, and `LobsterSource`. Depth is read from the official
-orderbook file (ground-truth) when present.
+orderbook file, the venue book, when present.
 
 !!! info "What this feed shows"
 

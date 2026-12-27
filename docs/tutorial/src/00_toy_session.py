@@ -184,7 +184,7 @@ plot("book_replay", level="L3", backend="plotly", **replay)
 # 24, thousands of price levels instead of five. The depth heatmap below
 # (zoomed to the capture's busiest ten minutes) is nothing but the
 # keyframe strip compressed into pixels: one column per instant, one row
-# per price, brightness = resting volume.
+# per price, darkness = resting volume.
 
 # %%
 from _docs_theme import plot_sample_heatmap

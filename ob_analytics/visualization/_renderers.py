@@ -142,13 +142,13 @@ class RendererRegistry(Registry[RendererKey, RendererFn]):
         super().register((concept, level, backend), value)
 
 
-#: Registry of ``(concept, level, backend)`` → renderer function, where
-#: *level* is a :class:`Level` (``L2``/``L3``) or ``None`` for level-less
-#: analytics.  A concept is one kind or the other on every backend.
-#: The built-in backend modules (``_matplotlib``, ``_plotly``, ``_bokeh``)
-#: register, when imported, every plot the concept table
-#: (``visualization/_concepts.py``) gives them, each with ``renders``.
 RENDERERS: RendererRegistry = RendererRegistry("renderer")
+"""Registry of ``(concept, level, backend)`` → renderer function, where
+*level* is a :class:`Level` (``L2``/``L3``) or ``None`` for level-less
+analytics.  A concept is one kind or the other on every backend.
+The built-in backend modules (``_matplotlib``, ``_plotly``, ``_bokeh``)
+register, when imported, every plot the concept table
+(``visualization/_concepts.py``) gives them, each with ``renders``."""
 
 _Fn = TypeVar("_Fn", bound=RendererFn)
 

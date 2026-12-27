@@ -110,9 +110,10 @@ spread, so `len(inside.table) / inside.n_readable` is the share that printed
 inside it.
 
 The spread is the one standing just before the maker's fill, not the one at
-the trade's own timestamp. Some feeds report the fill on the order stream before
-the trade print arrives. On the bundled Bitstamp sample the gap is about 20 ms,
-and by the print the maker has already left the book. "Just before" is in event
+the trade's own timestamp. Some feeds send order messages and trade prints
+separately, and the fill can reach the order stream before the print. On the
+bundled Bitstamp sample it does in 88 of the 284 trades, by a median of 29 ms,
+and by the print that maker has already left the book. "Just before" is in event
 order: the book after the event that came before the fill, even when both
 events share one timestamp. The book after the fill is not used. If it were, a
 trade that empties a price level would read the level as already empty and

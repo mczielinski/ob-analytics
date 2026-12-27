@@ -76,8 +76,10 @@ which is why the plot draws a band from the smallest to the largest spread
 around its line.
 
 Cost to Trade walks the book for one size, so it needs the size. Left out, it
-is the run's 99th-percentile trade. Book Shape, Spread and Time of Day leave
-out the run's first minute, while the book fills. Time of Day compares days,
+is the run's 99th-percentile trade. The plots `plot_result` draws from the
+depth summary (`book_shape`, `spread`, `time_of_day`, `mid_response`,
+`depth_bands`, `price_view` and the L2 `liquidity_at_touch`) leave out the
+run's first minute, while the book fills. Time of Day compares days,
 so it needs a run of two days or more: on a shorter run the figure says so.
 
 ```python

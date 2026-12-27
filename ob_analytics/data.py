@@ -277,6 +277,13 @@ class ParquetWriter:
     own under ``"parquet"`` and replace it.  It writes a folder.
 
     Satisfies the :class:`~ob_analytics.protocols.DataWriter` protocol.
+
+    Parameters
+    ----------
+    config : PipelineConfig, optional
+        The run's config.  Its tick and lot size are recorded in each file,
+        and so is the config itself.  With ``None``, the default, none of the
+        three is recorded.
     """
 
     target = WriteTarget.FOLDER

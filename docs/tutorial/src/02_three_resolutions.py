@@ -208,18 +208,20 @@ fig = plot("queue_position", level="L3", **prepare.queue_position(result.events)
 # %% [markdown]
 # The pattern on this capture: orders that were cancelled went within a
 # tenth of a second, wherever they joined the queue, and most orders that
-# joined at the front were gone within a millisecond. The few orders that
-# filled waited seconds to a minute. Queue time is what a resting order
-# pays for its fill.
+# joined at the front were gone within a millisecond. Few orders filled,
+# 118 of about 80,000. Those that joined at the front mostly filled at
+# once. The 62 that joined behind another order waited longer: half of
+# them between 0.7 and 39 seconds, with a median near 7 seconds. Queue
+# time is what an order that joins behind others pays for its fill.
 #
 # !!! warning "Pitfall: not every L3 feed is a matched book"
 #     LOBSTER and exchange MBO feeds are *matched books*: the venue's
 #     own engine guarantees bids never cross asks. The Bitstamp public
 #     feed reconstructed here is a **placement/cancellation diff
 #     stream** — and it genuinely contains crossed *resting* orders
-#     (on the bundled sample, most of the crossed time comes from one
-#     order that stays in the book long after it has left the venue;
-#     the second exercise below finds it). `order_book()` replays such feeds
+#     (on the bundled sample, most of the crossed time comes from two
+#     orders that stay in the book long after they have left the venue;
+#     the second exercise below finds the one at the touch). `order_book()` replays such feeds
 #     faithfully rather than silently "fixing" them: a crossed book in
 #     your output is a property of the feed, not a reconstruction bug.
 #     Know which kind of feed you're holding before you trust an
@@ -314,11 +316,13 @@ assert worst.direction == "ask" and worst.touch_seconds > 20 * 60
 # Trades printed above it about two and a half minutes into the
 # capture, so it had already gone from the venue, but the feed never
 # reported it again. It then held the ask touch for about 27 minutes,
-# nearly the whole capture, and that one order is why the faithful book
-# is crossed for most of the session. The
+# nearly the whole capture. It is not the only one: a second stale ask
+# rests behind it at 78,374.00. With only the first removed, the second
+# takes the touch and the book is still crossed for about 53% of the
+# session. The
 # [Data quality explainer](../data-quality.md#stale-resting-orders)
 # shows the crossed share of the session falling from about 92% to
-# about 1% once it is removed.
+# about 1% once both are removed.
 
 # %% [markdown]
 # **Next:** [Loading order data](03_loading_data.md) — where these feed

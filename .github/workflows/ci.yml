@@ -4,12 +4,13 @@ name: CI
 # did not finish green, so each commit on main needs its own complete run.
 #
 # A pull request that changes only prose (the docs pages, the ADRs, the root
-# Markdown files) or another workflow skips this one: none of those can break
-# a test, and the Docs workflow builds the site. The list says what to leave
-# out, not what to include, so a new file anywhere else runs CI. Later
-# patterns win, so the two docs files the tests read are put back after
-# docs/** is left out. main has no required checks, so a skipped run blocks
-# nothing.
+# Markdown files) or another workflow skips this one: the Docs workflow builds
+# the site. The list says what to leave out, not what to include, so a new
+# file anywhere else runs CI. Later patterns win, so the prose the tests read
+# is put back after it is left out: the notebooks, docs/extending.md and
+# docs/schema.md, the API pages (the tests look there for the entry of each
+# public name, and for the CLI flag page), and ARCHITECTURE.md with its module
+# map. main has no required checks, so a skipped run blocks nothing.
 on:
   push:
     branches: [main]
@@ -18,9 +19,12 @@ on:
       - '**'
       - '!adr/**'
       - '!*.md'
+      - 'ARCHITECTURE.md'
       - '!docs/**'
       - 'docs/notebooks/**'
       - 'docs/extending.md'
+      - 'docs/schema.md'
+      - 'docs/api/**'
       - '!.github/workflows/*.yml'
       - '.github/workflows/ci.yml'
 
@@ -87,7 +91,7 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
-      - run: uv sync --group dev --extra interactive --extra live --extra kalshi --extra ccxt --extra databento
+      - run: uv sync --group dev --extra interactive --extra live --extra kalshi --extra ccxt --extra cryptofeed --extra databento
       # Pass --extra to `uv run` too: its implicit sync would otherwise
       # re-resolve to the project default (no extras) and uninstall plotly /
       # websockets / ccxt, leaving imports in visualization/ and live/
@@ -148,7 +152,8 @@ jobs:
       - run: uv run --group dev --extra interactive --extra live --python 3.12 pytest tests/ -q -n auto --dist loadfile
 
   # Execute the tutorial notebooks as living integration tests of the public
-  # API. Kept off the test matrix (own job) so notebook latency doesn't 3x.
+  # API. Kept off the test matrix (own job) so the notebooks run once, not
+  # once for each Python of the matrix.
   notebooks:
     runs-on: ubuntu-latest
     steps:

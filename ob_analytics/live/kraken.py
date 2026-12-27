@@ -168,6 +168,19 @@ class KrakenSettings(SourceSettings):
     "WebSocket interface - On".  Kraken also asks for at least one
     permission: one that only reads, such as "Query Open Orders & Trades",
     is enough.  The key needs no permission to trade or to move funds.
+
+    Attributes
+    ----------
+    api_key : pydantic.SecretStr or None
+        The API key.  ``None``, the default, reads ``KRAKEN_API_KEY``.
+    api_secret : pydantic.SecretStr or None
+        The key's private key, in base64 as Kraken shows it.  ``None``, the
+        default, reads ``KRAKEN_API_SECRET``.
+    depth : {10, 100, 1000}
+        Price levels a side Kraken sends.  The default is 1000.
+    on_checksum_failure : {"restart", "count"}
+        What a checksum failure does.  ``"restart"``, the default, starts a
+        new segment from a new opening book; ``"count"`` only counts it.
     """
 
     api_key: Annotated[
@@ -491,6 +504,13 @@ class KrakenSource:
     ``trades.csv`` replay offline through the ``bitstamp`` file format.
     Instances are not reusable across runs: construct a fresh one for each
     capture, as :func:`~ob_analytics.live.run_capture` does for each segment.
+
+    Parameters
+    ----------
+    settings : KrakenSettings, optional
+        The API key, the book depth and what a checksum failure does.  The
+        default reads the key from the environment (see
+        :class:`KrakenSettings`).
     """
 
     name = "kraken"
@@ -585,7 +605,10 @@ class KrakenSource:
             _decoded_secret(secret.get_secret_value())
 
     async def snapshot(self, config: CaptureConfig) -> AsyncIterator[EventDict]:
-        """Get a token, subscribe, and yield the opening book as ``created`` rows."""
+        """Get a token, subscribe, and yield the opening book as ``created`` rows.
+
+        The pair is ``config.pair``.
+        """
         self._symbol = config.pair
         api_key, api_secret = self._key()
         token = await asyncio.to_thread(_fetch_token, api_key, api_secret)
@@ -778,6 +801,8 @@ class KrakenSource:
         self, config: CaptureConfig
     ) -> AsyncIterator[tuple[str, EventDict, Any]]:
         """Read both connections until the deadline; yield orders and trades.
+
+        The deadline is ``config.minutes`` after the stream starts.
 
         A closed connection before the deadline raises
         :class:`ConnectionError`, so

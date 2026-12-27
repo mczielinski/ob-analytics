@@ -103,9 +103,9 @@ mid-price:
 
 Binance publishes no more than 5,000 levels a side, so no capture can see the
 book past about 1% from the price. The depth summary adds up the size in
-rings 25 basis points (0.25%) wide, out to 5%.
+bins 25 basis points (0.25%) wide, out to 5%.
 
-Reach further, and narrow the rings, by raising `--depth-limit` past 1,000:
+Reach further, and narrow the bins, by raising `--depth-limit` past 1,000:
 
 ```bash
 ob-analytics capture ccxt --venue binance --pair BTC/USDT --depth-limit 5000 -o /tmp/binance

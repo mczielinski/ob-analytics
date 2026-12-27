@@ -139,7 +139,7 @@ of the **top 100 bids and the top 100 asks**. Three things follow.
     on the venue's clock) is not applied twice; `meta.json` counts these as
     `tape_fills_already_shown`.
   - A snapshot that shows an order gone before its trade arrives holds the
-    `deleted` for up to 2 seconds of venue time, so the late trade can still
+    `deleted` for up to 2 seconds of exchange time, so the late trade can still
     report its fill.
 
   An order first seen after it was partly filled cannot be linked to that

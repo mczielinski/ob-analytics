@@ -845,6 +845,23 @@ class BitstampTradeReader:
         self._loader = loader
 
     def load(self, events: pd.DataFrame, path: Any) -> pd.DataFrame:
+        """Return the trades of ``trades.csv``, matched to *events*.
+
+        Parameters
+        ----------
+        events : pandas.DataFrame
+            The run's order events.  Each trade's maker and taker are looked
+            up in them.
+        path : str or pathlib.Path
+            The capture folder, or the orders file in it.  ``trades.csv`` is
+            read from that folder.
+
+        Returns
+        -------
+        pandas.DataFrame
+            The trades in the canonical schema; no rows when the folder has
+            no ``trades.csv``.
+        """
         matches = None if self._loader is None else self._loader.trade_matches
         if matches is not None and events.empty:
             if matches.trades is None:
@@ -1064,6 +1081,13 @@ class BitstampWriter:
     out: ``orders.csv``, and ``trades.csv`` when the run has trades.
 
     Satisfies the :class:`~ob_analytics.protocols.DataWriter` protocol.
+
+    Parameters
+    ----------
+    config : PipelineConfig, optional
+        The run's config.  Its tick and lot size turn the stored ticks and
+        lots back into prices and sizes.  The default is a
+        :class:`~ob_analytics.config.PipelineConfig` with every default.
     """
 
     target = WriteTarget.FOLDER
@@ -1098,6 +1122,10 @@ class BitstampWriter:
             triggers a ``trades.csv`` in the same folder.
         dest : str or Path
             Output folder, created when missing.
+        **kwargs
+            Accepted so the call matches
+            :meth:`DataWriter.write <ob_analytics.protocols.DataWriter.write>`;
+            not used.
 
         Returns
         -------
@@ -1212,6 +1240,12 @@ class BitstampSource:
     imports ``websockets``; only starting a live capture does.
 
     Conforms structurally to the source protocols — no inheritance required.
+
+    Parameters
+    ----------
+    settings : SourceSettings, optional
+        The source's settings.  Bitstamp has none of its own, so the default
+        is an empty :class:`~ob_analytics.config.SourceSettings`.
     """
 
     name = "bitstamp"
@@ -1233,13 +1267,21 @@ class BitstampSource:
         self._engine: Any = None
 
     def create_loader(self, config: PipelineConfig, ctx: RunContext) -> EventLoader:
+        """Return a :class:`BitstampLoader` for *config*.
+
+        The loader labels its rows with the venue and symbol of *ctx*.
+        """
         return BitstampLoader(config, venue=ctx.venue, symbol=ctx.symbol)
 
     def create_trade_reader(
         self, config: PipelineConfig, ctx: RunContext, loader: Any
     ) -> TradeReader:
-        # A loader that read its input one window at a time has matched the
-        # trades already, so the reader takes the run's loader.
+        """Return a :class:`BitstampTradeReader` for *config*.
+
+        The reader takes the run's *loader* when it is a
+        :class:`BitstampLoader`: a loader that read its input one window at a
+        time has matched the trades already.  *ctx* is not used.
+        """
         return BitstampTradeReader(
             config, loader=loader if isinstance(loader, BitstampLoader) else None
         )
@@ -1247,6 +1289,7 @@ class BitstampSource:
     def create_writer(
         self, config: PipelineConfig | None, ctx: RunContext
     ) -> DataWriter:
+        """Return a :class:`BitstampWriter` for *config*; *ctx* is not used."""
         return BitstampWriter(config)
 
     def _live_engine(self) -> Any:
@@ -1271,14 +1314,29 @@ class BitstampSource:
         self._live_engine()
 
     def snapshot(self, config: CaptureConfig) -> AsyncIterator[EventDict]:
+        """Yield the opening book of the pair in *config*, one event per order.
+
+        See :meth:`LiveSource.snapshot <ob_analytics.live.LiveSource.snapshot>`.
+        Raises :class:`ImportError` without the ``[live]`` extra.
+        """
         return self._live_engine().snapshot(config)
 
     def stream(
         self, config: CaptureConfig
     ) -> AsyncIterator[tuple[str, EventDict, Any]]:
+        """Yield ``(kind, event, raw_frame)`` for each live order event and trade.
+
+        The run's *config* names the pair and how long to stream.  See
+        :meth:`LiveSource.stream <ob_analytics.live.LiveSource.stream>`.
+        """
         return self._live_engine().stream(config)
 
     def shutdown_synthetic_events(self) -> AsyncIterator[EventDict]:
+        """Yield a synthetic ``deleted`` event for each order still resting.
+
+        Called once when the stream has stopped.  The capture marks the rows
+        as its own, not the venue's.
+        """
         return self._live_engine().shutdown_synthetic_events()
 
     def diagnostics(self) -> dict[str, Any]:

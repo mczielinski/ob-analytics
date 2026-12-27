@@ -64,7 +64,7 @@ How much of the book the feed shows.
   Bitfinex books show the top 100 orders a side. ccxt's Kraken book shows the
   top `--depth-limit` levels, and its Binance book 1,000 levels by default. A
   LOBSTER file shows the number of levels requested from LOBSTER.
-- **Lets you conclude:** depth, the depth summary's rings and the depth heatmap
+- **Lets you conclude:** depth, the depth summary's bins and the depth heatmap
   are right out to the edge of what is shown.
 - **Stops you concluding:** anything past that edge. With a window of the top
   N, a level or order that leaves the window looks the same as one that was
@@ -195,11 +195,11 @@ and `audit` does not count it as out of order.
 
 Which times each row carries.
 
-- **Values:** `both`, venue and receive; `receive_only`; `venue_only`.
+- **Values:** `both`, exchange time and receive time; `receive_only`; `venue_only`.
 - **Sources:** most live feeds carry both. Kalshi books polled through ccxt
   and cryptofeed's Bitfinex, Blockchain.com and Kraken books carry receive
   time only. LOBSTER
-  carries venue time only.
+  carries exchange time only.
 - **Lets you conclude:** with both clocks, latency, and whether messages
   arrived out of order.
 - **Stops you concluding:** with one clock, either of those.
@@ -210,7 +210,7 @@ Which times each row carries.
 The schema has a column for each clock, so a row with one clock copies it into
 the other column, as LOBSTER does. Where a live venue sends no time with its
 book, `exchange_timestamp` holds the receive time. A live capture counts the
-books that came without a venue time (`books_without_venue_time` in
+books that came without an exchange time (`books_without_venue_time` in
 `meta.json`). When none came with one, it records `"clocks": "receive_only"`.
 With one clock the two columns are equal, so `audit` does not run the clock
 checks. It says why in their place.
@@ -305,7 +305,7 @@ resting, and the taker, which arrived.
 LOBSTER is built, reports each execution against the resting order it hit. It
 does not identify the incoming order. This protects traders who split a large
 order into small ones: publishing the id would let others link the pieces.
-Databento's MBO data follows the same exchange convention. The LOBSTER reader
+Databento's MBO data follows the same convention. The LOBSTER reader
 guesses the taker; see [LOBSTER](howto/lobster.md#takers-are-guessed).
 
 **Why Bitstamp publishes both ids.** Bitstamp's trade messages carry
@@ -329,7 +329,7 @@ Whether a trade's buy or sell comes from the venue or is worked out.
   `direction` column (`side` in older files) is classified.
 - **Lets you conclude:** trade signs and flow toxicity (VPIN, trade
   imbalance).
-- **Stops you concluding:** with a classified side, that each sign is right.
+- **Stops you concluding:** with a trade sign, that each sign is right.
   Lee–Ready is wrong for some trades, and a wrong sign looks like any other.
 - **In the package:** the trades `direction` column, and
   [trade signs](api/trade_sign.md) when there is no side.
@@ -392,8 +392,8 @@ The smallest step between two prices.
   capture.
 - **Lets you conclude:** with the right tick size, every price is stored
   exactly.
-- **Stops you concluding:** that a depth ring in basis points holds the same
-  number of ticks on every market. On a coarse grid, a narrow ring can hold no
+- **Stops you concluding:** that a depth bin in basis points holds the same
+  number of ticks on every market. On a coarse grid, a narrow bin can hold no
   tick at all.
 - **In the package:** `PipelineConfig.tick_size`. Every live capture records
   it in `meta.json`, and the loaders refuse prices off the grid. A capture
@@ -413,8 +413,8 @@ How to read a price in this book.
 - **Lets you conclude:** on a prediction market, the price is the probability of
   the outcome.
 - **Stops you concluding:** that depth in basis points means the same at a
-  price of 0.04 as at 100,000. At 0.04, a ring 25 basis points wide holds no
-  tick, so most rings are empty.
+  price of 0.04 as at 100,000. At 0.04, a bin 25 basis points wide holds no
+  tick, so most bins are empty.
 - **In the package:** see [Kalshi](howto/kalshi.md#the-book-is-the-yes-book)
   and [Polymarket](howto/polymarket.md#each-outcome-is-its-own-book).
 

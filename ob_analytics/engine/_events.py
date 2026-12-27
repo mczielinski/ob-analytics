@@ -196,7 +196,10 @@ class OrderEvents:
         return np.flatnonzero(keep)
 
     def require_fill(self, who: str) -> np.ndarray:
-        """Return :attr:`fill`, or raise when the caller omitted it."""
+        """Return :attr:`fill`, or raise when the caller omitted it.
+
+        *who* names the caller in the :class:`ValueError`.
+        """
         if self.fill is None:
             raise ValueError(f"{who}: OrderEvents.fill is required but was not given")
         return self.fill

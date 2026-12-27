@@ -261,9 +261,10 @@ things:
   trade prints on separate channels, and either can arrive first. In 42 of the
   48 trades the taker's own order reaches the order stream before the print,
   so the book read just before the print can already include it.
-- **The size of the effect.** Measuring each trade from the mid just before
-  its maker's fill, rather than just before the print, leaves 11 negative
-  spreads and gives an effective spread of 0.78 bps instead of 1.42. Neither
+- **The size of the effect.** Give each trade the time of its maker's fill
+  event in place of the print's, and `transaction_costs` reads the mid just
+  before that. This leaves 14 negative spreads and gives an effective spread
+  of 0.79 bps instead of 1.42. Neither
   instant is exactly the one the taker saw, so on a feed like this the
   effective spread is uncertain by about that much.
 

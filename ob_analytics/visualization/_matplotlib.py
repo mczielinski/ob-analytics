@@ -253,6 +253,11 @@ def format_time_axis(ax: Axes) -> None:
     it).  A tick at midnight reads ``00:00`` with the new
     day under it, and the date the ticks leave out is written once at the
     end of the axis, as ``2026-11-10``.
+
+    Parameters
+    ----------
+    ax : matplotlib.axes.Axes
+        The axes whose x axis holds times.
     """
     locator = mdates.AutoDateLocator()
     ax.xaxis.set_major_locator(locator)
