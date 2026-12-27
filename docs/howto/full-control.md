@@ -51,8 +51,9 @@ print(snapshot.bids.head())
 print(snapshot.asks.head())
 ```
 
-Use `bps_range` to filter to a basis-point band around the mid-price,
-or `max_levels` to cap the number of price levels returned.
+Use `bps_range` to keep each side's orders within that many basis points of
+its own best price, or `max_levels` to keep at most that many rows a side,
+nearest the touch. At L3 a row is one order, so five rows can share one price.
 
 ## Compose figures with `plot()` and `prepare`
 

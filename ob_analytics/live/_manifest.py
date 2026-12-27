@@ -162,6 +162,7 @@ class Segment:
     raw_frames_skipped: int = 0
 
     def to_dict(self) -> dict[str, Any]:
+        """Return the segment's entry in ``manifest.json``."""
         return {
             "name": self.name,
             "started": _iso(self.started),
@@ -181,7 +182,7 @@ class Segment:
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> Segment:
-        """Build a segment from its manifest entry.
+        """Build a segment from its manifest entry *d*.
 
         Raises :class:`~ob_analytics.exceptions.ConfigError` when ``name`` is
         not one plain directory name: a name such as ``..`` or ``a/b`` would
@@ -246,9 +247,11 @@ class Gap:
 
     @property
     def seconds(self) -> float:
+        """How long the gap lasted, in seconds."""
         return (self.end - self.start).total_seconds()
 
     def to_dict(self) -> dict[str, Any]:
+        """Return the gap's entry in ``manifest.json``, with its ``seconds``."""
         return {
             "after": self.after,
             "before": self.before,
@@ -260,6 +263,7 @@ class Gap:
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> Gap:
+        """Build a gap from its manifest entry *d*."""
         return cls(
             after=d["after"],
             before=d.get("before"),
@@ -277,7 +281,13 @@ class CaptureManifest:
     identify the capture: a restart into the same directory must match them.
     ``declarations`` is what the source declares about its feed (the same
     fields a segment's ``meta.json`` carries).  ``restarts`` counts the times
-    the capture was started again into this directory.
+    the capture was started again into this directory.  ``started`` and
+    ``ended`` are when the capture began and when it last stopped; ``ended``
+    is ``None`` while it runs.  ``roll_minutes`` and ``roll_mb`` are the roll
+    limits of the capture's latest start (see
+    :class:`~ob_analytics.live.CaptureConfig`).  ``segments`` holds one
+    :class:`Segment` per segment, in the order they started, and ``gaps`` one
+    :class:`Gap` per stretch of time no segment covers.
     """
 
     source: str
@@ -309,6 +319,7 @@ class CaptureManifest:
 
     @property
     def gap_seconds(self) -> float:
+        """Seconds no segment covers, summed over every gap."""
         return sum(g.seconds for g in self.gaps)
 
     @property
@@ -317,6 +328,12 @@ class CaptureManifest:
         return [s for s in self.segments if s.end_reason is EndReason.UNFINISHED]
 
     def to_dict(self) -> dict[str, Any]:
+        """Return the contents of ``manifest.json``.
+
+        The declarations are written as top-level keys, and the totals over
+        the segments (``dropped``, ``book_resyncs``, ``raw_frames_skipped``,
+        ``gap_seconds``) are written beside them.
+        """
         return {
             "format": CAPTURE_FORMAT,
             "version": CAPTURE_FORMAT_VERSION,
@@ -339,6 +356,13 @@ class CaptureManifest:
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> CaptureManifest:
+        """Build a manifest from the contents *d* of ``manifest.json``.
+
+        Raises :class:`~ob_analytics.exceptions.ConfigError` when *d* is not
+        a capture manifest, has a version this package does not read, or
+        names no source, pair or level.  Raises :class:`TypeError` when its
+        segments or gaps are not a list.
+        """
         if d.get("format") != CAPTURE_FORMAT:
             raise ConfigError(
                 f"not an ob-analytics capture manifest: {d.get('format')!r}"
@@ -390,6 +414,7 @@ class CaptureManifest:
         os.replace(tmp, root / MANIFEST_NAME)
 
     def next_segment_name(self) -> str:
+        """Return the directory name of the next segment, such as ``seg-0003``."""
         return f"seg-{len(self.segments) + 1:04d}"
 
     def note_streaming(self, segment: Segment) -> None:

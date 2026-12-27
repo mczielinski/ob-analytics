@@ -637,6 +637,7 @@ against an earlier commit of this release.
   `--source` names another: a cryptofeed L3 capture is read with
   `--source bitstamp`, whose feed shows more. Read the record with
   `recorded_source`, `recorded_feed_type` and `recorded_trade_attribution`.
+  *(Later removed: read the record with `ob_analytics.capture_record.read_record(path)` and its fields.)*
 - **A cryptofeed reconnect is counted** (#309). cryptofeed reconnects by
   itself when it loses a message and starts again from a new opening book. The
   capture counts each new opening book as `book_resyncs` in `meta.json`, as the
@@ -645,6 +646,7 @@ against an earlier commit of this release.
   and `audit` leaves it out of `sequence_out_of_order`, so a reconnect is
   scored the same on every venue. Read it with `recorded_sequence_restarts`
   and pass it to `data_quality_summary(sequence_restarts=...)`.
+  *(Later removed: read `read_record(path).sequence_restarts`.)*
 
 - **A Bokeh plot backend** (#123). `result.plot(concept, backend="bokeh")`
   renders the core concepts — `trade_tape`, `depth_heatmap`, `book_snapshot`,
@@ -661,6 +663,8 @@ against an earlier commit of this release.
   `SequenceKind` and `recorded_sequence_kind()`, a `kind` argument on
   `detect_sequence_gaps()`, and a `sequence_kind` argument on
   `data_quality_summary()`.
+  *(`recorded_sequence_kind()` was later removed: read
+  `read_record(path).sequence_kind`.)*
 
 - **Find hidden liquidity** (#111). `detect_icebergs(events, trades)` finds
   iceberg orders from their refills: a resting order filled out, then a new
@@ -851,8 +855,8 @@ against an earlier commit of this release.
   The decomposition draws as a level-less `transaction_costs` face on both
   backends — two lines with the impact as the band between them — and
   `transaction_costs_panel()` puts it in a gallery. Both demos now include it.
-  *(Later removed: `transaction_costs` is a registered metric, so every
-  gallery has its card.)*
+  *(Later removed: `transaction_costs` is a registered metric, so the
+  gallery of a run with trades has its card.)*
   See the ["Measure transaction costs"
   how-to](https://mczielinski.github.io/ob-analytics/howto/transaction-costs/).
 
@@ -1045,6 +1049,8 @@ against an earlier commit of this release.
   replayed as-is. Threaded through `prepare.book_snapshot(..., uncross=True)`
   (also drives `depth_chart`) and available frame-level as
   `analytics.uncross_book_sides`.
+  *(Both were later removed: pass the plot
+  `order_book(..., uncross=True)`.)*
 - **Per-run data-quality summary.** `data_quality_summary()` and the new
   `ob-analytics validate <source>` CLI verb report the crossed-resting %,
   unmatched-trades %, duplicate ids, and pre-existing-order count. A new
@@ -1253,8 +1259,8 @@ against an earlier commit of this release.
   `queue_positions` now raises `ValueError` for a visible row with a side
   code other than bid or ask, a `NAT_NS` time or a NaN resting price, which
   the compiled loop cannot queue. `bench-baseline.json` is recorded again on
-  the CI runner. Every CI run compiles both loops, which puts peak memory 155
-  to 270 MiB above a run without numba.
+  the CI runner. Every CI run compiles both loops, which put peak memory 155
+  to 270 MiB above the baseline recorded before numba.
 - **One contract per table** (#499). `ob_analytics.schemas.TABLES` holds a
   contract for every table the package returns: events, trades, depth,
   depth_summary, order lifecycles, queue positions, book snapshots, bars and
@@ -1531,6 +1537,7 @@ against an earlier commit of this release.
   check. `dropped` now counts only the messages a source could not use.
   `recorded_sequence_kind` returns `None` when a capture records no kind, as
   `recorded_feed_type` does, in place of taking a `default`.
+  *(Both were later removed: read `read_record(path)`.)*
 
 - **The price-level depth follows an order that moves or grows.**
   `price_level_volume` used to count every one of an order's rows on the price
@@ -1555,7 +1562,8 @@ against an earlier commit of this release.
   auctions, non-displayed orders and off-exchange prints. No change for a feed
   that labels every trade, which is every other source in the package.
 
-- `depth.bin_volume_columns()` is public. It returns the per-bps depth-bin
+- `depth.bin_volume_columns()` is public *(later removed: use
+  `schemas.depth_bins(columns)`)*. It returns the per-bps depth-bin
   volume columns a depth summary carries, ordered from the touch outward, and
   it was already the answer `book_imbalance` and `depth_signals` (later
   renamed `book_signals`) needed. The
@@ -1576,7 +1584,8 @@ against an earlier commit of this release.
   longer means every row in it is trusted.
 
 - `trade_sign.prevailing_mid()` is now public, and takes `allow_exact`,
-  `skip_crossed`, `mid_column` and `require_covered` — the last quote strictly
+  `skip_crossed` *(both later removed: use `mid_before` and `quote_before`)*,
+  `mid_column` and `require_covered` — the last quote strictly
   before an instant, crossed books skipped, a named reference column such as
   `micro_price`, and `NaN` rather than the final quote reused once the quotes
   stop reaching. All four default to the previous behaviour, so
@@ -1826,6 +1835,23 @@ against an earlier commit of this release.
   less than the memory of the script that started it, so `--out-of-core`
   reported about 830 MiB for every file size. It now reads `VmHWM`. The
   tables in `docs/scale-and-chunking.md` are measured again.
+- **The docs are corrected a third time**, from figures recomputed on the
+  bundled sample. The how-to guides and the tutorial no longer give counts,
+  lags and shares the sample does not produce, the CLI page gives the exit
+  code and the message of each kind of error, and the tutorial describes the
+  depth heatmap as it is drawn now: light for a small size, dark for a large
+  one.
+- **The API reference shows what it left out.** `PipelineConfig`'s fields,
+  the module constants and the arguments of the `prepare` functions now have
+  docstrings the reference can draw; their text was in places it does not
+  read.
+- **`scripts/make_hero.py` draws the depth heatmap again**, and the image at
+  the top of the README is drawn again. The script passed prices in ticks
+  where the plot takes them in the quote currency, so the plot was empty.
+- **A pull request that changes a docs file the tests read runs CI.** The CI
+  workflow skips a pull request that changes only prose. It now runs for
+  `ARCHITECTURE.md`, `docs/schema.md` and `docs/api/`, which the module-map,
+  schema-page, CLI-flag and API-page tests read.
 - **The docs are corrected a second time.** The prose of tutorial chapters 2
   to 5 matches what their cells print, the protocol table on the API page
   lists every member the package checks for, and the glossaries no longer say
@@ -2743,7 +2769,8 @@ against an earlier commit of this release.
   LOBSTER's one clock fills both columns. The new `Clocks` declaration
   (`BOTH`, `RECEIVE_ONLY` or `VENUE_ONLY`) says which clocks a source's rows
   carry. LOBSTER declares `VENUE_ONLY`. A live capture records `clocks` and
-  `books_without_venue_time` in `meta.json`; read it with `recorded_clocks`.
+  `books_without_venue_time` in `meta.json`; read it with `recorded_clocks`
+  *(later removed: read `read_record(path).clocks`)*.
   With one clock, `audit` does not run the two clock checks and says why. The
   L2 depth frame now keeps `exchange_timestamp` when `depth.csv` has it, so the
   clock checks run on L2 captures, which before were never checked.
@@ -2824,6 +2851,7 @@ against an earlier commit of this release.
   `sequence_kind` when no capture `meta.json` records one; read it with the
   new `sequence_kind_of`. `recorded_sequence_kind` returns `None` when the
   capture records none, as `recorded_feed_type` does.
+  *(Both `recorded_*` readers were later removed: read `read_record(path)`.)*
 
 - **A Bitstamp L3 capture through cryptofeed passes `audit`** (#284).
   cryptofeed's Bitstamp L3 channel is `detail_order_book`: a picture of the top
@@ -2933,6 +2961,8 @@ against an earlier commit of this release.
   tick size to set. A ccxt capture records its market's tick size in
   `meta.json`, and `ob-analytics process` and `ob-analytics audit` read it
   from there (`recorded_tick_size`), so a CLI replay needs no extra option.
+  *(`recorded_tick_size` was later removed: read
+  `read_record(path).tick_size`.)*
 
 - **A streamed ccxt capture no longer writes a trade twice.** ccxt's
   Polymarket websocket handed back a trade it had already delivered, together

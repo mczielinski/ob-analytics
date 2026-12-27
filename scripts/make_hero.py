@@ -6,7 +6,8 @@ the blank background for empty cells, the thin midprice line and the legend
 under the time axis; this recipe adds the hero-specific bits:
 
   * a focused time window (the busiest N minutes) + price band around the action,
-  * a biased viridis palette (``col_bias`` < 1) so resting liquidity walls glow,
+  * a bent colour scale (``col_bias`` < 1) so thin levels can be told apart
+    while the resting liquidity walls stay the darkest bands,
   * regular HH:MM time ticks with the date moved into the axis label.
 
 Run via:
@@ -25,7 +26,7 @@ import matplotlib
 import matplotlib.dates as mdates
 import pandas as pd
 
-from ob_analytics import Pipeline, sample_csv_path
+from ob_analytics import Pipeline, display_result, sample_csv_path
 from ob_analytics.visualization.gallery import plot_result
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -47,12 +48,12 @@ def main() -> None:
         "--col-bias",
         type=float,
         default=0.45,
-        help="viridis palette bias; < 1 brightens the resting-liquidity levels",
+        help="bend of the colour scale; < 1 spreads the thin levels over more colours",
     )
     args = parser.parse_args()
 
     result = Pipeline().run(sample_csv_path())
-    tr = result.trades
+    tr = display_result(result).trades
 
     counts = (
         tr.set_index("timestamp").sort_index().assign(n=1)["n"].resample("1min").sum()

@@ -213,6 +213,19 @@ def prepare_book_snapshot_data(
     ``bar_thickness`` (see :func:`book_bar_thickness`), high-volume
     ``*_quantiles`` price marks, ``timestamp``, and the ``per_order`` flag
     (``True`` at L3).
+
+    Parameters
+    ----------
+    order_book : BookSnapshot
+        The book to draw: its ``bids``, ``asks`` and ``timestamp``.
+    show_quantiles : bool, optional
+        Mark up to three heavy price levels per side.  Off by default.
+    top_n : int or None, optional
+        The price levels kept on each side, counted from the touch, 40 by
+        default.  ``None`` keeps the whole book.
+    level : Level or str
+        ``"L2"`` or ``"L3"``.  This plot is drawn at both, so the level must be
+        given: left out, or ``None``, it raises ``ConfigError``.
     """
     per_order = resolve_level("book_snapshot", level) is Level.L3
     return _book_snapshot(order_book, per_order, show_quantiles, top_n)
@@ -265,6 +278,17 @@ def prepare_depth_chart_data(
 
     The depth chart draws the same book as the book snapshot, as a cumulative
     curve, so it takes the same arguments.
+
+    Parameters
+    ----------
+    order_book : BookSnapshot
+        The book to draw: its ``bids``, ``asks`` and ``timestamp``.
+    level : Level or str
+        ``"L2"`` or ``"L3"``.  This plot is drawn at both, so the level must be
+        given: left out, or ``None``, it raises ``ConfigError``.
+    **options
+        ``show_quantiles`` and ``top_n``, as
+        :func:`prepare_book_snapshot_data` takes them.
     """
     resolve_level("depth_chart", level)
     return prepare_book_snapshot_data(order_book, level=level, **options)
@@ -605,6 +629,19 @@ def prepare_book_shape_data(
     ``notice``.  With no rows in the window, or a book that stayed empty,
     ``too_few`` says so and the face draws that message in place of the
     chart.
+
+    Parameters
+    ----------
+    depth_summary : pandas.DataFrame
+        The depth summary: ``timestamp``, the best prices and the depth-bin
+        volume columns.
+    start_time, end_time : pandas.Timestamp, optional
+        The window to average over.  ``None`` (the default) is the first and
+        the last time of *depth_summary*; a time outside the summary is moved
+        to its nearest end.
+    level : Level or str, optional
+        This plot is drawn at L2 only: leave it out, or pass ``"L2"``.  ``None``
+        or ``"L3"`` raises ``ConfigError``.
     """
     from ob_analytics.depth import book_shape
 

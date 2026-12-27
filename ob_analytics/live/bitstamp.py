@@ -145,6 +145,8 @@ class BitstampCapturer:
     async def snapshot(self, config: CaptureConfig) -> AsyncIterator[EventDict]:
         """Open the WS, subscribe, fetch REST snapshot, yield created events.
 
+        The pair is ``config.pair``.
+
         While the REST round-trip is in flight, WS frames are buffered so
         no live events are lost. :meth:`stream` drains that buffer before
         entering the long ``recv`` loop.
@@ -252,6 +254,8 @@ class BitstampCapturer:
         self, config: CaptureConfig
     ) -> AsyncIterator[tuple[str, EventDict, Any]]:
         """Drain the snapshot buffer, then recv frames until the deadline.
+
+        The deadline is ``config.minutes`` after the stream starts.
 
         A closed connection before the deadline raises
         :class:`~websockets.exceptions.ConnectionClosed`: this capture cannot

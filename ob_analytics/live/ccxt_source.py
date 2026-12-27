@@ -391,6 +391,12 @@ class CcxtSource:
     capture's ``depth.csv`` replays offline through the generic
     :class:`~ob_analytics.depth_csv.DepthCsvSource`).  Instances are not
     reusable across runs -- construct a fresh one per capture.
+
+    Parameters
+    ----------
+    settings : CcxtSettings, optional
+        The venue and the options of the capture.  The default is a
+        :class:`CcxtSettings` with every default, which names no venue.
     """
 
     name = "ccxt"
@@ -519,6 +525,8 @@ class CcxtSource:
 
     async def snapshot(self, config: CaptureConfig) -> AsyncIterator[EventDict]:
         """Seed the book from one REST snapshot; yield absolute-size rows.
+
+        The pair is ``config.pair``.
 
         A REST snapshot works for both transports and gives a clean starting
         book to diff subsequent updates against.

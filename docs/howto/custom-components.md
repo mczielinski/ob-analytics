@@ -21,11 +21,11 @@ with the columns subsequent stages consume:
 
 | Column | Type | Notes |
 |--------|------|-------|
-| `id` | `int64`, or `object` for text ids | Exchange-assigned order identifier |
+| `id` | `int64`, or `object` for text ids | Venue-assigned order identifier |
 | `event_id` | `int64` | Sequential, 1-based, unique per event |
 | `original_number` | `int64` | Original input row number (stable event order) |
 | `timestamp` | `datetime64[ns, UTC]` | Local receive time |
-| `exchange_timestamp` | `datetime64[ns, UTC]` | Server time stamp; repeat `timestamp` if the feed has none |
+| `exchange_timestamp` | `datetime64[ns, UTC]` | Exchange time; repeat `timestamp` if the feed has none |
 | `price` | `int64` | Order price in integer ticks: the price divided by `config.tick_size` |
 | `volume` | `int64` | Remaining size in integer lots: the size divided by `config.lot_size` |
 | `action` | categorical | `created` / `changed` / `deleted` |
@@ -105,7 +105,7 @@ from ob_analytics.schemas import cast_events
 class SizeUpdateLoader:
     """Load events from a per-order log of new sizes.
 
-    Size of 0 means deletion. This adapter tracks state to infer
+    Size of 0 means deletion. This loader tracks state to infer
     actions and compute fills. Prices become integer ticks and sizes
     integer lots.
     """
@@ -200,8 +200,8 @@ assert len(_run.events) == 5
 -->
 
 !!! note
-    A production adapter would handle out-of-order messages, reconnection
-    gaps, and exchange-specific quirks. The key point: any object with a
+    A production loader would handle out-of-order messages, reconnection
+    gaps, and venue-specific quirks. The key point: any object with a
     `load` method returning the right DataFrame works — no subclassing
     required.
 

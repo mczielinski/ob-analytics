@@ -72,7 +72,7 @@ class QualityCheck:
 
     @classmethod
     def skip(cls, name: str, why: str) -> QualityCheck:
-        """A check that did not run, and *why*."""
+        """The check *name* that did not run, and *why*."""
         return cls(name, False, Severity.INFO, why, skipped=True)
 
     def to_dict(self) -> dict[str, Any]:

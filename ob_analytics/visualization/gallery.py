@@ -128,6 +128,20 @@ class PlotConcept:
     ``unavailable`` holds each face the run cannot draw, keyed by its level,
     with the sentence that says what the face needs; the gallery shows it on
     the card in place of the plot.
+
+    Parameters
+    ----------
+    key : str
+        The concept's name, with no level in it.
+    title : str
+        The title of the gallery card.
+    variants : dict of Level to PlotSpec
+        The face at each level the run can draw.
+    note : str, optional
+        The text under the card on how to read the plot.  Empty by default.
+    unavailable : dict of Level to str, optional
+        Each face the run cannot draw, with the sentence that says what it
+        needs.
     """
 
     key: str
@@ -986,7 +1000,21 @@ def trade_imbalance_by_window_card(
     start_time: pd.Timestamp | None = None,
     end_time: pd.Timestamp | None = None,
 ) -> PlotSpec:
-    """Build a trade-imbalance-by-window card for :attr:`GalleryModel.analytics` (one band per window)."""
+    """Build a trade-imbalance-by-window card for :attr:`GalleryModel.analytics` (one band per window).
+
+    Parameters
+    ----------
+    trades : pandas.DataFrame
+        The trades.
+    windows : tuple of str, optional
+        The lengths of the trailing windows, one band each.  Left out, they
+        are :data:`~ob_analytics.flow_toxicity.TRADE_IMBALANCE_WINDOWS`.
+    grid : str, optional
+        The time between two values of a band, ``"5s"`` by default.
+    start_time, end_time : pandas.Timestamp, optional
+        The window to draw.  ``None`` (the default) is the first and the last
+        time of *trades*.
+    """
     return PlotSpec(
         "trade_imbalance_by_window",
         "Trade Imbalance by Window",
@@ -1008,6 +1036,11 @@ def kyle_lambda_card(kyle_result: Any) -> PlotSpec:
     The title gives lambda only when the card draws its fit line: when the
     fit has at least :data:`~ob_analytics.flow_toxicity.KYLE_MIN_WINDOWS`
     windows.
+
+    Parameters
+    ----------
+    kyle_result : KyleLambdaResult
+        What :func:`~ob_analytics.flow_toxicity.kyle_lambda` returns.
     """
     from ob_analytics.flow_toxicity import KYLE_MIN_WINDOWS
 
@@ -1029,6 +1062,13 @@ def trading_halts_card(trades: pd.DataFrame, halts: pd.DataFrame) -> PlotSpec:
     LOBSTER halts are not part of the slim :class:`PipelineResult`; read them
     from :attr:`~ob_analytics.lobster.LobsterLoader.trading_halts` and pass
     them here.
+
+    Parameters
+    ----------
+    trades : pandas.DataFrame
+        The trades, for the price line.
+    halts : pandas.DataFrame
+        The halts to shade.
     """
     return PlotSpec(
         "trading_halts",

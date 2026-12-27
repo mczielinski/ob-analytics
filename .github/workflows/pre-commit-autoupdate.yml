@@ -1,8 +1,8 @@
 name: Pre-commit autoupdate
 
 # Bumps `rev:` pins in .pre-commit-config.yaml to the latest hook releases
-# every Monday and opens a PR if anything changed. Dependabot doesn't have
-# a native pre-commit ecosystem, so we DIY it with `pre-commit autoupdate`.
+# every Monday and opens a PR if anything changed. It runs `pre-commit
+# autoupdate`; .github/dependabot.yml does not cover the pre-commit hooks.
 #
 # Note: PRs opened by GITHUB_TOKEN do NOT trigger other workflows (so CI
 # won't auto-run on the PR). Either close/reopen the PR to kick CI, or

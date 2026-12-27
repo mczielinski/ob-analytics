@@ -2,6 +2,7 @@
 status: accepted
 date: 2026-12-07
 decided: "2026-12-07 (#638)"
+supersedes: "0009 (decision 3, the faint limit, and the colour range of decision 2)"
 ---
 
 # The depth heatmap draws every size solid, on a log scale between round limits

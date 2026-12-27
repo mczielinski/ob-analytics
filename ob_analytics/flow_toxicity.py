@@ -73,19 +73,19 @@ __all__ = [
     "vpin_bucket_volume",
 ]
 
-#: Smallest ``|t|`` at which λ counts as distinguishable from zero.  The
-#: usual rule of thumb, about a 5% two-sided test on a large sample.
 KYLE_MIN_T_STAT = 2.0
+"""Smallest ``|t|`` at which λ counts as distinguishable from zero.  The
+usual rule of thumb, about a 5% two-sided test on a large sample."""
 
-#: Fewest regression windows for λ to mean much.  Below this the t-statistic
-#: itself is unstable, whatever its value.
 KYLE_MIN_WINDOWS = 30
+"""Fewest regression windows for λ to mean much.  Below this the t-statistic
+itself is unstable, whatever its value."""
 
-#: Buckets in one average day of volume, for :func:`vpin_bucket_volume`.
-#: Fifty is the rule used by Easley, López de Prado and O'Hara (2012), and
-#: matches the default ``n_buckets`` of :func:`vpin`: the trailing
-#: average then covers about one day.
 VPIN_BUCKETS_PER_DAY = 50
+"""Buckets in one average day of volume, for :func:`vpin_bucket_volume`.
+Fifty is the rule used by Easley, López de Prado and O'Hara (2012), and
+matches the default ``n_buckets`` of :func:`vpin`: the trailing
+average then covers about one day."""
 
 # Most window values the λ bootstrap holds in one array at a time.
 _BOOTSTRAP_CHUNK = 1 << 20
@@ -919,9 +919,9 @@ def _trade_imbalance_windows(
     return out, windows
 
 
-#: Trailing windows :func:`trade_imbalance_by_window` measures by default,
-#: shortest first.
 TRADE_IMBALANCE_WINDOWS: tuple[str, ...] = ("5s", "15s", "60s", "300s")
+"""Trailing windows :func:`trade_imbalance_by_window` measures by default,
+shortest first."""
 
 
 def trade_imbalance_by_window(

@@ -54,6 +54,11 @@ from ob_analytics.visualization import (  # noqa: F401
     _levels,
 )
 from ob_analytics.visualization._clock import on_clock
+from ob_analytics.visualization._data_common import (
+    FocusWindow,
+    busiest_window,
+    focus_window,
+)
 from ob_analytics.visualization._labels import plot_words
 from ob_analytics.visualization._matplotlib import format_time_axis, save_figure
 from ob_analytics.visualization._palette import DEFAULT_PALETTE, Palette
@@ -154,8 +159,9 @@ def plot(
     -------
     matplotlib.figure.Figure or plotly.graph_objects.Figure or a Bokeh object
         The backend's figure.  On Bokeh that is a ``bokeh.plotting.figure``
-        for a plot of one panel and a Bokeh layout for a plot of several
-        (``time_of_day`` and ``book_signals``).
+        for a plot of one panel and a Bokeh grid for a plot of several
+        (``time_of_day`` and ``book_signals``).  A ``time_of_day`` plot of a
+        run too short to have a profile is one figure that says so.
 
     Raises
     ------
@@ -197,12 +203,6 @@ def plot(
             return renderer(data, ax, **kwargs)
         return renderer(data, **kwargs)
 
-
-# The shared display windows: the busiest stretch of time, and the
-# mid-anchored price band, each decided once per gallery build.
-FocusWindow = _viz_data.FocusWindow
-busiest_window = _viz_data.busiest_window
-focus_window = _viz_data.focus_window
 
 # Plot backends that other packages advertise through entry points.
 load_plot_backend_plugins()

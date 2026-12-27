@@ -31,6 +31,15 @@ class FocusWindow:
     that receive the same bounds stay comparable on shared axes.  ``None``
     on either side means no clipping there.  The time window is
     :func:`busiest_window`.
+
+    Parameters
+    ----------
+    price_from : float, optional
+        The lowest price a clipped face shows.  ``None`` (the default) does not
+        clip below.
+    price_to : float, optional
+        The highest price a clipped face shows.  ``None`` (the default) does not
+        clip above.
     """
 
     price_from: float | None = None

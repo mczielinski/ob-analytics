@@ -84,9 +84,9 @@ Depth:         (313561, 5)
 Depth summary: (313561, 46)
 ```
 
-`result` holds four DataFrames: the normalized event stream, the trades,
-price-level depth, and a per-timestamp depth summary (best bid/ask, spread,
-liquidity bins).
+`result` holds four DataFrames: the canonical events, the trades,
+price-level depth, and a depth summary with one row per change of the book
+(the best bid and ask, and the depth bins).
 
 The first run in a new environment is slower. It compiles the two loops that
 rebuild the book with [numba](https://numba.pydata.org/), which takes several
@@ -155,7 +155,7 @@ See [Run from the command line](howto/cli.md) for all subcommands.
 | Compute VPIN / Kyle's λ / trade imbalance | [Compute flow toxicity](howto/flow-toxicity.md) |
 | Process Databento market-by-order files | [Process Databento files](howto/databento.md) |
 | Process price-level (L2) feeds | [Process L2 feeds](howto/l2-depth.md) |
-| Capture live order-book data from an exchange | [Capture live data](howto/live-capture.md) |
+| Capture live order-book data from a venue | [Capture live data](howto/live-capture.md) |
 | Run everything from a shell | [Run from the command line](howto/cli.md) |
 | See how the pipeline is designed, and its known limitations | [Architecture](architecture.md) |
 | Look up a term | [Glossary](glossary.md) |

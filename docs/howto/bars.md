@@ -8,7 +8,7 @@ A bar summarises a run of consecutive trades. [`bars()`](../api/bars.md) turns
 a trades frame into one row per bar, with open, high, low, close, volume,
 VWAP, and the buy/sell split of that volume.
 
-What differs between bar types is only where the boundaries fall, so that
+What differs between kinds of bar is only where the boundaries fall, so that
 decision is a **rule** you name.
 
 ## Time bars (OHLCV)
@@ -126,7 +126,7 @@ fig = plot("bars", **prepare.bars(bars(trades, rule="volume", threshold=0.5)))
 save_figure(fig, "volume_bars.png")
 ```
 
-Candles are coloured by whether the bar closed up or down, over a volume strip
+Bars are coloured by whether the bar closed up or down, over a volume strip
 coloured by which side was the net aggressor.
 
 The x axis follows the rule. Time bars occupy equal spans of time, so they are

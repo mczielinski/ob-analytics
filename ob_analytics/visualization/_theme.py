@@ -126,8 +126,8 @@ class PlotTheme:
         return CONTEXT_SCALES[self.context] * self.font_scale / default
 
 
-#: Default theme applied when a renderer creates its own figure.  Pass a
-#: ``theme=`` kwarg to :func:`~ob_analytics.visualization.plot` (or directly to
-#: a renderer) to override it per call.  The theme applies to that figure only:
-#: matplotlib's global ``rcParams`` are unchanged after the call.
 DEFAULT_THEME: PlotTheme = PlotTheme()
+"""Default theme applied when a renderer creates its own figure.  Pass a
+``theme=`` kwarg to :func:`~ob_analytics.visualization.plot` (or directly to
+a renderer) to override it per call.  The theme applies to that figure only:
+matplotlib's global ``rcParams`` are unchanged after the call."""

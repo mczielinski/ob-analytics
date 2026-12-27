@@ -108,7 +108,8 @@ def order_activity(
 
     L3: ``events``, and optionally ``start_time``, ``end_time``,
     ``price_from``, ``price_to``, ``time_bins``,
-    ``marker_threshold`` and the three frames of
+    ``marker_threshold``, ``lifecycles`` (``order_lifecycles(events)``,
+    when the caller already has it) and the three frames of
     :func:`hidden_liquidity_overlay`.  Draws each order as one span from
     placement to its end.
     """
@@ -125,9 +126,15 @@ def cancellations(
     """Prepare the cancellations plot, an L3 plot.
 
     ``events``, and optionally ``start_time``, ``end_time``,
-    ``age_floor_s``, ``tick_size`` and ``distance_cap_bps``.
-    Draws each cancellation by how long the order rested and how far from
+    ``age_floor_s``, ``tick_size``, ``distance_cap_bps``, ``bins`` (about
+    how many cells lie along each axis) and ``lifecycles``
+    (``order_lifecycles(events)``, when the caller already has it).
+    Counts the cancelled orders by how long each rested and how far from
     the touch it sat.
+
+    ``level`` may be left out, since the plot is drawn at L3 only; ``"L3"``
+    is the one value it takes, and ``None`` or ``"L2"`` raises
+    ``ConfigError``.
     """
     faces = {Level.L3: _data.prepare_cancellations_l3_data}
     return _face("cancellations", level, faces)(*args, **kwargs)
@@ -157,9 +164,11 @@ def event_rate(
 ) -> dict[str, Any]:
     """Prepare the event rate.  ``level`` is required.
 
-    L2: ``depth``, and optionally ``start_time``, ``end_time`` and
-    ``time_bins``.  Draws how many times a second the price levels gained
-    or lost size.
+    L2: ``depth``, and optionally ``start_time``, ``end_time``,
+    ``time_bins`` and ``events`` (the per-order events the depth table was
+    built from, so the changes at the capture's opening and closing
+    instants are left out).  Draws how many times a second the price levels
+    gained or lost size.
 
     L3: ``events``, and optionally ``start_time``, ``end_time`` and
     ``time_bins``.  Draws how many orders were created, changed and deleted
@@ -177,13 +186,14 @@ def liquidity_at_touch(
 ) -> dict[str, Any]:
     """Prepare the liquidity at the touch.  ``level`` is required.
 
-    L2: ``depth_summary``, and optionally ``start_time``, ``end_time`` and
-    ``events``.  Draws the resting size at the best bid and
-    ask, with a strip of the events beneath when ``events`` is given.
+    L2: ``depth_summary``, and optionally ``start_time``, ``end_time``,
+    ``events`` and ``time_bins``.  Draws the resting size at the best bid
+    and ask, with a strip of the events beneath when ``events`` is given.
 
     L3: ``events``, and optionally ``side``, ``n_time``, ``start_time``,
-    ``end_time`` and ``max_ranks``.  Draws the touch queue, each cell coloured by the age of
-    the order at that place in the queue.
+    ``end_time``, ``max_ranks`` and ``both_sides`` (also prepare the other
+    side, for a second panel).  Draws the touch queue, each cell coloured
+    by the age of the order at that place in the queue.
     """
     faces = {
         Level.L2: _data.prepare_liquidity_at_touch_l2_data,

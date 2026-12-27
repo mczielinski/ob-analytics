@@ -127,8 +127,8 @@ The value falls as the bars grow, so compare `vpin` only between tables cut
 the same way. The original measure uses buckets of about a fiftieth of a day's
 volume, which on a liquid market holds many trades each. Check `n_trades`
 before you read `vpin` as toxicity. [`vpin`](flow-toxicity.md#vpin)
-behaves the same way: with buckets the size of these bars, its readings on
-the sample are within 0.06 of the column's.
+behaves the same way. With `n_buckets=20` and a `bucket_volume` of 0.05, 0.5
+and 2 BTC, the median of its `vpin_avg` on the sample is 1.00, 0.88 and 0.79.
 
 ## No look-ahead
 
@@ -139,9 +139,10 @@ backward as-of join, so a row takes the last quote published at or before its
 close. Nothing from later reaches the row.
 
 The trailing-window features — `realized_vol`, `vpin`, `kyle_lambda` — look
-back over the last 20 rows, the row's own included, and are `NaN` until there
-is enough history behind them. A row with no readable quote behind it has no
-book to read, and is `NaN` too.
+back over the last 20 rows, the row's own included. Early rows use the rows
+there are: `vpin` has a value from the first row, and `realized_vol` and
+`kyle_lambda` from the third, so only their first two rows are `NaN`. A row
+with no readable quote behind it has no book to read, and is `NaN` too.
 
 ## Quotes that are not books
 
@@ -180,8 +181,9 @@ one place look-ahead belongs — so it is yours to write, deliberately:
 table["target"] = table["log_return"].shift(-1)   # the next bar's return
 ```
 
-The last row then has no target, and rows whose trailing windows are still
-filling have no features. Drop both together with `.dropna()`.
+The last row then has no target, and the first two rows lack `realized_vol`
+and `kyle_lambda`. Drop both together with `.dropna()`. The rows up to the
+twentieth are kept, though their trailing windows are still filling.
 
 ## A baseline model
 

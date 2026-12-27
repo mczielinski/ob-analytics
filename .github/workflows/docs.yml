@@ -7,7 +7,7 @@ name: Docs
 
 # Only the inputs the site is actually built from. Everything else -- tests,
 # the roadmap generator, the other workflows, the ADRs -- cannot change a
-# rendered page, and the build costs 7-13 minutes. `workflow_dispatch` has no
+# rendered page, and the build costs a few minutes. `workflow_dispatch` has no
 # filter, so a deploy can always be forced by hand.
 #
 # Keep this list in step with what the build reads: docs/ and its tutorial
@@ -81,7 +81,7 @@ jobs:
     # over one slot, and the losers were cancelled with no jobs run.
     #
     # Within one pull request a new push supersedes the running build, so stale
-    # builds stop instead of running out their 10 minutes. On main a running
+    # builds stop instead of running to their end. On main a running
     # build is never cancelled, but a newer push replaces a build that is
     # still waiting, so after a burst of merges only the newest one builds.
     concurrency:
@@ -121,8 +121,8 @@ jobs:
       !failure() && !cancelled()
       && (github.event_name != 'pull_request' || needs.changes.outputs.docs == 'true')
     runs-on: ubuntu-latest
-    # The slowest pages take about 5 minutes each; this stops a hung page
-    # long before the 6-hour default.
+    # The whole job takes a few minutes; this stops a hung page long before
+    # the 6-hour default.
     timeout-minutes: 45
     concurrency:
       group: docs-examples-${{ github.ref }}

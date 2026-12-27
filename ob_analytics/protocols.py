@@ -359,7 +359,7 @@ class FeedDeclarations:
 
     @classmethod
     def from_dict(cls, fields: Mapping[str, Any]) -> FeedDeclarations:
-        """Read declarations written by :meth:`to_dict`.
+        """Read declarations from *fields*, as :meth:`to_dict` wrote them.
 
         A field that is missing keeps its default.
 
@@ -687,6 +687,9 @@ class DataWriter(Protocol):
             ``"depth"``, ``"depth_summary"``).
         dest : str or Path
             The folder or file to write, as :attr:`target` says.
+        **kwargs
+            Options of the writer's own.  :func:`~ob_analytics.data.save_data`
+            passes on the keyword arguments it does not know.
         """
         ...
 
@@ -873,7 +876,7 @@ class Metric(Protocol):
         ...
 
     def prepare(self, computed: Any, /) -> dict[str, Any]:
-        """Turn :meth:`compute`'s result into the payload the renderer takes."""
+        """Turn *computed*, :meth:`compute`'s result, into the payload the renderer takes."""
         ...
 
 
@@ -936,7 +939,8 @@ class BarRule(Protocol):
     def assign(self, frame: pd.DataFrame, threshold: Any) -> npt.ArrayLike:
         """Return the 0-based bar index of each row of *frame*.
 
-        One whole number per trade, non-decreasing in trade order — an
+        *threshold* is the value :meth:`normalize` returned.  One whole
+        number per trade, non-decreasing in trade order — an
         ndarray, a Series, or any sequence :func:`numpy.asarray` reads.  Index
         values need not be contiguous: an index no trade carries is an empty
         bar, and empty bars are dropped.
@@ -1129,7 +1133,9 @@ class OfflineSource(Source, Protocol):
     def create_loader(self, config: Any, ctx: RunContext) -> EventLoader | DepthLoader:
         """Return the loader for this source.
 
-        An :attr:`Level.L3` source returns an :class:`EventLoader` (per-order
+        *config* is the run's :class:`~ob_analytics.config.PipelineConfig`,
+        and *ctx* what is known of the run (its date, venue and symbol).  An
+        :attr:`Level.L3` source returns an :class:`EventLoader` (per-order
         events); an :attr:`Level.L2` source returns a :class:`DepthLoader`
         (the price-level depth frame directly).
         """
@@ -1140,6 +1146,7 @@ class OfflineSource(Source, Protocol):
     ) -> TradeReader:
         """Return a trade reader for this source.
 
+        *config* and *ctx* are those :meth:`create_loader` was given.
         *loader* is the run's loader, the one that reads the events.  A source
         whose trades come off the same read (Databento) takes them from it;
         most sources ignore it.
@@ -1156,7 +1163,11 @@ class SupportsWriter(Protocol):
     """
 
     def create_writer(self, config: Any, ctx: RunContext) -> DataWriter:
-        """Return the writer for this source."""
+        """Return the writer for this source.
+
+        *config* is the config of the run being written, or ``None`` for the
+        writer's own defaults.  *ctx* is what is known of the run.
+        """
         ...
 
 
@@ -1179,7 +1190,8 @@ class SupportsComputeDepth(Protocol):
     ) -> tuple[pd.DataFrame, pd.DataFrame] | None:
         """Return ``(depth, depth_summary)``, or ``None`` to use the standard stage.
 
-        *loader* is the run's loader, after it read *events*.  LOBSTER takes
+        *config*, *path* and *ctx* are the run's config, its input and its
+        context.  *loader* is the run's loader, after it read *events*.  LOBSTER takes
         the orderbook file it found from it, and returns ``None`` when there
         is none.
         """

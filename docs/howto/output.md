@@ -113,8 +113,8 @@ file.
 | `fmt` | `path` is | What it writes |
 |---|---|---|
 | `"parquet"` (default) | a folder | one Parquet file per table |
-| `"depth_csv"` | a folder | `depth.csv`, and `trades.csv` when the run has trades |
-| `"bitstamp"` | a folder | `orders.csv`, and `trades.csv` when the run has trades |
+| `"depth_csv"` | a folder | `depth.csv` and `meta.json`, and `trades.csv` when the run has trades |
+| `"bitstamp"` | a folder | `orders.csv` and `meta.json`, and `trades.csv` when the run has trades |
 | `"lobster"` | a folder | a LOBSTER message file and orderbook file |
 | `"hftbacktest"` | a file | an hftbacktest `.npz` feed |
 | `"nautilus"` | a file | a Parquet file of Nautilus order-book deltas |
@@ -166,7 +166,7 @@ result = Pipeline().run(sample_csv_path())
 
 # col_bias picks the colour scale: <= 0 (default) is a log scale; 1.0 is
 # linear from zero, so only high-volume walls stand out; a value between,
-# such as 0.1, is a power law that brightens thin levels.
+# such as 0.1, is a power law that draws thin levels darker than linear does.
 fig = result.plot("depth_heatmap", backend="plotly", col_bias=0.1)
 fig.show()
 fig.write_html("depth.html")

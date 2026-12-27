@@ -22,7 +22,7 @@
 # - `depth` — one row per (moment, price level): the level's standing
 #   volume *after* each event that touched it;
 # - `depth_summary` — one row per moment: best bid/ask, and liquidity
-#   binned by distance from the mid.
+#   binned by distance from the best price on each side.
 #
 # ## Depth on the toy: a ledger you can audit
 #
@@ -80,15 +80,15 @@ for axk in key_axes[1:]:
 # %% [markdown]
 # Audit it band by band against the ledger:
 #
-# - **99** starts teal (Alice's 2), turns light green at t=6 (Ivy joins:
-#   4), and darkens again only when Sam's sweep prints (the two ▽
+# - **99** starts teal (Alice's 2), turns indigo at t=6 (Ivy joins:
+#   4), and lightens again only when Sam's sweep prints (the two ▽
 #   markers).
-# - **98** runs indigo → light green → indigo: Chen alone, Chen+Dana,
-#   Chen alone again after the t=40 cancellation — liquidity vanishing
-#   with no trade anywhere.
-# - **100** holds a single indigo fleck at t=45: Eve's 800 ms, one pixel
-#   wide, with the dark mid line stepping around it.
-# - **101** follows Bob: green (3) until Frank's △ fill (2, teal),
+# - **98** runs light green → indigo → light green: Chen alone,
+#   Chen+Dana, Chen alone again after the t=40 cancellation — liquidity
+#   vanishing with no trade anywhere.
+# - **100** holds a single light green fleck at t=45: Eve's 800 ms, one
+#   pixel wide, with the dark mid line stepping around it.
+# - **101** follows Bob: blue (3) until Frank's △ fill (2, teal),
 #   consumed entirely when Hana crosses at t=48 — then briefly *appearing
 #   as a bid* (her resting remainder) before Iris's ▽ removes it.
 # - **102** and **103** appear when Erin and Gus arrive and never
@@ -194,7 +194,7 @@ import matplotlib.pyplot as plt
 fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13, 4.6), sharey=True)
 for ax, bias, title in (
     (ax1, 1.0, "col_bias=1.0 (linear)"),
-    (ax2, 0.1, "col_bias=0.1 (thin levels brightened)"),
+    (ax2, 0.1, "col_bias=0.1 (thin levels told apart)"),
 ):
     plot_toy_depth_heatmap(wall, col_bias=bias, ax=ax)
     if (legend := ax.get_legend()) is not None:
@@ -211,12 +211,12 @@ fig.tight_layout()
 # order book is sparse; most prices are empty most of the time). On the
 # left, the linear scale runs from 0 to 500, so the near-touch levels,
 # whose sizes range over a full factor of five, all sit in its bottom
-# hundredth and are compressed into indistinguishable darkness. Those
+# hundredth and are drawn in one pale yellow. Those
 # near-touch levels are exactly the liquidity your next order would
 # meet, and they are the part you cannot read. On the right,
 # `col_bias=0.1` applies a power-law bend: the 1-vs-5 structure at the
 # touch becomes visible colour steps, while the walls stay unmistakably
-# the brightest thing on the plot.
+# the darkest thing on the plot.
 #
 # Neither picture is "correct" — they answer different questions:
 #
@@ -235,7 +235,8 @@ fig.tight_layout()
 # !!! warning "Pitfall: a linear scale hides what you trade against"
 #     Real crypto books are heavy-tailed — a few giant resting walls and
 #     thousands of small orders near the touch. On a linear scale
-#     the walls glow and the touch region fades to black, which reads as
+#     the walls stand out dark and the touch region fades to the
+#     palest yellow, which reads as
 #     "no liquidity near the mid" precisely where *all* your executions
 #     will happen. If you are studying fills, microstructure, or anything
 #     within a few bps of the mid, bend the scale.
@@ -259,11 +260,11 @@ result = display_result(result)
 fig = plot_sample_heatmap(result, col_bias=0.4)
 
 # %% [markdown]
-# Everything from this chapter is in one figure. The bright horizontal
+# Everything from this chapter is in one figure. The dark horizontal
 # bands are persistent resting walls — the same walls as the constructed
 # example, on real data; when one disappears it disappears all at once, a
 # single cancellation removing the entire level (the same move as Dana's,
-# at a thousand times the size). Around the moving dark mid, the bent
+# at a thousand times the size). Around the moving black mid line, the bent
 # scale keeps the thin, fast-changing liquidity readable — the region
 # where the trade markers print. Same behaviour as the toy: arrivals
 # thicken a band, cancellations thin it, trades consume the touch.

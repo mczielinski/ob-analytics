@@ -151,8 +151,8 @@ measures, such as the effective spread, still read it.
 
 **Mid-price**
 : `(best_bid_price + best_ask_price) / 2`, in ticks — see *Tick size* below.
-The reference price for distances in basis points, such as order
-aggressiveness.
+The reference price of the spread measures. Aggressiveness and the depth bins
+are measured from the best price on a side, not from the mid-price.
 
 **Crossed book**
 : A book whose best bid is at or above its best ask. Expected in a diff
@@ -167,8 +167,9 @@ in the quote currency; multiply by
 to recover the quote-currency price.
 
 **Basis point (BPS)**
-: 1/100 of a percent, the unit for distances from the mid-price. Named
-`bps` in identifiers.
+: 1/100 of a percent, the unit for a distance between two prices.
+Aggressiveness and the depth bins measure it from the best price on a side,
+and the effective spread from the mid-price. Named `bps` in identifiers.
 
 **Depth**
 : The record of price level size changing over time. The `depth` table holds

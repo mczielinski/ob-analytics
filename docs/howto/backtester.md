@@ -51,12 +51,14 @@ own touch at the end of the stream: best bid 99, best ask 102.
 **hftbacktest** gets its feed-event array under the `data` member of the npz,
 which is what `np.load(path)["data"]` and `BacktestAsset.data([...])` read. The
 engine replays two clocks, an exchange one and a local one, and requires each to
-run forwards. Those two orders are not the same order — on the bundled Bitstamp
-sample the exchange stamp leads the receive stamp by 0.08 to 2.7 seconds, and
-they disagree about 14,966 of 314,057 events — so an event whose clocks disagree
-is written twice, once per timeline, exactly as the engine's own
-`correct_event_order` would. hftbacktest's `validate_event_order` accepts the
-result.
+run forwards. The two clocks do not put the events in the same order. On the
+bundled Bitstamp sample the exchange stamp leads the receive stamp by a median
+of 0.08 seconds and by up to 2.7, and only the 6,518 rows the capture wrote as
+it stopped have one time on both clocks. So an event whose two stamps differ is
+written twice, once per timeline, exactly as the engine's own
+`correct_event_order` would. On the sample 307,056 events are written twice and
+6,518 once, which makes 620,630 rows. hftbacktest's `validate_event_order`
+accepts the result.
 
 **Nautilus** gets a Parquet file holding the frame its
 `OrderBookDeltaDataWrangler` takes: a UTC index and the columns `action`,

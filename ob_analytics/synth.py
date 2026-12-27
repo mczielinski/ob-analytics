@@ -769,6 +769,7 @@ class SynthLoader:
         self.session_tz: str | None = None
 
     def load(self, path: Any = None) -> pd.DataFrame:
+        """Return a copy of the session's events; *path* is not used."""
         return self._session.events.copy()
 
 
@@ -783,4 +784,5 @@ class SynthTradeReader:
         self._session = session
 
     def load(self, events: pd.DataFrame, path: Any = None) -> pd.DataFrame:
+        """Return a copy of the session's trades; *events* and *path* are not used."""
         return self._session.trades.copy()

@@ -78,7 +78,7 @@ scale envelope.
 | **Load & normalize** | Parse Bitstamp CSV, a LOBSTER message file or a Databento DBN file into a uniform event DataFrame; a price-level (L2) depth CSV loads straight into the depth frame |
 | **Build trades** | Bitstamp and depth CSV: companion `trades.csv`. LOBSTER: execution rows (types 4/5) in the message file. Databento: the trade and fill records in the DBN file |
 | **Classify orders** | Label as market, resting-limit, cancelled-limit, market-limit, pre-existing, or unknown (L3 sources only) |
-| **Depth & metrics** | Price-level volume, best bid/ask, spread, liquidity in BPS bins |
+| **Depth & metrics** | Price-level volume, best bid/ask, spread, depth bins in basis points |
 | **Flow toxicity** *(post-run)* | VPIN, Kyle's lambda, trade imbalance from `result.trades` |
 | **Bars** *(post-run)* | Resample `result.trades` into OHLCV rows by the clock, trade count, volume, turnover, or trade imbalance |
 | **Transaction cost** *(post-run)* | Effective and realized spread, price impact, Amihud illiquidity, Roll's implied spread |

@@ -155,6 +155,21 @@ def prepare_liquidity_at_touch_l2_data(
     ``y_tick_text`` label it without a sign.  One very large size does not
     set the axis (:func:`axis_top`); ``notice`` then says where the axis
     ends and how many sizes are above it.
+
+    Parameters
+    ----------
+    depth_summary : pandas.DataFrame
+        The depth summary: ``timestamp``, ``best_bid_vol`` and
+        ``best_ask_vol``.
+    start_time, end_time : pandas.Timestamp, optional
+        The window to draw, both ends included.  ``None`` (the default) is the
+        first and the last time of *depth_summary*.
+    events : pandas.DataFrame, optional
+        The per-order events, for the event rug.  ``None`` (the default) draws
+        no rug.
+    time_bins : int or None, optional
+        The most time steps a long series keeps, 1000 by default.
+        ``None`` keeps every row.
     """
     start_time, end_time = _default_start_end(depth_summary, start_time, end_time)
     win = depth_summary[
@@ -225,6 +240,23 @@ def prepare_liquidity_at_touch_l3_data(
     Returns ``ages`` (a ``max_rank`` x ``n_time`` array, NaN where the queue is
     short), ``times`` (column timestamps), ``max_rank``, ``side``,
     ``age_top``, ``opposite`` (``None`` without *both_sides*) and ``thinned``.
+
+    Parameters
+    ----------
+    events : pandas.DataFrame
+        The per-order events, classified (see above).
+    side : str, optional
+        The side whose queue is drawn, ``"bid"`` (the default) or ``"ask"``.
+    n_time : int, optional
+        The number of instants the queue is read at, 200 by default.
+    start_time, end_time : pandas.Timestamp, optional
+        The window to draw, both ends included.  ``None`` (the default) is the
+        first and the last time of *events*.
+    max_ranks : int or None, optional
+        The ranks kept, counted from the front, 300 by default.  ``None`` keeps
+        every rank.
+    both_sides : bool, optional
+        Also prepare the other side, for a second panel.  Off by default.
     """
     from ob_analytics.queue import _empty_age_grid, queue_age_grid
 
@@ -299,6 +331,22 @@ def prepare_price_view_data(
     ``y_range`` covers the best bid and the best ask of the window, with
     room above and below (:func:`_with_room`), so that on a book one tick
     wide the quotes and the trades at them are off the frame.
+
+    Parameters
+    ----------
+    depth_summary : pandas.DataFrame
+        The depth summary: ``timestamp`` and the best prices and sizes.
+    trades : pandas.DataFrame, optional
+        Trades to mark.  ``None`` (the default) marks none.
+    start_time, end_time : pandas.Timestamp, optional
+        The window to draw, both ends included.  ``None`` (the default) is the
+        first and the last time of *depth_summary*.
+    level : Level or str, optional
+        This plot is drawn at L2 only: leave it out, or pass ``"L2"``.  ``None``
+        or ``"L3"`` raises ``ConfigError``.
+    time_bins : int or None, optional
+        The most time steps a long series keeps, 1000 by default.
+        ``None`` keeps every row.
     """
     resolve_level("price_view", level)
     start_time, end_time = _default_start_end(depth_summary, start_time, end_time)
@@ -376,6 +424,19 @@ def prepare_spread_data(
     the gap and start again after it (:func:`break_at_gaps`).  In the gap
     ``spread`` is missing and the band has no height: a filled band cannot
     hold a missing value in every backend.
+
+    Parameters
+    ----------
+    depth_summary : pandas.DataFrame
+        The depth summary: ``timestamp`` and the best prices.
+    start_time, end_time : pandas.Timestamp, optional
+        The window to draw, both ends included.  ``None`` (the default) is the
+        first and the last time of *depth_summary*.
+    level : Level or str, optional
+        This plot is drawn at L2 only: leave it out, or pass ``"L2"``.  ``None``
+        or ``"L3"`` raises ``ConfigError``.
+    time_bins : int or None, optional
+        The most points a busy window is drawn with, 1000 by default.  ``None`` draws every quote.
     """
     from ob_analytics.depth import quoted_spread
 
@@ -480,6 +541,25 @@ def prepare_l1_ticker_data(
     A time with no time zone (*at*, *start_time*, *end_time*) is read in the
     data's time zone.  The card's payload is plain numbers, so a card can also
     be drawn without a result: ``plot("l1_ticker", bid=99, ask=101, last=100)``.
+
+    Parameters
+    ----------
+    l1 : pandas.DataFrame
+        The ``l1_ticker`` metric's table.
+    at : pandas.Timestamp or str, optional
+        The instant of the quote card.  ``None`` (the default) draws the prices
+        over time.
+    symbol : str, optional
+        The instrument's name on the card.  Empty by default.
+    start_time, end_time : pandas.Timestamp or str, optional
+        The window of the prices over time.  ``None`` (the default) is the
+        whole table.  Not read with *at*.
+    level : None, optional
+        This plot is level-less: leave it out, or pass ``None``.  ``"L2"`` or
+        ``"L3"`` raises ``ConfigError``.
+    time_bins : int or None, optional
+        The most time steps a long series keeps, 1000 by default.  ``None``
+        keeps every row.
 
     Returns
     -------
@@ -896,6 +976,24 @@ def prepare_book_signals_data(
     OBI as two stepped fills, one above zero and one below, with one value
     per time: over *time_bins* rows it is the mean per time step.  It is
     made from every row, before the thinning.
+
+    Parameters
+    ----------
+    depth_summary : pandas.DataFrame
+        The depth summary: ``timestamp``, the best prices and sizes and the
+        depth-bin volume columns.
+    levels : int, optional
+        The depth bins the cumulative imbalance is taken over, 5 by default,
+        and no more than the summary holds.
+    start_time, end_time : pandas.Timestamp, optional
+        The window to draw, both ends included.  ``None`` (the default) is the
+        first and the last time of *depth_summary*.
+    level : None, optional
+        This plot is level-less: leave it out, or pass ``None``.  ``"L2"`` or
+        ``"L3"`` raises ``ConfigError``.
+    time_bins : int or None, optional
+        The most time steps a long series keeps, 1000 by default.
+        ``None`` keeps every row.
     """
     resolve_level("book_signals", level)
     start_time, end_time = _default_start_end(depth_summary, start_time, end_time)

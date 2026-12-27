@@ -174,12 +174,14 @@ def to_hftbacktest_array(
     non-decreasing in that timeline's clock.
 
     The two orders are not the same order.  On the bundled Bitstamp sample the
-    exchange stamp leads the receive stamp by 0.08 to 2.7 seconds and the two
-    disagree on the order of 14,966 of 314,057 events, so no single sequence of
-    one record per event can be sorted for both.  An event whose clocks disagree
-    is therefore written **twice**, once per timeline, which is the same shape
-    the engine's own ``correct_event_order`` produces.  An event whose clocks
-    agree stays one record carrying both flags.
+    exchange stamp leads the receive stamp by up to 2.68 seconds, 0.083 seconds
+    at the median, and the two clocks put the events in different orders, so no
+    single sequence of one record per event can be sorted for both.  An event
+    whose two stamps differ is therefore written **twice**, once per timeline,
+    which is the same shape the engine's own ``correct_event_order`` produces.
+    An event whose stamps are equal stays one record carrying both flags.  Of
+    the sample's 313,574 exported events, 307,056 are written twice and the
+    6,518 rows the capture wrote at shutdown, whose stamps are equal, once.
     """
     base = _hftbacktest_rows(events, tick_size=tick_size, lot_size=lot_size)
     if len(base) == 0:
@@ -214,6 +216,12 @@ class HftbacktestWriter:
 
     Satisfies the :class:`~ob_analytics.protocols.DataWriter` protocol; reached
     as ``save_data(..., fmt="hftbacktest")``.  It writes one file.
+
+    Parameters
+    ----------
+    config : PipelineConfig, optional
+        The run's config, for its tick and lot size.  The default is a
+        :class:`~ob_analytics.config.PipelineConfig` with every default.
     """
 
     target = WriteTarget.FILE
@@ -367,6 +375,12 @@ class NautilusWriter:
     as ``save_data(..., fmt="nautilus")``.  The output is Parquet, so
     ``pd.read_parquet`` hands ``OrderBookDeltaDataWrangler.process`` the frame it
     wants, index and dtypes intact.  It writes one file.
+
+    Parameters
+    ----------
+    config : PipelineConfig, optional
+        The run's config, for its tick and lot size.  The default is a
+        :class:`~ob_analytics.config.PipelineConfig` with every default.
     """
 
     target = WriteTarget.FILE

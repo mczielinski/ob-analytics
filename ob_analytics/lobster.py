@@ -88,12 +88,13 @@ __all__ = [
 
 _LOBSTER_COLS = ["time", "event_type", "id", "volume", "price", "direction"]
 
-#: Default venue time zone for a LOBSTER session.  LOBSTER distributes US
-#: equity data (NASDAQ), whose trading day is US/Eastern; its timestamps are
-#: seconds after *local* midnight with no zone, so converting them to the
-#: shared UTC clock needs this.  Override per run via
-#: ``RunContext(session_tz=...)`` for a non-US-Eastern capture.
 LOBSTER_DEFAULT_TZ = "America/New_York"
+"""Default venue time zone for a LOBSTER session.
+
+LOBSTER distributes US equity data (NASDAQ), whose trading day is on New York
+time.  Its timestamps are seconds after *local* midnight with no zone, so
+converting them to the shared UTC clock needs this.  Override per run via
+``RunContext(session_tz=...)`` for a capture from another zone."""
 
 _EVENT_TYPE_TO_ACTION: dict[int, str] = {
     1: "created",
@@ -657,6 +658,10 @@ class LobsterWriter:
             Number of price levels per side in the orderbook file.  A book
             with fewer levels is padded with LOBSTER's dummy prices and zero
             sizes; a book with more is cut to the levels nearest the touch.
+        **kwargs
+            Accepted so the call matches
+            :meth:`DataWriter.write <ob_analytics.protocols.DataWriter.write>`;
+            not used.
 
         Returns
         -------
@@ -1268,6 +1273,12 @@ class LobsterSource:
     session.  Offline only: LOBSTER ships as data
     files, so it satisfies :class:`~ob_analytics.protocols.OfflineSource` and
     has no live capability.
+
+    Parameters
+    ----------
+    settings : SourceSettings, optional
+        The source's settings.  LOBSTER has none of its own, so the default
+        is an empty :class:`~ob_analytics.config.SourceSettings`.
     """
 
     name: str = field(default="lobster", init=False, repr=False)
@@ -1293,6 +1304,14 @@ class LobsterSource:
         self.settings = SourceSettings.resolve(settings, source=self.name)
 
     def create_loader(self, config: PipelineConfig, ctx: RunContext) -> EventLoader:
+        """Return a :class:`LobsterLoader` for *config* and the day in *ctx*.
+
+        The trading date, the venue and the symbol come from *ctx*, and so
+        does the session time zone, which is :data:`LOBSTER_DEFAULT_TZ` when
+        *ctx* names none.  Raises
+        :class:`~ob_analytics.exceptions.ConfigError` when *ctx* has no
+        trading date.
+        """
         td = _require_trading_date(ctx.trading_date, "create_loader")
         return LobsterLoader(
             config,
@@ -1305,11 +1324,20 @@ class LobsterSource:
     def create_trade_reader(
         self, config: PipelineConfig, ctx: RunContext, loader: Any
     ) -> TradeReader:
+        """Return a :class:`LobsterTradeReader` for *config*.
+
+        *ctx* and *loader* are not used.
+        """
         return LobsterTradeReader(config)
 
     def create_writer(
         self, config: PipelineConfig | None, ctx: RunContext
     ) -> DataWriter:
+        """Return a :class:`LobsterWriter` for *config* and the day in *ctx*.
+
+        The trading date and the session time zone come from *ctx*, as in
+        :meth:`create_loader`.
+        """
         return _make_lobster_writer(config, ctx)
 
     def compute_depth(
@@ -1320,8 +1348,30 @@ class LobsterSource:
         ctx: RunContext,
         loader: Any,
     ) -> tuple[pd.DataFrame, pd.DataFrame] | None:
-        # The run's own loader found the orderbook file and counted the
-        # message rows; a loader of another kind leaves both to be found here.
+        """Return the depth and its summary from LOBSTER's orderbook file.
+
+        Parameters
+        ----------
+        events : pandas.DataFrame
+            The run's events.
+        config : PipelineConfig
+            The run's config.
+        path : str or pathlib.Path
+            The run's input.  The orderbook file is looked for next to it
+            when *loader* did not find one.
+        ctx : RunContext
+            The run's context.  Not used.
+        loader : object
+            The run's loader.  A :class:`LobsterLoader` has found the
+            orderbook file and counted the message rows already.
+
+        Returns
+        -------
+        tuple of pandas.DataFrame, or None
+            ``(depth, depth_summary)``.  ``None`` when there is no orderbook
+            file: a warning says so, and the pipeline rebuilds the depth from
+            the events.
+        """
         read = loader if isinstance(loader, LobsterLoader) else None
         ob_path = read.orderbook_path if read is not None else None
         if ob_path is None:
@@ -1345,7 +1395,8 @@ class LobsterSource:
         """The venue's own book: the orderbook file next to the messages.
 
         ``ob-analytics audit`` compares the book rebuilt from the messages
-        with it.  ``None`` when *path* has no orderbook file.
+        with it.  The prices and sizes are put on the grid of *config*.
+        ``None`` when *path* has no orderbook file.
         """
         ob_path = LobsterLoader._resolve_orderbook_file(Path(path))
         if ob_path is None:
@@ -1353,8 +1404,10 @@ class LobsterSource:
         return lobster_venue_book(ob_path, config)
 
     def required_context(self) -> list[str]:
-        # LOBSTER message/orderbook filenames carry no date, so the trading
-        # date must be supplied explicitly.
+        """Return ``["trading_date"]``, the context a LOBSTER run must be given.
+
+        The message and orderbook file names carry no date.
+        """
         return ["trading_date"]
 
 

@@ -32,6 +32,10 @@ Each data source is one :class:`Source` in the source registry
 - ``ccxt`` and ``cryptofeed``: live capture through the ccxt and cryptofeed
   libraries (:mod:`ob_analytics.live`).  They need the ``ccxt`` and
   ``cryptofeed`` extras.
+- ``kraken``: live capture of Kraken's order-level (L3) feed.  It needs the
+  ``live`` extra, and a Kraken API key.
+- ``kalshi``: live capture of a Kalshi market's price-level (L2) book.  It
+  needs the ``kalshi`` extra, and a Kalshi API key.
 
 :mod:`~ob_analytics.synth` generates a synthetic session with no input file,
 and :mod:`~ob_analytics.datasets` holds small toy books for examples.
@@ -228,9 +232,10 @@ def sample_data_dir() -> Path:
 
     The directory contains ``orders.csv.gz`` (gzip-compressed; pandas reads it
     transparently), ``trades.csv``, and a ``meta.json`` describing the live
-    capture.  Pass it to :class:`Pipeline` (or to
-    :class:`BitstampTradeReader.load`) so the companion ``trades.csv`` is
-    auto-located.
+    capture.  :meth:`Pipeline.run` takes the orders file, not this directory:
+    pass it :func:`sample_csv_path`, and it finds the companion ``trades.csv``
+    beside that file.  :meth:`BitstampTradeReader.load` takes either the
+    directory or the orders file as its ``path``.
     """
     return Path(__file__).parent / "_sample_data"
 

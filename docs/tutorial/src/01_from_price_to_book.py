@@ -80,7 +80,7 @@ fig = plot("l1_ticker", bid=99, ask=101, last=None, symbol="TOY", theme=DOCS_THE
 # quoted "price" is usually just the midpoint or the last print.
 #
 # This is the theme of the whole tutorial: each finer level of market
-# data simply summarizes less. L1 keeps the top of the book; the book
+# data simply summarizes less. L1 keeps the best bid and ask; the book
 # keeps everything.
 #
 # ## Two orders: the book
@@ -261,7 +261,7 @@ for axk in key_axes[1:]:
 #
 # Twenty-four events fit in thirteen hand-drawn frames. A real market
 # does hundreds of events per second — so we compress: one *column* per
-# instant, one *row* per price, and **brightness for resting volume**.
+# instant, one *row* per price, and **a darker colour for more resting volume**.
 # That is all a depth heatmap is: the keyframe strip above, squeezed
 # into pixels. Below, the busiest ten minutes of the bundled ~30-minute
 # Bitstamp BTC/USD capture — the mechanics you just watched one at a
@@ -278,7 +278,7 @@ result = display_result(result)
 fig = plot_sample_heatmap(result, col_bias=0.4)
 
 # %% [markdown]
-# Bright bands are heavy standing offers (the crowd's version of Dana's
+# Dark bands are heavy standing offers (the crowd's version of Dana's
 # 3-lot); the blank band through the middle is the spread around the mid
 # — the same dashed line as in the toy frames.
 #
